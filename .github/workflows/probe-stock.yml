@@ -1,0 +1,82 @@
+name: probe-stock
+
+# What a machine has before anybody prepares it: the interpreter's name, pip's refusal, the home
+# folder's source, file modes. This workflow lives on the probe branch only and is never merged.
+# A green job means the measurement ran; the lines starting with NAME, FACT and RC are the result.
+
+on:
+  push:
+    branches: ['cross-platform/probe']
+    paths: ['.github/workflows/probe-stock.yml', '.github/probe/facts.py']
+
+permissions:
+  contents: read
+
+jobs:
+  # What a stock Linux system gives: the interpreter's name, pip's refusal, the home folder's source.
+  stock-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'debian:13', setup: 'apt-get update -qq && apt-get install -y -qq python3 git >/dev/null', pip: 'apt-get install -y -qq python3-pip >/dev/null' }
+          - { image: 'ubuntu:26.04', setup: 'apt-get update -qq && apt-get install -y -qq python3 git >/dev/null', pip: 'apt-get install -y -qq python3-pip >/dev/null' }
+          - { image: 'fedora:44', setup: 'dnf install -y -q python3 git >/dev/null', pip: 'dnf install -y -q python3-pip >/dev/null' }
+    name: stock ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      - name: Interpreter from the system's own packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          ${{ matrix.setup }}
+          . /etc/os-release; echo "SYS $PRETTY_NAME"
+          for n in python python3; do echo "NAME $n -> $(command -v $n || echo absent)"; done
+          python3 --version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Facts
+        run: python3 -B .github/probe/facts.py
+      - name: venv before anything is added
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v1" 2>&1 | tail -5; rc=${PIPESTATUS[0]}
+          echo "RC venv $rc"
+      - name: pip install, as the README says it
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          ${{ matrix.pip }}
+          python3 -m pip install -r plugins/aor-kb/requirements.txt 2>&1 | tail -12; rc=${PIPESTATUS[0]}
+          echo "RC pip-install $rc"
+
+  # The Pythons a Mac has without setup-python: Apple's and Homebrew's.
+  stock-macos:
+    name: stock macos-latest
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Names
+        run: |
+          sw_vers
+          for n in python python3; do echo "NAME $n -> $(command -v $n || echo absent)"; done
+          ls -l /usr/bin/python* /opt/homebrew/bin/python* 2>&1 || true
+          sudo grep -n "env_keep.*HOME" /etc/sudoers || echo "SUDOERS no HOME line"
+          diskutil info / | grep -i "file system personality" || true
+      - name: Facts and pip, per interpreter
+        run: |
+          for py in /usr/bin/python3 /opt/homebrew/bin/python3; do
+            echo "=== $py"
+            if [ ! -x "$py" ]; then echo "absent"; continue; fi
+            "$py" --version
+            "$py" -B .github/probe/facts.py
+            "$py" -m pip install --dry-run -r plugins/aor-kb/requirements.txt 2>&1 | tail -12; rc=${PIPESTATUS[0]}
+            echo "RC pip-install $rc"
+          done
