@@ -129,13 +129,25 @@ def mutter_session():
     return press
 
 
-def keystroke(press):
+def keystroke(press, attempt, pid):
     if KEYS == "mac":
+        rc, _, err = run("osascript", "-e", 'tell application "System Events" to set frontmost of '
+                         "(first process whose unix id is %d) to true" % pid, timeout=20)
+        say("FACT bring the browser to the front: rc %d %s" % (rc, err))
+        time.sleep(1)
         rc, out, _ = run("lsappinfo", "front")
         _, info, _ = run("lsappinfo", "info", "-only", "name", out)
         say("FACT frontmost before the key:", info)
-        rc, out, err = run("osascript", "-e", 'tell application "System Events" to keystroke "v" using command down')
-        say("FACT System Events Cmd+V: rc %d %s" % (rc, err))
+        if attempt == 1:
+            rc, out, err = run("osascript", "-e", 'tell application "System Events" to keystroke "v" using command down')
+            say("FACT System Events Cmd+V: rc %d %s" % (rc, err))
+        else:
+            # Second attempt: post the key events directly. 9 is the V key, 1 << 20 the Command flag.
+            rc, out, err = run("osascript", "-l", "JavaScript", "-e",
+                               "ObjC.import('CoreGraphics'); for (const down of [true, false]) {"
+                               " const e = $.CGEventCreateKeyboardEvent(null, 9, down);"
+                               " $.CGEventSetFlags(e, 1 << 20); $.CGEventPost(0, e); delay(0.1); }")
+            say("FACT CGEvent Cmd+V: rc %d %s" % (rc, err))
     elif KEYS == "mutter":
         press()
         say("FACT Ctrl+V sent through the compositor's remote desktop input")
@@ -199,23 +211,30 @@ def paste(case, exe, app, html, text, press, port):
         while not q.empty():
             q.get()
     log = open(WORK / "browser.log", "ab")
-    if MAC:
-        subprocess.run(["open", "-na", app, "--args", "--use-mock-keychain", *args], timeout=30)
-        proc = None
-    else:
-        proc = subprocess.Popen([exe, "--password-store=basic", "--ozone-platform=" + OZONE, *args],
-                                stdout=log, stderr=log)
+    first = ["--use-mock-keychain"] if MAC else ["--password-store=basic", "--ozone-platform=" + OZONE]
+    # The binary is started directly: "open -na" did not return on GitHub's Macs.
+    proc = subprocess.Popen([exe, *first, *args], stdout=log, stderr=log)
     try:
         try:
-            r = ready.get(timeout=60)
+            r = ready.get(timeout=45)
         except queue.Empty:
-            say("RESULT %s: the page never loaded" % case)
-            say((WORK / "browser.log").read_bytes()[-1500:].decode("utf-8", "replace"))
-            return None
+            say("FACT the page never loaded; the browser said:",
+                (WORK / "browser.log").read_bytes()[-1500:].decode("utf-8", "replace"))
+            if MAC:
+                say("RESULT %s: the page never loaded" % case)
+                return None
+            proc.kill()
+            say("FACT trying once more with --no-sandbox")
+            proc = subprocess.Popen([exe, "--no-sandbox", *first, *args], stdout=log, stderr=log)
+            try:
+                r = ready.get(timeout=45)
+            except queue.Empty:
+                say("RESULT %s: the page never loaded" % case)
+                return None
         say("FACT page ready, has focus: %s; %s" % (r["focus"], r["agent"]))
         time.sleep(2)
         for attempt in (1, 2):
-            keystroke(press)
+            keystroke(press, attempt, proc.pid)
             try:
                 return results.get(timeout=10)
             except queue.Empty:
@@ -223,12 +242,11 @@ def paste(case, exe, app, html, text, press, port):
         say("RESULT %s: NO PASTE EVENT" % case)
         return None
     finally:
-        if proc:
-            proc.terminate()
-            try:
-                proc.wait(10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         run("pkill", "-f", profile)
         if not MAC:
             run("pkill", "-f", str(PROBE / "owner.py"))

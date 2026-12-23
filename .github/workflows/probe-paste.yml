@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26-intel, macos-26]
+        os: [macos-15, macos-26-intel]
     name: paste ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
@@ -54,7 +54,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-gi gir1.2-gtk-4.0 xclip xdotool ${{ matrix.packages }} > /dev/null
           echo "RC apt $?"
           grep PRETTY_NAME /etc/os-release
-          dpkg-query -W -f '${Package} ${Version}\n' libgtk-4-1 mutter kwin-wayland xwayland xclip xdotool 2>/dev/null
+          dpkg-query -W -f '${Package} ${Version}\n' libgtk-4-1 mutter kwin-wayland xwayland xclip xdotool 2>/dev/null || echo "FACT some of these packages are not part of this job"
       - name: Paste
         timeout-minutes: 6
         env:
@@ -70,8 +70,9 @@ jobs:
               sleep 2; export DISPLAY=:99
               timeout 240 python3 "$D" "$NAME" xdotool x11 ;;
             gnome)
-              timeout 240 dbus-run-session -- mutter --headless --wayland --virtual-monitor 1280x720 -- python3 "$D" "$NAME" mutter ${{ matrix.ozone }} 2>&1 | grep -v '^$' | tail -80
-              echo "RC mutter ${PIPESTATUS[0]}" ;;
+              export PASTE_LOG="$RUNNER_TEMP/gnome.log"
+              timeout 240 dbus-run-session -- mutter --headless --wayland --virtual-monitor 1280x720 -- python3 "$D" "$NAME" mutter ${{ matrix.ozone }} 2>&1 | tail -30
+              echo "RC mutter ${PIPESTATUS[0]}"; cat "$PASTE_LOG" ;;
             kde)
               export PASTE_LOG="$RUNNER_TEMP/kde.log"
               timeout 240 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 720 --xwayland --exit-with-session "/usr/bin/python3 $D $NAME xdotool x11" 2>&1 | tail -30
