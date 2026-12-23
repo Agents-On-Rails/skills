@@ -18,6 +18,9 @@ jobs:
   smoke:
     strategy:
       fail-fast: false
+      # One at a time: these jobs wait for the same scarce Apple-chip machines as the macos-15 jobs of
+      # plugin-checks, and must not stand in their way.
+      max-parallel: 1
       matrix:
         os: [macos-26]
         python: ['3.9', '3.10', '3.11', '3.12', '3.15']
