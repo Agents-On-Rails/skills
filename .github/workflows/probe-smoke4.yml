@@ -1,0 +1,43 @@
+name: probe-smoke4
+
+# Why does aor-kb's SMOKE-4 print nothing on macOS? It imports kb_boundary with sys.platform set to
+# 'linux' and throws the error text away; this job shows it. Probe branch only, never merged.
+
+on:
+  push:
+    branches: ['cross-platform/probe']
+    paths: ['.github/workflows/probe-smoke4.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke4:
+    runs-on: macos-15
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --disable-pip-version-check -q -r plugins/aor-kb/requirements.txt
+          cat > "$RUNNER_TEMP/p.py" <<'PY'
+          import sys, traceback
+          sys.dont_write_bytecode = True
+          if len(sys.argv) > 1:
+              sys.platform = sys.argv[1]
+          sys.path.insert(0, "plugins/aor-kb/tools")
+          for name in ("strictyaml", "kb_boundary"):
+              try:
+                  __import__(name)
+                  print("IMPORT", name, "ok")
+              except BaseException as exc:
+                  print("IMPORT", name, type(exc).__name__, exc)
+                  traceback.print_exc()
+          PY
+          echo "--- real platform"; python "$RUNNER_TEMP/p.py" 2>&1 | tail -12
+          echo "--- pretending linux, as SMOKE-4 does"; python "$RUNNER_TEMP/p.py" linux 2>&1 | tail -40
