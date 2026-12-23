@@ -1,0 +1,77 @@
+name: probe-macos15
+
+# The Mac jobs of probe.yml and probe-stock.yml on macos-15, because macos-latest had no free machines
+# on 2026-12-23. This workflow lives on the probe branch only and is never merged. A green job means the
+# measurement ran; the lines starting with NAME, FACT and RC are the result.
+
+on:
+  push:
+    branches: ['cross-platform/probe']
+    paths: ['.github/workflows/probe-macos15.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  # Both smoke tests, as shipped, on known Python versions.
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, python: '3.9' }
+          - { os: macos-15, python: '3.12' }
+          - { os: macos-15, python: '3.15' }
+    name: smoke ${{ matrix.os }} py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Interpreter and dependency
+        run: |
+          python -c "import sys, platform; print('PY', sys.version.split()[0], sys.platform, platform.machine())"
+          rc=0; python -m pip install --disable-pip-version-check -q -r plugins/aor-kb/requirements.txt || rc=$?
+          echo "RC pip-install $rc"
+          python -m pip list --disable-pip-version-check
+      - name: aor-kb smoke test, unchanged
+        run: |
+          rc=0; python plugins/aor-kb/smoke-test.py 2>&1 || rc=$?
+          echo "RC aor-kb-smoke $rc"
+      - name: aor-comm smoke test, unchanged
+        run: |
+          rc=0; python plugins/aor-comm/smoke-test.py 2>&1 || rc=$?
+          echo "RC aor-comm-smoke $rc"
+
+  # The Pythons a Mac has without setup-python: Apple's and Homebrew's.
+  stock-macos:
+    name: stock macos-15
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Names
+        run: |
+          sw_vers
+          for n in python python3; do echo "NAME $n -> $(command -v $n || echo absent)"; done
+          ls -l /usr/bin/python* /opt/homebrew/bin/python* 2>&1 || true
+          sudo grep -n "env_keep.*HOME" /etc/sudoers || echo "SUDOERS no HOME line"
+          diskutil info / | grep -i "file system personality" || true
+      - name: Facts and pip, per interpreter
+        run: |
+          for py in /usr/bin/python3 /opt/homebrew/bin/python3; do
+            echo "=== $py"
+            if [ ! -x "$py" ]; then echo "absent"; continue; fi
+            "$py" --version
+            "$py" -B .github/probe/facts.py
+            "$py" -m pip install --dry-run -r plugins/aor-kb/requirements.txt 2>&1 | tail -12; rc=${PIPESTATUS[0]}
+            echo "RC pip-install $rc"
+          done
