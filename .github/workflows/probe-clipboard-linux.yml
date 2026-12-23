@@ -26,6 +26,7 @@ jobs:
           - { os: ubuntu-latest, desktop: gnome, packages: 'mutter xwayland dbus-daemon' }
           - { os: ubuntu-24.04, desktop: gnome, packages: 'mutter xwayland dbus-daemon' }
           - { os: ubuntu-latest, desktop: kde, packages: 'kwin-wayland xwayland dbus-daemon wl-clipboard' }
+          - { os: ubuntu-24.04, desktop: kde, packages: 'kwin-wayland xwayland dbus-daemon wl-clipboard' }
     name: clipboard ${{ matrix.os }} ${{ matrix.desktop }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10

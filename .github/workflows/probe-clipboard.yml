@@ -7,7 +7,7 @@ name: probe-clipboard
 on:
   push:
     branches: ['cross-platform/probe']
-    paths: ['.github/probe/*.js']
+    paths: ['.github/workflows/probe-clipboard.yml', '.github/probe/*.js']
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15]
+        os: [macos-26, macos-26-intel]
     name: clipboard ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
