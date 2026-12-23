@@ -1,0 +1,47 @@
+name: plugin-checks-macos26
+
+# The same checks as plugin-checks.yml, on macOS 26. GitHub often has no free machine of this kind, so
+# these jobs may wait long or never start. They are in a file of their own so that they can neither turn
+# the run of plugin-checks red nor keep it from ending. A job here still goes red when a set does not hold.
+#
+# macos-26 is the image on Apple's chip, as macos-15 is, so that a difference between the two is about
+# macOS and not about the processor. No concurrency group: a newer push must not cancel a red run.
+
+on:
+  push:
+    branches: ['cross-platform/**']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+        python: ['3.9', '3.10', '3.11', '3.12', '3.15']
+    name: ${{ matrix.os }} py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the library aor-kb needs
+        run: |
+          python -m pip install --disable-pip-version-check -q -r plugins/aor-kb/requirements.txt
+          python -m pip list --disable-pip-version-check
+      - name: The runner's own tests
+        run: python -B scripts/tests/test_run_smoke.py
+      # The next two run even when a step before them was red, so that one run shows both plugins.
+      - name: aor-kb against its expected set
+        if: ${{ !cancelled() }}
+        run: python scripts/tests/run_smoke.py aor-kb ${{ matrix.os }}
+      - name: aor-comm against its expected set
+        if: ${{ !cancelled() }}
+        run: python scripts/tests/run_smoke.py aor-comm ${{ matrix.os }}

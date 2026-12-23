@@ -62,8 +62,9 @@ resolves its configuration directory through a Windows shell API that reads the 
 raises on any other platform rather than falling back to an environment variable — so
 `aor-kb-capture`, and any query that names an instance, refuse immediately off Windows. (A query
 given an explicit path never reaches that guard and may import elsewhere; that is an accident of
-where the check sits, not a supported configuration.) The maintainer tooling in `scripts/` runs on
-Windows and Linux and throws on anything else.
+where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
+`scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
+also start on macOS, where they expect both plugins' smoke tests to fail.
 
 ## Install
 
@@ -296,9 +297,15 @@ its channel. None of these plugins is close to 1.0.
   `aor-review`, `aor-review-adhoc`) and their SME agents under `legacy/agents/`, parked untouched
   until they are ported into a family. They are not installable through a plugin. The tag
   `v0.1.0-preview` keeps the original layout and the documents that described it.
-- `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite.
+- `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
+  and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
+  committed set of expected results, that program's own tests, and the sets.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
+- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
+  `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
+  branch named `cross-platform/**`, so never on `main`. Off Windows they expect the smoke tests to
+  fail: a green run there says that nothing moved, not that a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
@@ -367,10 +374,12 @@ contains a listed identifier is reported only as a count, and the name is withhe
 
 **Maintaining requires Windows or Linux.** The scanner fetcher and the gate both resolve a pinned
 binary for Windows x64 or Linux x64 and throw on anything else, so the gate cannot run on macOS, and
-CI runs neither macOS nor any arm64 host. The platform test looks at the operating system only and
-never at the architecture, so on an arm64 machine the fetch takes the x64 branch, downloads the x64
-binary and **passes both hash checks** — the pins are on the x64 artefact. Whether it then runs is
-up to your emulation layer. Untested here; treat arm64 as unsupported rather than as known-broken.
+CI runs it on neither macOS nor any arm64 host. (The plugin checks, which do not use the gate, do run
+on arm64 macOS machines, on `cross-platform/**` branches.) The platform test looks at the operating
+system only and never at the architecture, so on an arm64 machine the fetch takes the x64 branch,
+downloads the x64 binary and **passes both hash checks** — the pins are on the x64 artefact. Whether it
+then runs is up to your emulation layer. Untested here; treat arm64 as unsupported rather than as
+known-broken.
 
 From then on every commit and push from that clone runs the gate. Bypassing it (`--no-verify`,
 editing the local config) is a deliberate, visible act; the threat model is accidental exposure
