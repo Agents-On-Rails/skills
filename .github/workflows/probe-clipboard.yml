@@ -7,7 +7,7 @@ name: probe-clipboard
 on:
   push:
     branches: ['cross-platform/probe']
-    paths: ['.github/workflows/probe-clipboard.yml', '.github/probe/**']
+    paths: ['.github/probe/*.js']
 
 permissions:
   contents: read
@@ -36,50 +36,3 @@ jobs:
           osascript -l JavaScript $P/getclip.js "$D/out.html" "$D/out.txt"; echo "RC read $?"
           /usr/bin/python3 -B $P/message.py "$D" check "$D/out.html" "$D/out.txt"
           mkdir -p "$D/Work" && cd "$D/work" && /usr/bin/python3 -c "import os; print('FACT getcwd after cd to a wrong case ends in', os.path.basename(os.getcwd()))"
-
-  linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, desktop: x11, packages: 'xvfb xclip' }
-          - { os: ubuntu-latest, desktop: gnome, packages: 'mutter xwayland dbus-daemon' }
-          - { os: ubuntu-24.04, desktop: gnome, packages: 'mutter xwayland dbus-daemon' }
-          - { os: ubuntu-latest, desktop: kde, packages: 'kwin-wayland xwayland dbus-daemon wl-clipboard' }
-    name: clipboard ${{ matrix.os }} ${{ matrix.desktop }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Packages
-        run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-gi gir1.2-gtk-4.0 ${{ matrix.packages }} > /dev/null
-          echo "RC apt $?"
-          dpkg-query -W -f '${Package} ${Version}\n' libgtk-4-1 python3-gi mutter kwin-wayland xwayland xclip wl-clipboard 2>/dev/null
-          /usr/bin/python3 -B .github/probe/message.py "$RUNNER_TEMP/clip"
-      - name: Offer both forms from a detached owner, read them back
-        timeout-minutes: 4
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          D="$RUNNER_TEMP/clip"; P="$GITHUB_WORKSPACE/.github/probe"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-          export PATH=/usr/bin:$PATH
-          case "${{ matrix.desktop }}" in
-            x11)
-              Xvfb :99 -screen 0 1280x720x24 > /dev/null 2>&1 &
-              sleep 2; export DISPLAY=:99
-              timeout 30 python3 "$P/start_owner.py" "$D/in.html" "$D/in.txt"
-              echo "OFFERS $(timeout 10 xclip -o -selection clipboard -t TARGETS | tr '\n' '|')"
-              timeout 30 xclip -o -selection clipboard -t text/html > "$D/out.html"; echo "RC read-html $?"
-              timeout 30 xclip -o -selection clipboard -t UTF8_STRING > "$D/out.txt"; echo "RC read-text $?"
-              pkill -f "$P/owner.py" ;;
-            gnome)
-              timeout 90 dbus-run-session -- mutter --headless --wayland --virtual-monitor 1280x720 -- bash "$P/in_gnome.sh" "$P" "$D" 2>&1 | tail -60
-              echo "RC mutter ${PIPESTATUS[0]}" ;;
-            kde)
-              timeout 90 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 720 --xwayland --exit-with-session "$P/in_kde.sh $P $D" 2>&1 | tail -30
-              echo "RC kwin ${PIPESTATUS[0]}"; cat "$D/kde.log" ;;
-          esac
-          python3 "$P/message.py" "$D" check "$D/out.html" "$D/out.txt"

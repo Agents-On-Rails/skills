@@ -18,10 +18,10 @@ seen = 0
 def read(mime):
     r, fds = bus.call_with_unix_fd_list_sync(NAME, path, SESSION, "SelectionRead", GLib.Variant("(s)", (mime,)),
                                              None, 0, 10000, None, None)
-    data = b""
-    with os.fdopen(fds.get(r.unpack()[0]), "rb") as f:
-        data = f.read()
-    return data
+    fd = fds.get(r.unpack()[0])
+    os.set_blocking(fd, True)          # the compositor hands over a non-blocking pipe
+    with os.fdopen(fd, "rb") as f:
+        return f.read()
 
 
 def changed(_bus, _sender, _path, _iface, _signal, params):
