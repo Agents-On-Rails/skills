@@ -1,0 +1,43 @@
+name: probe-apple-python
+
+# Reads which Python Apple's developer tools bring. Probe branch only, never merged.
+
+on:
+  push:
+    branches: ['cross-platform/probe']
+    paths: ['.github/workflows/probe-apple-python.yml']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc {0}
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    name: apple python ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Read
+        run: |
+          sw_vers; echo "arch $(uname -m)"
+          SEL="$(xcode-select -p)"; echo "FACT selected tools: $SEL"
+          echo "FACT /usr/bin/python3: $(/usr/bin/python3 --version 2>&1)"
+          /usr/bin/python3 -c "import sys; print('FACT /usr/bin/python3 runs from', sys.base_prefix)"
+          echo "FACT inside the selected tools: $("$SEL/usr/bin/python3" --version 2>&1)"
+          CLT=/Library/Developer/CommandLineTools
+          if [ -d "$CLT" ]; then
+            echo "FACT inside $CLT: $("$CLT/usr/bin/python3" --version 2>&1)"
+            echo "FACT /usr/bin/python3 with DEVELOPER_DIR=$CLT: $(DEVELOPER_DIR="$CLT" /usr/bin/python3 --version 2>&1)"
+            pkgutil --pkg-info=com.apple.pkg.CLTools_Executables 2>&1 | grep version
+          else
+            echo "FACT $CLT does not exist"
+          fi
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app

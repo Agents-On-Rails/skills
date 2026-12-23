@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>paste probe</title>
+<div id="ed" contenteditable="true" style="min-height:300px;border:1px solid"></div>
+<script>
+// The page holds none of the message: what it reports can only have come with the paste.
+const ed = document.getElementById('ed');
+const keys = [];
+addEventListener('keydown', e => keys.push([e.key, e.ctrlKey, e.metaKey, e.isTrusted]));
+ed.addEventListener('paste', e => {
+  const d = e.clipboardData;
+  const r = {types: [...d.types], files: [...d.files].map(f => [f.type, f.size]),
+             html: d.getData('text/html'), text: d.getData('text/plain'),
+             trusted: e.isTrusted, before: ed.innerHTML, keys};
+  // The default is not prevented: Chromium inserts the content itself.
+  setTimeout(async () => {
+    const count = {};
+    for (const t of ['h1', 'h2', 'strong', 'b', 'ul', 'ol', 'li', 'table', 'tr', 'th', 'td', 'pre', 'code', 'img'])
+      count[t] = ed.querySelectorAll(t).length;
+    count.red = [...ed.querySelectorAll('*')].filter(x => getComputedStyle(x).color === 'rgb(204, 68, 51)').length;
+    r.count = count;
+    r.images = [];
+    for (const i of ed.querySelectorAll('img')) {
+      try { await i.decode(); } catch (err) {}
+      r.images.push([i.src.slice(0, 22), i.src.length, i.naturalWidth, i.naturalHeight]);
+    }
+    r.after = ed.innerHTML;
+    r.shown = ed.innerText;
+    fetch('/result', {method: 'POST', body: JSON.stringify(r)});
+  }, 1500);
+});
+let tries = 0;
+const t = setInterval(() => {
+  ed.focus();
+  if (document.hasFocus() || ++tries > 50) {
+    clearInterval(t);
+    fetch('/ready', {method: 'POST', body: JSON.stringify({focus: document.hasFocus(), agent: navigator.userAgent})});
+  }
+}, 200);
+</script>

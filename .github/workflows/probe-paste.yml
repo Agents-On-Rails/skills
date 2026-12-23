@@ -1,0 +1,79 @@
+name: probe-paste
+
+# Pastes, with a real keystroke, what our two clipboard routes wrote into a real Chromium window.
+# This workflow lives on the probe branch only and is never merged. A green job means the measurement
+# ran; the lines starting with RESULT, OFFERS, PAGE, DIFF, CONTROL and FACT are the result.
+
+on:
+  push:
+    branches: ['cross-platform/probe']
+    paths: ['.github/workflows/probe-paste.yml', '.github/probe/paste/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc {0}
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26-intel, macos-26]
+    name: paste ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Paste
+        timeout-minutes: 6
+        run: |
+          sw_vers -productVersion; uname -m
+          /usr/bin/python3 -B .github/probe/paste/drive.py ${{ matrix.os }} mac -
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, desktop: x11, ozone: x11, packages: 'xvfb' }
+          - { os: ubuntu-latest, desktop: gnome, ozone: x11, packages: 'mutter xwayland dbus-daemon' }
+          - { os: ubuntu-latest, desktop: gnome, ozone: wayland, packages: 'mutter xwayland dbus-daemon' }
+          - { os: ubuntu-24.04, desktop: gnome, ozone: x11, packages: 'mutter xwayland dbus-daemon' }
+          - { os: ubuntu-latest, desktop: kde, ozone: x11, packages: 'kwin-wayland xwayland dbus-daemon' }
+    name: paste ${{ matrix.os }} ${{ matrix.desktop }} ${{ matrix.ozone }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-gi gir1.2-gtk-4.0 xclip xdotool ${{ matrix.packages }} > /dev/null
+          echo "RC apt $?"
+          grep PRETTY_NAME /etc/os-release
+          dpkg-query -W -f '${Package} ${Version}\n' libgtk-4-1 mutter kwin-wayland xwayland xclip xdotool 2>/dev/null
+      - name: Paste
+        timeout-minutes: 6
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/run"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          export PATH=/usr/bin:$PATH
+          D="$GITHUB_WORKSPACE/.github/probe/paste/drive.py"
+          NAME="${{ matrix.os }}-${{ matrix.desktop }}-${{ matrix.ozone }}"
+          case "${{ matrix.desktop }}" in
+            x11)
+              Xvfb :99 -screen 0 1280x720x24 > /dev/null 2>&1 &
+              sleep 2; export DISPLAY=:99
+              timeout 240 python3 "$D" "$NAME" xdotool x11 ;;
+            gnome)
+              timeout 240 dbus-run-session -- mutter --headless --wayland --virtual-monitor 1280x720 -- python3 "$D" "$NAME" mutter ${{ matrix.ozone }} 2>&1 | grep -v '^$' | tail -80
+              echo "RC mutter ${PIPESTATUS[0]}" ;;
+            kde)
+              export PASTE_LOG="$RUNNER_TEMP/kde.log"
+              timeout 240 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 720 --xwayland --exit-with-session "/usr/bin/python3 $D $NAME xdotool x11" 2>&1 | tail -30
+              echo "RC kwin ${PIPESTATUS[0]}"; cat "$PASTE_LOG" ;;
+          esac
