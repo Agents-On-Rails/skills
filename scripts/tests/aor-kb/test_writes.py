@@ -15,7 +15,7 @@ The tools are started as the plugin's skills start them, with `python -E -B` and
 more without the two flags, as the smoke test starts them. No test reads or writes the user's settings
 folder: `init` is always given a --root, and no test uses --instance. Every file is written in a temporary
 folder that is removed again. A test that cannot run on a system is skipped with its reason; on Windows
-every test can run, so there a skip fails the run.
+every test can run, so there a skip fails the run. A run in which no test ran fails on every system.
 
 Standard library only, no network; the tools need strictyaml, and one of them needs git.
 """
@@ -183,10 +183,15 @@ class TheSmokeTest(unittest.TestCase):
         self.assertEqual(shipped, self.written(".kb-lint.yml"))
 
     def test_the_index_it_writes(self):
-        self.assertIn("\n- smoke/only.md \u2014 the single claim\n", self.written("kb/index.md"))
+        self.assertEqual('---\nokf_version: "0.1"\n---\n\n# smoke\n\n'
+                         "- smoke/only.md \u2014 the single claim\n", self.written("kb/index.md"))
 
     def test_the_claim_it_writes(self):
-        self.assertIn("{id: c-smk1, ", self.written("kb/smoke/only.md"))
+        self.assertEqual("---\ntype: concept\nevidence:\n  profile: okf-e/0.1\n  review: 2099-01-01\n---\n\n"
+                         "# The one claim\n\n"
+                         "- [fact] This installation can serve a claim. "
+                         '{id: c-smk1, v: ran-tool 2026-01-01, conf: high, src: "smoke-test.py"}\n',
+                         self.written("kb/smoke/only.md"))
 
 
 def write_text_with_newline(source):
@@ -219,18 +224,28 @@ class TheSource(unittest.TestCase):
 
 
 def exit_status(result, platform):
-    """0 when every test passed. On Windows a skipped test is a failure, because every test can run there."""
+    """0 when at least one test ran and every test passed. On Windows a skipped test is a failure too, because
+    every test can run there."""
+    if not result.testsRun:
+        return 1
     return 0 if result.wasSuccessful() and not (platform == "win32" and result.skipped) else 1
 
 
 class TheExitStatus(unittest.TestCase):
     def test_a_skip_fails_the_run_on_windows_only(self):
-        nothing_wrong, skipped, failed = (unittest.TestResult() for _ in range(3))
+        nothing_wrong, skipped, failed = results = [unittest.TestResult() for _ in range(3)]
+        for result in results:
+            result.startTest(self)      # a run of no tests fails for a reason of its own
         skipped.addSkip(self, "made up")
         failed.failures.append((self, "made up"))
         for platform, expected in (("win32", [0, 1, 1]), ("linux", [0, 0, 1]), ("darwin", [0, 0, 1])):
             with self.subTest(platform):
-                self.assertEqual(expected, [exit_status(one, platform) for one in (nothing_wrong, skipped, failed)])
+                self.assertEqual(expected, [exit_status(one, platform) for one in results])
+
+    def test_a_run_of_no_tests_fails_on_every_system(self):
+        for platform in ("win32", "linux", "darwin"):
+            with self.subTest(platform):
+                self.assertEqual(1, exit_status(unittest.TestResult(), platform))
 
 
 def main():
@@ -242,7 +257,9 @@ def main():
     ROOT = args.root.resolve()
     result = unittest.main(argv=sys.argv[:1] + tests, verbosity=2, exit=False).result
     status = exit_status(result, sys.platform)
-    if status and result.wasSuccessful():
+    if not result.testsRun:
+        print("test_writes: no test ran", file=sys.stderr)
+    elif status and result.wasSuccessful():
         print("test_writes: a test was skipped on Windows, where every test can run", file=sys.stderr)
     return status
 
