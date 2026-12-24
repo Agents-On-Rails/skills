@@ -202,9 +202,13 @@ class TheConfigOption(InAFolderOfItsOwn):
         self.check(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
 
     def test_a_relative_config_without_a_path(self):
-        base = self.knowledge_base()
-        self.query(base, "--config", ".kb-lint.yml")
-        self.check(base, "--config", ".kb-lint.yml")
+        first, second = self.knowledge_base(), self.knowledge_base("second")
+        self.write(second / "kb" / "topic" / "claim.md", CLAIM % ("The second one's own claim.", "id: c-secd, "))
+        with self.subTest("kb_query.py, from a folder where the search upwards finds another config"):
+            status, output, errors = self.tool(first, "kb_query.py", "--config", "../second/.kb-lint.yml")
+            self.assertEqual((0, ["c-secd"]), (status, served(output)), output + errors)
+        with self.subTest("kb_lint.py, from a folder where the search upwards finds none"):
+            self.check(self.folder, "--config", "second/.kb-lint.yml")
 
 
 @ON_WINDOWS
