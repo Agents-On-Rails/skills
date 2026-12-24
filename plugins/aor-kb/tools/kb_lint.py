@@ -1660,6 +1660,8 @@ def refresh_index(cfg):
     not claim-parsed), so the plain list lines are safe. Idempotent. Lives in kb_lint (not
     kb_capture) so it reuses cfg['reserved'] + the parser predicate rather than duplicating them
     (ARCH-004/CODE-003/CODE-004)."""
+    # index.md itself is read and written where it stands: if it is a link to a file elsewhere, that
+    # file is written, although a walk may have named it as not read.
     kb_root = cfg["dir"] / cfg["kb_path"]
     index = kb_root / "index.md"
     fm = '---\nokf_version: "0.1"\n---\n'
