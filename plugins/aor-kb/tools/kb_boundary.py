@@ -528,10 +528,30 @@ def _origin(cwd: Path):
     return m.group("host").lower(), m.group("owner")
 
 
+def _under_home(line, wp, lineno):
+    """The folder that a work-path line beginning with '~' names. The home folder is read from the
+    process token, like the config root's, and never from the environment, which another program can
+    change. A line that cannot be followed STOPS the tool: read as a plain name it would lie under
+    the current folder and block nothing, and nobody would be told."""
+    if line[1:2] not in ("", "/", "\\"):
+        die(f"work-path list {wp}, line {lineno}: '{line}' asks for the home folder of another user, "
+            "which this tool does not look up -- write the folder's full path instead. Stopping, "
+            "because the line would block nothing as it stands")
+    try:
+        home = _token_profile_dir()
+    except OSError:
+        die(f"work-path list {wp}, line {lineno}: '{line}' names a place under your home folder, and "
+            "the system did not say where that is -- write the folder's full path instead. Stopping, "
+            "because the line would block nothing as it stands")
+    return f"{home}{line[1:]}"
+
+
 def load_workpaths():
     """The machine-local explicit WORK-path list (git-ignored): resolved dirs the operator
     has declared work, so `work_signal` fires even on GITLESS dirs -- a work folder that is
-    not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored. Each line is a
+    not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored.
+    A line that is '~', or begins with '~/' or '~\\', names a place under the user's home folder
+    (_under_home, which stops the tool when it cannot tell which). Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -539,10 +559,12 @@ def load_workpaths():
     wp = workpaths_path()
     out = []
     if wp.is_file():
-        for ln in wp.read_text(encoding="utf-8").splitlines():
+        for lineno, ln in enumerate(wp.read_text(encoding="utf-8").splitlines(), 1):
             ln = ln.strip()
             if not ln or ln.startswith("#"):
                 continue
+            if ln.startswith("~"):
+                ln = _under_home(ln, wp, lineno)
             out.append(Path(ln).resolve())
     return out
 
