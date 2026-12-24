@@ -839,7 +839,10 @@ def leave_out_foreign(cfg, files):
     Each file left out is named once a run on stderr, also under --quiet, by its place in the
     knowledge base and without the place it leads to. The exit status is what it would be if the
     file were not there, but for one case: `check` does not pass when it could not be found out where
-    a file leads (whole_or_1). A path that itself lies outside is kept: check_file refuses it."""
+    a file leads (whole_or_1). A path that itself lies outside is kept: check_file refuses it.
+
+    With --changed --hook the line does not say that the file was not read: only the walk leaves it
+    out there, and the run may read it from git's index or through the link."""
     root = cfg["dir"].resolve()
     kept = []
     for f in files:
@@ -858,7 +861,9 @@ def leave_out_foreign(cfg, files):
             kept.append(f)
         elif name not in _NAMED_AS_NOT_READ:
             _NAMED_AS_NOT_READ.add(name)
-            print(f"kb-lint: {name} was NOT READ -- {why}", file=sys.stderr)
+            said = ("was left out when the claims folder was walked; with --changed --hook it may still "
+                    "have been read" if cfg.get("hook") else "was NOT READ")
+            print(f"kb-lint: {name} {said} -- {why}", file=sys.stderr)
     return kept
 
 
@@ -1714,6 +1719,7 @@ def main():
     if not cfg_path or not cfg_path.is_file():
         die("no .kb-lint.yml found (walk-up from target; or pass --config)")
     cfg = load_config(cfg_path)
+    cfg["hook"] = args.changed and args.hook   # leave_out_foreign's line depends on it
 
     if args.cmd == "fix" and args.materialize:
         die("--materialize is reserved for gate G1 (v0.2): defaults expansion is "

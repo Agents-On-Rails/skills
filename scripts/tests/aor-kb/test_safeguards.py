@@ -10,8 +10,9 @@
    be followed stops the tool. A byte order mark in front of the first line changes none of this,
    nor does the prefix Windows allows in front of a full path, on the folder or on the line.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
-   tool says that it was not read. When the tool cannot find out where a file leads, "kb_lint.py check" does
-   not pass.
+   tool says that it was not read. With --changed --hook, as a commit hook calls it, a line that names the
+   file says instead that it may still have been read. When the tool cannot find out where a file leads,
+   "kb_lint.py check" does not pass.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -176,6 +177,19 @@ class InAFolderOfItsOwn(unittest.TestCase):
         self.addCleanup(remove)
         return link
 
+    def joined(self, text=FOREIGN):
+        """A knowledge base with a link, kb/joined, to a folder outside it. Returns the knowledge base and
+        the claim file in that folder."""
+        base = self.knowledge_base()
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", text)
+        self.link(base / "kb" / "joined", foreign.parent)
+        return base, foreign
+
+    def staged(self, base, name):
+        """Stage one more file in a repository, and be sure that it alone is staged."""
+        self.git(base, "add", name)
+        self.assertEqual([name], self.git(base, "diff", "--cached", "--name-only").splitlines())
+
 
 @ON_WINDOWS
 class TheConfigOption(InAFolderOfItsOwn):
@@ -328,19 +342,6 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
 
 @ON_WINDOWS
 class LinksInAKnowledgeBase(InAFolderOfItsOwn):
-    def joined(self, text=FOREIGN):
-        """A knowledge base with a link, kb/joined, to a folder outside it. Returns the knowledge base and
-        the claim file in that folder."""
-        base = self.knowledge_base()
-        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", text)
-        self.link(base / "kb" / "joined", foreign.parent)
-        return base, foreign
-
-    def staged(self, base, name):
-        """Stage one more file in a repository, and be sure that it alone is staged."""
-        self.git(base, "add", name)
-        self.assertEqual([name], self.git(base, "diff", "--cached", "--name-only").splitlines())
-
     def test_query_with_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(self.folder, "kb_query.py", base / "kb")
@@ -476,6 +477,37 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 status, output, errors = self.tool(self.folder, *tool, outside, "--config", config)
                 self.assertEqual(2, status, output + errors)
                 self.assertIn("is outside the config root", errors)
+
+
+@ON_WINDOWS
+class TheCommitHook(InAFolderOfItsOwn):
+    """What the tool says of a foreign file when a commit hook calls it. There it may read the file, so it
+    must not say that it did not."""
+
+    def committed(self, base, *files):
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic/claim.md", *files)
+        self.git(base, "commit", "-q", "-m", "made up")
+
+    def assertSaysNothingUntrue(self, outcome):
+        status, output, errors = outcome
+        self.assertEqual(0, status, output + errors)
+        said = [line for line in errors.splitlines() if "kb/joined/foreign.md" in line]
+        self.assertEqual([], [line for line in said if "not read" in line.lower()])
+        self.assertEqual(1, len([line for line in said if "left out when the claims folder was walked" in line]), errors)
+
+    def test_fix_says_nothing_untrue_of_a_foreign_file_that_was_committed_earlier(self):
+        base, _ = self.joined()
+        self.committed(base, "kb/joined/foreign.md")
+        self.write(base / "kb" / "topic" / "second.md", CLAIM % ("A second claim of its own.", ""))
+        self.staged(base, "kb/topic/second.md")
+        self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "fix", "--changed", "--hook"))
+
+    def test_stats_says_nothing_untrue_of_a_staged_foreign_file(self):
+        base, _ = self.joined()
+        self.committed(base)
+        self.staged(base, "kb/joined/foreign.md")
+        self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "stats", "--changed", "--hook"))
 
 
 def exit_status(result, platform):
