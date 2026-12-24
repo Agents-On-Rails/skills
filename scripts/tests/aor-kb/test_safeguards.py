@@ -7,7 +7,8 @@
    linked folder, also when a path is given beside it.
 2. A line that begins with `~` in the list of work folders blocks the folder it names under the user's home
    folder. The home folder is asked of the system and never taken from the environment. A line that cannot
-   be followed stops the tool. A byte order mark in front of the first line changes none of this.
+   be followed stops the tool. A byte order mark in front of the first line changes none of this,
+   nor does the prefix Windows allows in front of a full path, on the folder or on the line.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read.
 
@@ -293,6 +294,18 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         with self.subTest("an absolute line"):
             self.list(mark + str(self.elsewhere))
             self.assertEqual(["blocked"], self.answers(self.elsewhere))
+
+    def test_a_folder_written_with_the_long_path_prefix_is_blocked_too(self):
+        prefix = "\\\\?\\"      # Windows takes a path with it as the same place, and lets it be longer
+        folder = self.a_listed_folder_that_exists()
+        with self.subTest("the folder with the prefix, a line under the home folder"):
+            self.assertEqual(["blocked"], self.answers(prefix + str(folder)))
+        with self.subTest("the folder with the prefix, an absolute line"):
+            self.list(str(folder))
+            self.assertEqual(["blocked"], self.answers(prefix + str(folder)))
+        with self.subTest("the line with the prefix"):
+            self.list(prefix + str(folder))
+            self.assertEqual(["blocked"], self.answers(folder))
 
     def test_an_absolute_line_blocks(self):
         self.list(str(self.elsewhere))

@@ -594,11 +594,19 @@ def warn_gate1_unarmed():
           "`kb-capture register-work-path`). This is not a refusal.", file=sys.stderr)
 
 
+def _without_prefix(path: Path):
+    """`path` without a leading \\\\?\\ where a drive follows it. Windows takes both spellings as one
+    place, but some Pythons keep the prefix on resolve(), and the two then compare as two places."""
+    text = str(path)
+    return Path(text[4:]) if re.match(r"\\\\\?\\[A-Za-z]:\\", text) else path
+
+
 def work_path_match(cwd: Path):
     """The registered work-path containing cwd (containment, reusing the SEC-001 idiom)."""
-    cwd = cwd.resolve()
+    cwd = _without_prefix(cwd.resolve())
     for p in load_workpaths():
-        if cwd == p or cwd.is_relative_to(p):
+        listed = _without_prefix(p)
+        if cwd == listed or cwd.is_relative_to(listed):
             return p
     return None
 
