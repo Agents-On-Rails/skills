@@ -10,8 +10,8 @@ The smoke test is run unchanged, as `python plugins/<plugin>/smoke-test.py` from
 
 Exit 0 means that four things are equal to the set: which checks failed, which passed, which never
 ran, and how the smoke test ended (its exit status and its GREEN or RED line). It does not mean that
-the plugin works on this machine: off Windows both smoke tests are expected to fail, and aor-kb's is
-expected to fail on Windows as well when the Python is 3.9.
+the plugin works on this machine: off Windows both smoke tests are expected to fail. On Windows both are
+expected to pass.
 
 Standard library only, for Python 3.9 and later. It installs nothing and writes nothing.
 """

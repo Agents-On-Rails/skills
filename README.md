@@ -64,8 +64,8 @@ raises on any other platform rather than falling back to an environment variable
 given an explicit path never reaches that guard and may import elsewhere; that is an accident of
 where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
 `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
-also start on macOS. Off Windows they expect both plugins' smoke tests to fail, and on Windows with
-Python 3.9 they expect `aor-kb`'s to fail.
+also start on macOS. Off Windows they expect both plugins' smoke tests to fail, and on Windows they
+expect both to pass.
 
 ## Install
 
@@ -300,14 +300,15 @@ its channel. None of these plugins is close to 1.0.
   `v0.1.0-preview` keeps the original layout and the documents that described it.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
-  committed set of expected results, that program's own tests, and the sets.
+  committed set of expected results, that program's own tests, the sets, and tests of the files that
+  `aor-kb` writes.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
-  branch named `cross-platform/**`, so never on `main`. Off Windows they expect the smoke tests to
-  fail, and on Windows they expect the one of `aor-kb` to fail on Python 3.9: a green job there says
-  that nothing moved, not that a plugin works.
+  branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
+  pass, and off Windows they expect them to fail: a green job there says that nothing moved, not that
+  a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
