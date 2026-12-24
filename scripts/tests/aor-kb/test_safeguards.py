@@ -7,7 +7,7 @@
    linked folder, also when a path is given beside it.
 2. A line that begins with `~` in the list of work folders blocks the folder it names under the user's home
    folder. The home folder is asked of the system and never taken from the environment. A line that cannot
-   be followed stops the tool.
+   be followed stops the tool. A byte order mark in front of the first line changes none of this.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read.
 
@@ -281,6 +281,18 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
     def test_a_line_that_names_the_home_folder_of_somebody_else_stops_the_tool(self):
         self.list(str(self.elsewhere), "~somebody/x")
         self.assertStopsAtLine(2, self.ask(self.work))
+
+    def test_a_first_line_behind_a_byte_order_mark_counts_like_any_other(self):
+        mark = "\ufeff"         # what some editors put in front of a file they save as UTF-8
+        with self.subTest("a line under the home folder"):
+            self.list(mark + "~/" + self.under_home)
+            self.assertEqual(["blocked"], self.answers(self.work))
+        with self.subTest("a line that names the home folder of somebody else"):
+            self.list(mark + "~somebody/x")
+            self.assertStopsAtLine(1, self.ask(self.work))
+        with self.subTest("an absolute line"):
+            self.list(mark + str(self.elsewhere))
+            self.assertEqual(["blocked"], self.answers(self.elsewhere))
 
     def test_an_absolute_line_blocks(self):
         self.list(str(self.elsewhere))

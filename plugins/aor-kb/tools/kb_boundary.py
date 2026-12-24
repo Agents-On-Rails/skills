@@ -559,7 +559,7 @@ def load_workpaths():
     wp = workpaths_path()
     out = []
     if wp.is_file():
-        for lineno, ln in enumerate(wp.read_text(encoding="utf-8").splitlines(), 1):
+        for lineno, ln in enumerate(wp.read_text(encoding="utf-8-sig").splitlines(), 1):
             ln = ln.strip()
             if not ln or ln.startswith("#"):
                 continue
