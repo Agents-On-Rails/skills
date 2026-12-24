@@ -3,9 +3,10 @@ name: plugin-checks-macos26
 # The same checks as plugin-checks.yml, on macOS 26. GitHub often has no free machine of this kind, so
 # these jobs may wait long or never start. They are in a file of their own, so their result belongs to
 # another run: a failure here turns no job of plugin-checks red. These jobs ask for Apple-chip machines
-# too. For each of the first five pushes (2026-12-23 and 24) some macOS 26 job got a machine while a
-# macos-15 job of plugin-checks waited that GitHub later dropped; whether the two kinds of job draw on
-# the same machines is not shown. A job here still goes red when a set does not hold.
+# too. In each of the first four pushes to `cross-platform/checks` (2026-12-23 and 24) a macOS 26 job
+# got a machine while a macos-15 job of plugin-checks from the same push still waited, which GitHub
+# later dropped; whether the two kinds of job draw on the same machines is not shown. A job here still
+# goes red when a set does not hold.
 #
 # macos-26 is the image on Apple's chip, as macos-15 is, so that a difference between the two is about
 # macOS and not about the processor. No concurrency group: a newer push must not cancel a red run.
