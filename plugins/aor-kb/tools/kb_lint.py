@@ -77,6 +77,15 @@ def find_config(start: Path):
     return None
 
 
+def given_config(value):
+    """The file a --config names, with its folder resolved as the paths given beside it are. The two
+    are compared, so a relative --config, or one that goes through a linked folder, must not read as
+    another place than the files next to it. Only the folder is resolved: a config file that is
+    itself a link does not move the knowledge base to the folder it points to."""
+    path = Path(value)
+    return path.parent.resolve() / path.name
+
+
 def load_config(path: Path):
     try:
         data = dirty_load(path.read_text(encoding="utf-8"), allow_flow_style=True).data
@@ -1645,7 +1654,7 @@ def main():
     start = Path(args.paths[0]).resolve() if args.paths else Path.cwd()
     if start.is_file():
         start = start.parent
-    cfg_path = Path(args.config) if args.config else find_config(start)
+    cfg_path = given_config(args.config) if args.config else find_config(start)
     if not cfg_path or not cfg_path.is_file():
         die("no .kb-lint.yml found (walk-up from target; or pass --config)")
     cfg = load_config(cfg_path)

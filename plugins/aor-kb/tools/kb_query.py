@@ -339,7 +339,7 @@ def main():
         start = Path(args.paths[0]).resolve() if args.paths else Path.cwd()
     if start.is_file():
         start = start.parent
-    cfg_path = Path(args.config) if args.config else kb_lint.find_config(start)
+    cfg_path = kb_lint.given_config(args.config) if args.config else kb_lint.find_config(start)
     if not cfg_path or not cfg_path.is_file():
         die("no .kb-lint.yml found (walk-up from target; or pass --config)")
     # Under --instance a --config must be the instance's own .kb-lint.yml -- the file the
