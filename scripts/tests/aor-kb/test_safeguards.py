@@ -360,6 +360,13 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 self.assertNotIn(foreign.parent.name, errors, "the message gives away where the link leads")
                 self.assertEqual([], [line for line in output.splitlines() if not line.startswith("[")])
 
+    def test_check_exits_0_when_a_foreign_file_was_left_out(self):
+        base, _ = self.joined()
+        status, output, errors = self.tool(base, "kb_lint.py", "check")
+        self.assertEqual(0, status, output + errors)
+        self.assertIn("OK: 2 files - 1 claims", output)
+        self.assertEqual(1, len([line for line in errors.splitlines() if "kb/joined/foreign.md" in line]), errors)
+
     def test_fix_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
         status, output, errors = self.tool(base, "kb_lint.py", "fix")
