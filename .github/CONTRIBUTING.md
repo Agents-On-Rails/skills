@@ -74,7 +74,8 @@ The skills are Windows-only. The gate and its helpers run on Windows and Linux x
 elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
 gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
 `main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; off Windows
-they expect the plugins' smoke tests to fail.
+they expect the plugins' smoke tests to fail, and with Python 3.9 they expect that of `aor-kb` on
+Windows too, so a green job is no proof that a plugin works.
 
 ## Licence
 

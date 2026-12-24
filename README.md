@@ -64,7 +64,8 @@ raises on any other platform rather than falling back to an environment variable
 given an explicit path never reaches that guard and may import elsewhere; that is an accident of
 where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
 `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
-also start on macOS, where they expect both plugins' smoke tests to fail.
+also start on macOS. Off Windows they expect both plugins' smoke tests to fail, and on Windows with
+Python 3.9 they expect `aor-kb`'s to fail.
 
 ## Install
 
@@ -305,7 +306,8 @@ its channel. None of these plugins is close to 1.0.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
   branch named `cross-platform/**`, so never on `main`. Off Windows they expect the smoke tests to
-  fail: a green run there says that nothing moved, not that a plugin works.
+  fail, and on Windows they expect the one of `aor-kb` to fail on Python 3.9: a green job there says
+  that nothing moved, not that a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
