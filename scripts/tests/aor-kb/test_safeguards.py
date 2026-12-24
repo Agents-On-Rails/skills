@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""Tests of three things aor-kb must get right about places on the disk.
+
+    python scripts/tests/aor-kb/test_safeguards.py [--root <copy of the repository>] [<name of a test> ...]
+
+1. `--config` works in kb_query.py and kb_lint.py however its path is written: relative, or through a
+   linked folder, also when a path is given beside it.
+2. A line that begins with `~` in the list of work folders blocks the folder it names under the user's home
+   folder. The home folder is asked of the system and never taken from the environment. A line that cannot
+   be followed stops the tool.
+3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
+   tool says that it was not read.
+
+The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
+folder that is not the repository. No test reads or writes the user's settings folder: every program
+started here is told, by three variables, to use files in the test's own temporary folder, and that is
+checked before each start. Nothing is written outside that folder, which is removed again. A test that needs
+a folder under the user's home folder uses the temporary folder when it lies there, and otherwise a name
+that does not exist or the home folder itself; it writes into neither.
+
+The links are folder junctions, which need no special rights on Windows. A link to a single file does need
+them, so none is tested. The tests run on Windows only and are skipped by name elsewhere, where the plugin
+does not run yet. On Windows a skip fails the run, and a run in which no test ran fails on every system.
+
+Standard library only, no network; the tools need strictyaml, and two of the tests need git.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[3]      # main() changes it when --root is given
+
+ON_WINDOWS = unittest.skipUnless(sys.platform == "win32", "aor-kb is released for Windows only, and the links "
+                                                          "made here are Windows folder junctions")
+
+# The variables that tell kb_boundary.py which files to use in place of the user's own.
+SETTINGS = {"KB_MANIFEST": "instances.yml", "KB_WORKSPACES": "workspaces.jsonl", "KB_WORKPATHS": "work-paths.txt"}
+
+CLAIM = ('---\ntype: concept\nevidence:\n  profile: okf-e/0.1\n  review: 2099-01-01\n---\n\n# Made up\n\n'
+         '- [fact] %s {%sv: ran-tool 2020-01-01, conf: high, src: "made up"}\n')
+OWN = CLAIM % ("The knowledge base's own claim.", "id: c-ownn, ")
+FOREIGN = CLAIM % ("A claim from somewhere else.", "id: c-forn, ")
+FOREIGN_WITHOUT_ID = CLAIM % ("A claim from somewhere else.", "")
+
+# The start of every script below that imports kb_boundary.
+IMPORT_BOUNDARY = """
+import os, sys
+from pathlib import Path
+tools, mine, how, *places = sys.argv[1:]
+sys.path.insert(0, tools)
+import kb_boundary
+for used in (kb_boundary.manifest_path(), kb_boundary.registry_path(), kb_boundary.workpaths_path()):
+    assert used.resolve().is_relative_to(Path(mine)), "this would use the user's own settings"
+"""
+
+# Says for each place whether the list of work folders blocks it.
+ASK = IMPORT_BOUNDARY + """
+if how == "no answer from the system":
+    def refuse():
+        raise OSError("made up: the system does not say")
+    kb_boundary._token_profile_dir = refuse
+elif how:                       # a folder: every variable that names a home folder now names this one
+    drive, rest = os.path.splitdrive(how)
+    os.environ.update(USERPROFILE=how, HOME=how, HOMEDRIVE=drive, HOMEPATH=rest)
+for place in places:
+    print("blocked" if kb_boundary.work_path_match(Path(place)) else "not blocked")
+"""
+
+# Asks whether a personal note may be saved from the place.
+ENFORCE = IMPORT_BOUNDARY + """
+kb_boundary.enforce_workspace_policy("personal", Path(places[0]), confirm_personal=True)
+print("allowed")
+"""
+
+REFRESH_THE_INDEX = """
+import sys
+from pathlib import Path
+tools, config = sys.argv[1:]
+sys.path.insert(0, tools)
+import kb_lint
+kb_lint.refresh_index(kb_lint.load_config(Path(config)))
+"""
+
+
+def environment(folder, **more):
+    """This process's environment, less what could change the outcome from outside: the encoding variables
+    of the shell, and every git variable and git setting of the machine and the user. The plugin's settings
+    are files in the test's folder."""
+    kept = {k: v for k, v in os.environ.items()
+            if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "KB_OVERRIDE_ACK") and not k.startswith("GIT_")}
+    nothing = folder / "no-git-settings"
+    nothing.touch()
+    settings = {name: str(folder / "settings" / file) for name, file in SETTINGS.items()}
+    return dict(kept, PYTHONDONTWRITEBYTECODE="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(nothing),
+                **settings, **more)
+
+
+def names(folder):
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
+
+
+def served(output):
+    """The ids of the claims in the output of kb_query.py."""
+    return [line.split("]")[0].split("|")[3] for line in output.splitlines() if line.startswith("[")]
+
+
+class InAFolderOfItsOwn(unittest.TestCase):
+    """What every test here uses. It holds no test itself."""
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.tools = ROOT / "plugins" / "aor-kb" / "tools"
+        (self.folder / "settings").mkdir()
+        self.setting("KB_MANIFEST", "".join(
+            "%s:\n  root: %s\n  remote_owner: made-up\n  identity: made.up@example.invalid\n"
+            % (name, (self.folder / name).as_posix()) for name in ("work", "personal")))
+
+    def setting(self, name, text):
+        (self.folder / "settings" / SETTINGS[name]).write_bytes(text.encode("utf-8"))
+
+    def start(self, cwd, *command, **variables):
+        """Run a command in cwd; return its exit status, its standard output and its standard error."""
+        env = environment(self.folder, **variables)
+        for name in SETTINGS:
+            self.assertTrue(Path(env[name]).is_relative_to(self.folder), "%s would name the user's own file" % name)
+        done = subprocess.run([str(part) for part in command], cwd=str(cwd), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        output, errors = (stream.decode("utf-8", errors="backslashreplace").replace("\r\n", "\n")
+                          for stream in (done.stdout, done.stderr))
+        return done.returncode, output, errors
+
+    def python(self, cwd, *args, **variables):
+        return self.start(cwd, sys.executable, "-E", "-B", *args, **variables)
+
+    def tool(self, cwd, name, *args, **variables):
+        return self.python(cwd, self.tools / name, *args, **variables)
+
+    def git(self, cwd, *args):
+        status, output, errors = self.start(cwd, "git", "-c", "user.name=Made Up",
+                                            "-c", "user.email=made.up@example.invalid", *args)
+        self.assertEqual(0, status, "git %s: %s" % (" ".join(args), output + errors))
+        return output
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        return path
+
+    def knowledge_base(self, name="knowledge-base"):
+        """A folder with a config file, an index and one claim."""
+        base = self.folder / name
+        self.write(base / ".kb-lint.yml", (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8"))
+        self.write(base / "kb" / "index.md", '---\nokf_version: "0.1"\n---\n\n# Made up\n')
+        self.write(base / "kb" / "topic" / "claim.md", OWN)
+        return base
+
+    def link(self, link, target):
+        """Make a folder junction. It is removed, itself and not what it leads to, before the temporary
+        folder is, and what it leads to must then still be there."""
+        import _winapi
+        before = names(target)
+
+        def remove():
+            os.rmdir(link)
+            self.assertEqual(before, names(target), "removing the link changed the folder it led to")
+        _winapi.CreateJunction(str(target), str(link))
+        self.addCleanup(remove)
+        return link
+
+
+@ON_WINDOWS
+class TheConfigOption(InAFolderOfItsOwn):
+    def query(self, cwd, *args):
+        status, output, errors = self.tool(cwd, "kb_query.py", *args)
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual(["c-ownn"], served(output), output + errors)
+
+    def check(self, cwd, *args):
+        status, output, errors = self.tool(cwd, "kb_lint.py", "check", *args)
+        self.assertEqual(0, status, output + errors)
+        self.assertIn("OK: 2 files - 1 claims", output)
+
+    def test_query_with_a_path_and_a_relative_config(self):
+        self.query(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
+
+    def test_lint_with_a_path_and_a_relative_config(self):
+        self.check(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
+
+    def test_query_with_a_path_and_a_config_through_a_linked_folder(self):
+        link = self.link(self.folder / "link", self.knowledge_base())
+        self.query(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
+
+    def test_lint_with_a_path_and_a_config_through_a_linked_folder(self):
+        link = self.link(self.folder / "link", self.knowledge_base())
+        self.check(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
+
+    def test_a_relative_config_without_a_path(self):
+        base = self.knowledge_base()
+        self.query(base, "--config", ".kb-lint.yml")
+        self.check(base, "--config", ".kb-lint.yml")
+
+
+@ON_WINDOWS
+class TheListOfWorkFolders(InAFolderOfItsOwn):
+    def setUp(self):
+        super().setUp()
+        self.home = Path.home().resolve()
+        try:
+            self.under_home = (self.folder / "work").relative_to(self.home).as_posix()
+        except ValueError:      # the temporary folder is elsewhere; the block compares names and needs no folder
+            self.under_home = "aor-kb-made-up-folder/work"
+        self.work = self.home / self.under_home
+        self.elsewhere = self.folder / "elsewhere"
+
+    def list(self, *lines):
+        self.setting("KB_WORKPATHS", "".join(line + "\n" for line in lines))
+
+    def ask(self, *places, how=""):
+        return self.python(self.folder, "-c", ASK, self.tools, self.folder, how, *places)
+
+    def answers(self, *places, how=""):
+        status, output, errors = self.ask(*places, how=how)
+        self.assertEqual(0, status, output + errors)
+        return output.splitlines()
+
+    def assertStopsAtLine(self, number, outcome):
+        status, output, errors = outcome
+        self.assertEqual(2, status, output + errors)
+        self.assertIn(SETTINGS["KB_WORKPATHS"], errors)
+        self.assertRegex(errors, r"\bline %d\b" % number)
+        self.assertNotIn("Traceback", errors)
+
+    def a_listed_folder_that_exists(self):
+        """A folder that a line with `~` names or holds. The line is in the list."""
+        if self.folder in self.work.parents:
+            self.list("~/" + self.under_home)
+            below = self.work / "below"
+            below.mkdir(parents=True)
+            return below
+        self.list("~")
+        return self.home
+
+    def test_a_folder_under_a_home_line_cannot_be_registered_as_personal(self):
+        status, output, errors = self.tool(self.a_listed_folder_that_exists(), "kb_capture.py", "register-workspace",
+                                           "--choice", "personal", "--operator-confirm")
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("work signal", errors)
+        self.assertFalse((self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).exists(), "a registry was written")
+
+    def test_a_folder_under_a_home_line_that_is_registered_as_personal_cannot_save_there(self):
+        folder = self.a_listed_folder_that_exists()
+        self.setting("KB_WORKSPACES", '{"path": "%s", "choice": "personal", "ts": "2020-01-01"}\n' % folder.as_posix())
+        status, output, errors = self.python(self.folder, "-c", ENFORCE, self.tools, self.folder, "", folder,
+                                             KB_OVERRIDE_ACK="1")
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("gate 1", errors)
+
+    def test_each_form_of_a_home_line_blocks_its_folder_and_those_below(self):
+        for line, folder in (("~/" + self.under_home, self.work),
+                             ("~\\" + self.under_home.replace("/", "\\"), self.work),
+                             ("~", self.home)):
+            with self.subTest(line[:2]):
+                self.list(line)
+                self.assertEqual(["blocked", "blocked"], self.answers(folder, folder / "below"))
+
+    def test_the_home_folder_is_never_taken_from_the_environment(self):
+        decoy = self.folder / "decoy"
+        self.list("~/" + self.under_home)
+        self.assertEqual(["blocked", "not blocked"], self.answers(self.work, decoy / self.under_home, how=decoy))
+
+    def test_a_home_line_stops_the_tool_when_the_system_does_not_name_the_home_folder(self):
+        self.list("# made up", "", "~/" + self.under_home, str(self.elsewhere))
+        self.assertStopsAtLine(3, self.ask(self.work, how="no answer from the system"))
+
+    def test_a_line_that_names_the_home_folder_of_somebody_else_stops_the_tool(self):
+        self.list(str(self.elsewhere), "~somebody/x")
+        self.assertStopsAtLine(2, self.ask(self.work))
+
+    def test_an_absolute_line_blocks(self):
+        self.list(str(self.elsewhere))
+        self.assertEqual(["blocked", "blocked"], self.answers(self.elsewhere, self.elsewhere / "below"))
+
+    def test_a_folder_under_no_line_is_not_blocked(self):
+        self.list(str(self.elsewhere), "~/" + self.under_home)
+        self.assertEqual(["not blocked"], self.answers(self.folder / "free"))
+
+    def test_a_list_without_a_home_line_needs_no_answer_from_the_system(self):
+        self.list(str(self.elsewhere))
+        self.assertEqual(["blocked"], self.answers(self.elsewhere, how="no answer from the system"))
+
+
+@ON_WINDOWS
+class LinksInAKnowledgeBase(InAFolderOfItsOwn):
+    def joined(self, text=FOREIGN):
+        """A knowledge base with a link, kb/joined, to a folder outside it. Returns the knowledge base and
+        the claim file in that folder."""
+        base = self.knowledge_base()
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", text)
+        self.link(base / "kb" / "joined", foreign.parent)
+        return base, foreign
+
+    def staged(self, base, name):
+        """Stage one more file in a repository, and be sure that it alone is staged."""
+        self.git(base, "add", name)
+        self.assertEqual([name], self.git(base, "diff", "--cached", "--name-only").splitlines())
+
+    def test_query_with_a_path_does_not_serve_a_foreign_claim(self):
+        base, _ = self.joined()
+        status, output, errors = self.tool(self.folder, "kb_query.py", base / "kb")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
+    def test_query_without_a_path_does_not_serve_a_foreign_claim(self):
+        base, _ = self.joined()
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
+    def test_query_says_once_that_a_foreign_file_was_not_read(self):
+        base, foreign = self.joined()
+        for args in ([base / "kb"], [], [base / "kb", "--quiet"], ["--quiet"]):
+            with self.subTest(" ".join(arg if isinstance(arg, str) else "<path>" for arg in args) or "no argument"):
+                _, output, errors = self.tool(base, "kb_query.py", *args)
+                said = [line for line in errors.splitlines() if "kb/joined/foreign.md" in line]
+                self.assertEqual(1, len(said), "standard error:\n%sstandard output:\n%s" % (errors, output))
+                self.assertRegex(said[0], "(?i)not read")
+                self.assertNotIn(foreign.parent.name, errors, "the message gives away where the link leads")
+                self.assertEqual([], [line for line in output.splitlines() if not line.startswith("[")])
+
+    def test_fix_does_not_write_into_a_foreign_file(self):
+        base, foreign = self.joined(FOREIGN_WITHOUT_ID)
+        status, output, errors = self.tool(base, "kb_lint.py", "fix")
+        self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
+        self.assertEqual(0, status, output + errors)
+
+    def test_the_index_does_not_list_a_foreign_topic(self):
+        base, _ = self.joined()
+        status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools, base / ".kb-lint.yml")
+        self.assertEqual(0, status, output + errors)
+        index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
+        self.assertEqual(["- topic/claim (1 claim)"], [line for line in index.splitlines() if line.startswith("- ")])
+
+    def test_fix_of_staged_files_does_not_write_into_a_foreign_file(self):
+        base, foreign = self.joined(FOREIGN_WITHOUT_ID)
+        self.git(base, "init", "-q", "-b", "main")
+        self.staged(base, "kb/joined/foreign.md")
+        status, output, errors = self.tool(base, "kb_lint.py", "fix", "--changed")
+        self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
+        self.assertEqual(0, status, output + errors)
+
+    def test_a_claims_folder_that_is_itself_a_link_out_serves_nothing(self):
+        base = self.folder / "linked-claims"
+        self.write(base / ".kb-lint.yml", (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8"))
+        self.link(base / "kb", self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN).parent)
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, []), (status, served(output)), output + errors)
+        self.assertIn("kb/foreign.md", errors)
+
+    def test_a_link_to_a_folder_of_the_same_knowledge_base_is_still_read(self):
+        base = self.knowledge_base()
+        near = self.write(base / "beside-kb" / "near.md",
+                          CLAIM % ("A claim from beside the claims folder.", "id: c-near, "))
+        self.link(base / "kb" / "joined", near.parent)
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
+
+    def test_a_commit_hook_does_not_pass_a_foreign_file_and_passes_an_own_one(self):
+        with self.subTest("only a foreign file is staged"):
+            base, _ = self.joined()
+            self.git(base, "init", "-q", "-b", "main")
+            self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic")
+            self.git(base, "commit", "-q", "-m", "made up")
+            self.staged(base, "kb/joined/foreign.md")
+            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+            self.assertNotEqual(0, status, output + errors)
+        with self.subTest("only an own file is staged"):
+            base = self.knowledge_base("without-a-link")
+            self.git(base, "init", "-q", "-b", "main")
+            self.git(base, "add", ".kb-lint.yml", "kb/index.md")
+            self.git(base, "commit", "-q", "-m", "made up")
+            self.staged(base, "kb/topic/claim.md")
+            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+            self.assertEqual(0, status, output + errors)
+            self.assertRegex(output, r"(?m)^OK: 1 files ")
+
+    def test_a_knowledge_base_opened_through_a_link_to_its_whole_folder_serves_its_claim(self):
+        link = self.link(self.folder / "link", self.knowledge_base())
+        status, output, errors = self.tool(link, "kb_query.py")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
+    def test_a_path_outside_the_folder_of_the_config_is_refused(self):
+        config = self.knowledge_base() / ".kb-lint.yml"
+        outside = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN).parent
+        for tool in (["kb_query.py"], ["kb_lint.py", "check"]):
+            with self.subTest(tool[0]):
+                status, output, errors = self.tool(self.folder, *tool, outside, "--config", config)
+                self.assertEqual(2, status, output + errors)
+                self.assertIn("is outside the config root", errors)
+
+
+def exit_status(result, platform):
+    """0 when at least one test ran and every test passed. On Windows a skipped test is a failure too, because
+    every test can run there."""
+    if not result.testsRun:
+        return 1
+    return 0 if result.wasSuccessful() and not (platform == "win32" and result.skipped) else 1
+
+
+def main():
+    global ROOT
+    ap = argparse.ArgumentParser(description="test what aor-kb does with --config, the list of work folders and links")
+    ap.add_argument("--root", type=Path, default=ROOT,
+                    help="the repository to look in (default: the one this file is in)")
+    args, tests = ap.parse_known_args()
+    ROOT = args.root.resolve()
+    result = unittest.main(argv=sys.argv[:1] + tests, verbosity=2, exit=False).result
+    status = exit_status(result, sys.platform)
+    if not result.testsRun:
+        print("test_safeguards: no test ran", file=sys.stderr)
+    elif status and result.wasSuccessful():
+        print("test_safeguards: a test was skipped on Windows, where every test can run", file=sys.stderr)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
