@@ -62,9 +62,10 @@ Read step 4 before you run it.
   Any change to a plugin must raise that plugin's `version` in its `plugin.json`; the gate enforces
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
-  checks, which compare each plugin's smoke test with a committed set of expected results. A change to
-  gate behaviour needs a fixture case that goes red without it, including a positive control: a check
-  that cannot fail is worse than no check.
+  checks, which compare each plugin's smoke test with a committed set of expected results and test, on
+  Windows only, how `aor-kb` takes `--config`, reads its list of work folders and treats a folder link
+  inside a knowledge base. A change to gate behaviour needs a fixture case that goes red without it,
+  including a positive control: a check that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 
