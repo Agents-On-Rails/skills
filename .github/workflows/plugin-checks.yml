@@ -53,9 +53,6 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -q -r plugins/aor-kb/requirements.txt
           python -m pip list --disable-pip-version-check
-      - name: PLANTED, to be reverted -- take away a file that SMOKE-6 of aor-kb looks for
-        if: ${{ matrix.os == 'windows-2025-vs2026' && matrix.python == '3.12' }}
-        run: rm plugins/aor-kb/skills/aor-kb-setup/SKILL.md
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
       # The next two run even when a step before them was red, so that one run shows both plugins.
