@@ -979,10 +979,11 @@ def run_git(cwd, *args):
 
 
 def corpus_files(cfg):
-    """Every .md under kb_path, from disk, less what leave_out_foreign leaves out -- or none when
-    that directory does not exist yet. A first capture into a new instance creates it, so a missing
-    corpus is an EMPTY one, never a halt (A6 of the 2026-09-24 build review: resolving corpus-wide
-    had made collect_files' "no such path" fire before the append that creates the directory)."""
+    """Every .md under kb_path, from disk -- or none when that directory does not exist yet. A
+    first capture into a new instance creates it, so a missing corpus is an EMPTY one, never a
+    halt (A6 of the 2026-09-24 build review: resolving corpus-wide had made collect_files'
+    "no such path" fire before the append that creates the directory).
+    What leave_out_foreign leaves out is not among them."""
     return collect_files(cfg, []) if (cfg["dir"] / cfg["kb_path"]).exists() else []
 
 
