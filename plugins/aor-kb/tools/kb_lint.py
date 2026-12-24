@@ -10,7 +10,8 @@ Exit codes are the API: 0 clean - 1 gating errors (for `fix`, also: a write it r
 working tree differs from its staged copy in hook mode, or a claim the editor will not touch: one whose
 live brace already holds another value for the key, one that is deprecated (a tombstone is never flipped),
 or one whose status: value is not on one line of its brace -- or a gating error it introduced into a file
-it followed a link into; under `check --changed --hook`, also any fixable finding still present) - 2
+it followed a link into; under `check --changed --hook`, also any fixable finding still present; for
+`check`, also a file it left out because where the file leads could not be found out) - 2
 usage/config error - 3 a required dependency is not installed.
 Subcommands: check (default) / fix / strip / stats.
 """
@@ -821,6 +822,7 @@ def corpus_checks(all_claims, errs, cfg, pool=None):
 # ---------------------------------------------------------------- targets & report
 
 _NAMED_AS_NOT_READ = set()   # what leave_out_foreign has said in this run, so it says it once
+_PLACE_NOT_FOUND_OUT = set()   # those of them that may be the knowledge base's own (whole_or_1)
 
 
 def leave_out_foreign(cfg, files):
@@ -836,7 +838,8 @@ def leave_out_foreign(cfg, files):
 
     Each file left out is named once a run on stderr, also under --quiet, by its place in the
     knowledge base and without the place it leads to. The exit status is what it would be if the
-    file were not there. A path that itself lies outside is kept: check_file refuses it."""
+    file were not there, but for one case: `check` does not pass when it could not be found out where
+    a file leads (whole_or_1). A path that itself lies outside is kept: check_file refuses it."""
     root = cfg["dir"].resolve()
     kept = []
     for f in files:
@@ -850,12 +853,24 @@ def leave_out_foreign(cfg, files):
                 "a link takes it out of the knowledge base's folder")
         except (OSError, RuntimeError):   # RuntimeError: a loop of links, on some Pythons
             why = "where it leads could not be found out"
+            _PLACE_NOT_FOUND_OUT.add(name)
         if not why:
             kept.append(f)
         elif name not in _NAMED_AS_NOT_READ:
             _NAMED_AS_NOT_READ.add(name)
             print(f"kb-lint: {name} was NOT READ -- {why}", file=sys.stderr)
     return kept
+
+
+def whole_or_1(status):
+    """The exit status of a `check` that would end with `status`: 1 in place of 0 when it could not be
+    found out where a file leads. Such a file may be the knowledge base's own (its path may only be too
+    long), so a check that did not read it must not pass. A file that a link takes out does not count."""
+    if not _PLACE_NOT_FOUND_OUT:
+        return status
+    print(f"kb-lint: {len(_PLACE_NOT_FOUND_OUT)} of the files named above could not be read, so this "
+          "check is not whole", file=sys.stderr)
+    return status or 1
 
 
 def collect_files(cfg, paths, changed=False, hook=False):
@@ -1709,7 +1724,7 @@ def main():
     if not files:
         if not args.quiet:
             print("OK: nothing to lint")
-        return 0
+        return whole_or_1(0) if args.cmd == "check" else 0
     # where the corpus is read from: disk -- or, in hook context, the INDEX, staged files
     # included, so a commit is judged on what it will contain (R3, A7), and the fix writes
     # only files whose working tree equals their staged copy (OR4)
@@ -1721,7 +1736,7 @@ def main():
             hook_hints(errs)
             gate_unfixed(errs)
             return report(errs, claims, nfiles, quiet=args.quiet, fix_cmd=HOOK_FIX.strip("`"))
-        return report(errs, claims, nfiles, quiet=args.quiet)
+        return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet))
     if args.cmd == "fix":
         return apply_fixes(cfg, files, do_format=args.format, quiet=args.quiet,
                            view=view, announce=args.hook)

@@ -10,7 +10,8 @@
    be followed stops the tool. A byte order mark in front of the first line changes none of this,
    nor does the prefix Windows allows in front of a full path, on the folder or on the line.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
-   tool says that it was not read.
+   tool says that it was not read. When the tool cannot find out where a file leads, "kb_lint.py check" does
+   not pass.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -27,6 +28,7 @@ Standard library only, no network; the tools need strictyaml, and the tests of s
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -366,6 +368,36 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(0, status, output + errors)
         self.assertIn("OK: 2 files - 1 claims", output)
         self.assertEqual(1, len([line for line in errors.splitlines() if "kb/joined/foreign.md" in line]), errors)
+
+    def test_check_does_not_pass_when_a_file_of_its_own_could_not_be_read(self):
+        """The file's path has 262 characters, more than Windows takes where long paths are off. It is made and
+        removed with the prefix that lets a path be longer. Where long paths are on the tool can read it, and
+        the test asks that it did: the one claim in it has a wrong kind."""
+        base = self.knowledge_base()
+        prefix, name = "\\\\?\\", "\\claim.md"
+        room = 262 - len(str(base / "kb")) - len(name) - 1
+        top = str(base / "kb") + "\\" + "d" * (room // 2)
+        deep = top + "\\" + "e" * (room - room // 2 - 1)
+        os.makedirs(prefix + deep)
+        self.addCleanup(shutil.rmtree, prefix + top)
+        with open(prefix + deep + name, "wb") as file:
+            file.write((CLAIM % ("An own claim far down.", "id: c-deep, ")).replace("[fact]", "[nokind]").encode("utf-8"))
+        try:
+            Path(deep + name).resolve(strict=True)
+            long_paths = True
+        except OSError:
+            long_paths = False
+        status, output, errors = self.tool(base, "kb_lint.py", "check")
+        self.assertNotEqual(0, status, output + errors)
+        self.assertNotIn("Traceback", errors)
+        if long_paths:
+            self.assertIn("nokind", output)
+            self.assertNotIn("NOT READ", errors)
+        else:
+            said = [line for line in errors.splitlines() if Path(deep + name).relative_to(base).as_posix() in line]
+            self.assertEqual(1, len(said), errors)
+            self.assertIn("where it leads could not be found out", said[0])
+            self.assertIn("this check is not whole", errors)
 
     def test_fix_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
