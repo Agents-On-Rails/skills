@@ -63,8 +63,9 @@ Read step 4 before you run it.
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
   checks, which compare each plugin's smoke test with a committed set of expected results and test the
-  files that `aor-kb` writes. A change to gate behaviour needs a fixture case that goes red without it,
-  including a positive control: a check that cannot fail is worse than no check.
+  files that `init`, `--as-of` and the smoke test of `aor-kb` write. A change to gate behaviour needs a
+  fixture case that goes red without it, including a positive control: a check that cannot fail is
+  worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 
@@ -74,8 +75,8 @@ The skills are Windows-only. The gate and its helpers run on Windows and Linux x
 elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
 gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
 `main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; on Windows
-they expect the plugins' smoke tests to pass, and off Windows to fail, so a green job there is no proof
-that a plugin works.
+they expect the plugins' smoke tests to pass, and off Windows to fail, so a green job on any system,
+Windows included, is no proof that a plugin works.
 
 ## Licence
 

@@ -1,11 +1,14 @@
 name: plugin-checks
 
-# Holds each plugin's shipped smoke test against the committed set of what it is expected to do on
-# this machine and Python (scripts/tests/<plugin>/expected.ini). Both plugins are released for Windows
+# Holds the smoke test in each plugin's own folder, as it stands in the tree that is checked, against
+# the committed set of what it is expected to do on this machine and Python
+# (scripts/tests/<plugin>/expected.ini). Both plugins are released for Windows
 # only, and both smoke tests are expected to fail on the other machines; on Windows both are expected to
 # pass. A green job says that nothing moved, not that a plugin works there. A job is red when any
-# part of a set is not what came. GitHub also shows the run as failed when a job finds no machine, so
-# the run's colour alone does not say that a set differed.
+# part of a set is not what came, and also when a test fails, be it one of the runner's own tests or
+# one of the tests of the files that init, --as-of and the smoke test of aor-kb write. GitHub also
+# shows the run as failed when a job finds no machine, so the run's colour alone does not say that a
+# set differed.
 #
 # There is no concurrency group on purpose: a newer push must not cancel a red run somebody has to read.
 
@@ -58,7 +61,7 @@ jobs:
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
       # The next three run even when a step before them was red, so that one run shows each result.
-      - name: The tests of what aor-kb writes
+      - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
         if: ${{ !cancelled() }}
         run: python -B scripts/tests/aor-kb/test_writes.py
       - name: aor-kb against its expected set

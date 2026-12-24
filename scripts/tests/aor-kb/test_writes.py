@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the five calls with which aor-kb writes a text to a file as a whole.
+"""Tests of the five calls with which `init`, `--as-of` and the smoke test of aor-kb write their files.
 
     python scripts/tests/aor-kb/test_writes.py [--root <copy of the repository>] [<name of a test> ...]
 
@@ -7,6 +7,9 @@ One call is in `kb_capture.py init` (three files), one in `kb_query.py --as-of`,
 plugin's smoke test. Each must run on Python 3.9, where Path.write_text knows no `newline`, and must write
 the same bytes on every Python: UTF-8, with the line endings the text has. Leaving `newline` out is no way
 to get there: on Windows the files then hold carriage returns, and no check of the smoke test sees it.
+
+These are not all the calls with which the plugin writes a file. No test here looks at what the others
+write, except at the copy of .kb-lint.yml that `--as-of` makes.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, and once
 more without the two flags, as the smoke test starts them. No test reads or writes the user's settings
@@ -232,7 +235,7 @@ class TheExitStatus(unittest.TestCase):
 
 def main():
     global ROOT
-    ap = argparse.ArgumentParser(description="test the files aor-kb writes")
+    ap = argparse.ArgumentParser(description="test the files that init, --as-of and the smoke test of aor-kb write")
     ap.add_argument("--root", type=Path, default=ROOT,
                     help="the repository to look in (default: the one this file is in)")
     args, tests = ap.parse_known_args()

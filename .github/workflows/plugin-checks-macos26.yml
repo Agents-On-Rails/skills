@@ -6,7 +6,8 @@ name: plugin-checks-macos26
 # too. In each of the first four pushes to `cross-platform/checks` (2026-12-23 and 24) a macOS 26 job
 # got a machine while a macos-15 job of plugin-checks from the same push still waited, which GitHub
 # later dropped; whether the two kinds of job draw on the same machines is not shown. A job here still
-# goes red when a set does not hold.
+# goes red when a set does not hold, and also when a test fails, be it one of the runner's own tests or
+# one of the tests of the files that init, --as-of and the smoke test of aor-kb write.
 #
 # macos-26 is the image on Apple's chip, as macos-15 is, so that a difference between the two is about
 # macOS and not about the processor. No concurrency group: a newer push must not cancel a red run.
@@ -47,7 +48,7 @@ jobs:
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
       # The next three run even when a step before them was red, so that one run shows each result.
-      - name: The tests of what aor-kb writes
+      - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
         if: ${{ !cancelled() }}
         run: python -B scripts/tests/aor-kb/test_writes.py
       - name: aor-kb against its expected set

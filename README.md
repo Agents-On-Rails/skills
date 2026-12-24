@@ -301,14 +301,14 @@ its channel. None of these plugins is close to 1.0.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
   committed set of expected results, that program's own tests, the sets, and tests of the files that
-  `aor-kb` writes.
+  `init`, `--as-of` and the smoke test of `aor-kb` write.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
   branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
-  pass, and off Windows they expect them to fail: a green job there says that nothing moved, not that
-  a plugin works.
+  pass, and off Windows they expect them to fail: a green job on any system, Windows included, says
+  that nothing moved, not that a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
