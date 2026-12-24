@@ -24,7 +24,8 @@ that does not exist or the home folder itself; it writes into neither.
 
 The links are folder junctions, which need no special rights on Windows. A link to a single file does need
 them, so none is tested. The tests run on Windows only and are skipped by name elsewhere, where the plugin
-does not run yet. On Windows a skip fails the run, and a run in which no test ran fails on every system.
+does not run yet. On Windows a skip fails the run. Elsewhere a run in which every test was skipped ends with
+exit 0 and shows nothing. A run that started no test at all fails on every system.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files need git.
 """
@@ -512,8 +513,8 @@ class TheCommitHook(InAFolderOfItsOwn):
 
 
 def exit_status(result, platform):
-    """0 when at least one test ran and every test passed. On Windows a skipped test is a failure too, because
-    every test can run there."""
+    """0 when at least one test was started and none failed; a skipped test counts as started. On Windows a
+    skipped test is a failure too, because every test can run there; elsewhere a run of skips alone gives 0."""
     if not result.testsRun:
         return 1
     return 0 if result.wasSuccessful() and not (platform == "win32" and result.skipped) else 1
