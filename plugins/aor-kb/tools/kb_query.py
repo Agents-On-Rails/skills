@@ -34,7 +34,9 @@ Read path: a query writes nothing into any knowledge base, on every route --
 --as-of, deleted, best effort, before it exits. stdout carries served lines
 ONLY; the summary goes to stderr (--quiet suppresses it). A file that a link
 takes out of the knowledge base is not read; it is named on stderr, also under
---quiet.
+--quiet. Not so with --as-of, which serves what git's history holds: where git
+has committed such a file through the link, its claims are served and no line
+names it.
 
 Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed.
 """

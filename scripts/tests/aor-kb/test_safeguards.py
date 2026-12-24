@@ -10,8 +10,9 @@
    be followed stops the tool. A byte order mark in front of the first line changes none of this,
    nor does the prefix Windows allows in front of a full path, on the folder or on the line.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
-   tool says that it was not read. With --changed --hook, as a commit hook calls it, a line that names the
-   file says instead that it may still have been read. When the tool cannot find out where a file leads,
+   tool says that it was not read. No test here holds that for --as-of or for --changed --hook, where such
+   a file is still read. With --changed --hook, as a commit hook calls it, a line that names the file says
+   instead that it may still have been read. When the tool cannot find out where a file leads,
    "kb_lint.py check" does not pass.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
