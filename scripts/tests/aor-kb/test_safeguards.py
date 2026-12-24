@@ -49,6 +49,7 @@ SETTINGS = {"KB_MANIFEST": "instances.yml", "KB_WORKSPACES": "workspaces.jsonl",
 CLAIM = ('---\ntype: concept\nevidence:\n  profile: okf-e/0.1\n  review: 2099-01-01\n---\n\n# Made up\n\n'
          '- [fact] %s {%sv: ran-tool 2020-01-01, conf: high, src: "made up"}\n')
 OWN = CLAIM % ("The knowledge base's own claim.", "id: c-ownn, ")
+OWN_WITHOUT_ID = CLAIM % ("A second claim of its own.", "")
 FOREIGN = CLAIM % ("A claim from somewhere else.", "id: c-forn, ")
 FOREIGN_WITHOUT_ID = CLAIM % ("A claim from somewhere else.", "")
 
@@ -344,6 +345,16 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
 
 @ON_WINDOWS
 class LinksInAKnowledgeBase(InAFolderOfItsOwn):
+    def assertFixedItsOwnAlone(self, own, foreign, outcome):
+        """`fix` gave the claim in the file `own` an id, and left the foreign file as it was and said so."""
+        status, output, errors = outcome
+        self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
+        self.assertRegex(own.read_bytes().decode("utf-8"), r"\{id: c-[0-9a-z]{4}, ", output + errors)
+        self.assertEqual(0, status, output + errors)
+        said = [line for line in errors.splitlines() if "kb/joined/foreign.md" in line]
+        self.assertEqual(1, len(said), errors)
+        self.assertRegex(said[0], "(?i)not read")
+
     def test_query_with_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(self.folder, "kb_query.py", base / "kb")
@@ -358,7 +369,8 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         base, foreign = self.joined()
         for args in ([base / "kb"], [], [base / "kb", "--quiet"], ["--quiet"]):
             with self.subTest(" ".join(arg if isinstance(arg, str) else "<path>" for arg in args) or "no argument"):
-                _, output, errors = self.tool(base, "kb_query.py", *args)
+                status, output, errors = self.tool(base, "kb_query.py", *args)
+                self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
                 said = [line for line in errors.splitlines() if "kb/joined/foreign.md" in line]
                 self.assertEqual(1, len(said), "standard error:\n%sstandard output:\n%s" % (errors, output))
                 self.assertRegex(said[0], "(?i)not read")
@@ -404,9 +416,8 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
 
     def test_fix_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
-        status, output, errors = self.tool(base, "kb_lint.py", "fix")
-        self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
-        self.assertEqual(0, status, output + errors)
+        own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
+        self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix"))
 
     def test_the_index_does_not_list_a_foreign_topic(self):
         base, _ = self.joined()
@@ -417,11 +428,12 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
 
     def test_fix_of_staged_files_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
+        own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
+        both = ["kb/joined/foreign.md", "kb/topic/second.md"]
         self.git(base, "init", "-q", "-b", "main")
-        self.staged(base, "kb/joined/foreign.md")
-        status, output, errors = self.tool(base, "kb_lint.py", "fix", "--changed")
-        self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
-        self.assertEqual(0, status, output + errors)
+        self.git(base, "add", *both)
+        self.assertEqual(both, self.git(base, "diff", "--cached", "--name-only").splitlines())
+        self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix", "--changed"))
 
     def test_a_staged_file_of_its_own_that_is_gone_from_the_disk_is_passed_over_without_a_word(self):
         base = self.knowledge_base()
@@ -501,7 +513,7 @@ class TheCommitHook(InAFolderOfItsOwn):
     def test_fix_says_nothing_untrue_of_a_foreign_file_that_was_committed_earlier(self):
         base, _ = self.joined()
         self.committed(base, "kb/joined/foreign.md")
-        self.write(base / "kb" / "topic" / "second.md", CLAIM % ("A second claim of its own.", ""))
+        self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
         self.staged(base, "kb/topic/second.md")
         self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "fix", "--changed", "--hook"))
 
