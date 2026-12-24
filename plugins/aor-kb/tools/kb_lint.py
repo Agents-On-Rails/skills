@@ -1734,7 +1734,9 @@ def main():
                           hook=args.hook)
     if not files:
         if not args.quiet:
-            print("OK: nothing to lint")
+            n = len(_NAMED_AS_NOT_READ)
+            print("OK: nothing to lint"
+                  + (f" - {n} file{'' if n == 1 else 's'} left out, named on standard error" if n else ""))
         return whole_or_1(0) if args.cmd == "check" else 0
     # where the corpus is read from: disk -- or, in hook context, the INDEX, staged files
     # included, so a commit is judged on what it will contain (R3, A7), and the fix writes

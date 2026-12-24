@@ -452,6 +452,28 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual((0, []), (status, served(output)), output + errors)
         self.assertIn("kb/foreign.md", errors)
 
+    def test_nothing_to_lint_says_how_many_files_were_left_out(self):
+        one_left_out = r"\AOK: nothing to lint\b.*\b1\b.*\n\Z"
+        with self.subTest("the claims folder is itself a link out"):
+            base = self.knowledge_base("linked-claims")
+            shutil.rmtree(base / "kb")
+            self.link(base / "kb", self.write(self.folder / "elsewhere" / "foreign.md", FOREIGN).parent)
+            status, output, errors = self.tool(base, "kb_lint.py", "check")
+            self.assertEqual(0, status, output + errors)
+            self.assertRegex(output, one_left_out)
+        with self.subTest("only a foreign file is staged"):
+            base, _ = self.joined()
+            self.git(base, "init", "-q", "-b", "main")
+            self.staged(base, "kb/joined/foreign.md")
+            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
+            self.assertEqual(0, status, output + errors)
+            self.assertRegex(output, one_left_out)
+        with self.subTest("nothing is staged"):
+            base = self.knowledge_base("without-a-link")
+            self.git(base, "init", "-q", "-b", "main")
+            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
+            self.assertEqual((0, "OK: nothing to lint\n", ""), (status, output, errors))
+
     def test_a_link_to_a_folder_of_the_same_knowledge_base_is_still_read(self):
         base = self.knowledge_base()
         near = self.write(base / "beside-kb" / "near.md",
