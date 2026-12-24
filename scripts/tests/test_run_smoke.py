@@ -3,10 +3,12 @@
 
     python scripts/tests/test_run_smoke.py
 
-Standard library only, no network. Every test builds a made-up repository in a temporary folder: a
-made-up plugin with a made-up smoke test, and a made-up expected.ini. It then starts the runner beside
+Standard library only, no network. The tests of TheCommittedSets read the two committed expected.ini
+files with the runner's own reader. Every other test builds a made-up repository in a temporary folder:
+a made-up plugin with a made-up smoke test, and a made-up expected.ini. It then starts the runner beside
 this file as a CI job does and reads its exit status and its output. No shipped plugin is run here.
 """
+import importlib.util
 import os
 import re
 import subprocess
@@ -70,6 +72,7 @@ class RunnerTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.plugin = self.root / "plugins" / "made-up"
+        self.ini = self.root / "scripts" / "tests" / "made-up" / "expected.ini"
         self.write(self.plugin / "tools" / "tool.py", "")
 
     def write(self, path, text):
@@ -77,7 +80,7 @@ class RunnerTest(unittest.TestCase):
         path.write_bytes(text.encode("utf-8"))
 
     def sets(self, *sets, checks=ALL, programs="tools/tool.py", imports="none"):
-        self.write(self.root / "scripts" / "tests" / "made-up" / "expected.ini",
+        self.write(self.ini,
                    "[plugin]\nchecks = %s\nprograms = %s\nimports = %s\n" % (checks, programs, imports)
                    + "".join(sets))
 
@@ -128,6 +131,19 @@ class WhatIsEqual(RunnerTest):
         self.start()
         self.expect(EQUAL)
 
+    def test_a_predicted_set_is_equal_too(self):
+        self.sets(a_set(passed=ALL, source="predicted: made up, with a reason"))
+        self.smoke(*passes(1, 2, 3, 4), GREEN)
+        self.start()
+        self.expect(EQUAL, "EQUAL to the predicted set [%s %s] of made-up" % (HERE, PYTHON))
+
+    def test_the_set_of_another_job_may_end_on_a_negative_status(self):
+        self.sets(ALL_PASS, a_set(passed="SMOKE-1", not_run="SMOKE-2 SMOKE-3 SMOKE-4", status=-9, summary="none",
+                                  job="macos-1 3.9"))
+        self.smoke(*passes(1, 2, 3, 4), GREEN)
+        self.start()
+        self.expect(EQUAL, "EQUAL to the measured set [%s %s] of made-up" % (HERE, PYTHON))
+
 
 class HowTheOutputIsRead(RunnerTest):
     def test_the_whole_output_of_the_smoke_test_is_printed(self):
@@ -157,6 +173,15 @@ class HowTheOutputIsRead(RunnerTest):
         self.start()
         self.expect(EQUAL)
         self.expect_came("none", "SMOKE-1", "SMOKE-2 SMOKE-3 SMOKE-4", 0, "GREEN")
+
+    def test_a_line_that_only_mentions_a_summary_is_no_summary_line(self):
+        self.sets(a_set(passed=ALL, status=1, summary="none"))
+        for line in ("see GREEN -- quoted", "  RED -- indented"):
+            with self.subTest(line):
+                self.smoke(*passes(1, 2, 3, 4), line, crash=True)
+                self.start()
+                self.expect(EQUAL)
+                self.expect_came("none", ALL, "none", 1, "none")
 
     def test_the_smoke_test_runs_by_the_same_python_from_the_root(self):
         self.sets(ALL_PASS)
@@ -344,11 +369,40 @@ class WhatStopsTheRunner(RunnerTest):
                           ("an ending nobody prints", ALL_PASS.replace("GREEN", "GREN")),
                           ("a status that is no number", ALL_PASS.replace("exit status = 0", "exit status = ok")),
                           ("neither measured nor predicted", a_set(passed=ALL, source="somebody said so")),
-                          ("no ini file", "\nnot a set\n")):
+                          ("a line without an equals sign", "\nnot a set\n")):
             with self.subTest(name):
                 self.sets(bad)
                 self.start()
                 self.expect(SETS_UNREADABLE, "expected.ini")
+
+    def test_a_file_of_sets_that_is_not_utf_8(self):
+        self.smoke(*passes(1, 2, 3, 4), GREEN)
+        self.sets(a_set(passed=ALL, source="measured 2000-01-01, \u00e6"))
+        written = self.ini.read_bytes().decode("utf-8")
+        for encoding, status in (("cp1252", SETS_UNREADABLE), ("utf-8", EQUAL)):
+            with self.subTest(encoding):
+                self.ini.write_bytes(written.encode(encoding))
+                self.start()
+                self.expect(status, *(["expected.ini"] if status else []))
+
+    def test_a_plugin_section_that_lacks_a_line(self):
+        self.smoke(*passes(1, 2, 3, 4), GREEN)
+        self.sets(ALL_PASS)
+        written = self.ini.read_bytes().decode("utf-8")
+        for key in ("checks", "programs", "imports"):
+            with self.subTest(key):
+                self.ini.write_bytes(re.sub(r"(?m)^%s = .*\n" % key, "", written).encode("utf-8"))
+                self.start()
+                self.expect(SETS_UNREADABLE, "expected.ini", key)
+
+    def test_programs_or_imports_left_empty(self):
+        self.smoke(*passes(1, 2, 3, 4), GREEN)
+        for key in ("programs", "imports"):
+            for value, status in (("", SETS_UNREADABLE), ("none", EQUAL)):
+                with self.subTest(key=key, value=value):
+                    self.sets(ALL_PASS, **{key: value})
+                    self.start()
+                    self.expect(status, *(["expected.ini", "'%s'" % key] if status else []))
 
     def test_a_list_of_checks_that_is_empty_or_names_one_twice(self):
         self.smoke(*passes(1, 2, 3, 4), GREEN)
@@ -362,6 +416,40 @@ class WhatStopsTheRunner(RunnerTest):
         self.smoke(*passes(1, 2, 3, 4), GREEN)
         self.start()
         self.expect(SETS_UNREADABLE, "scripts/tests/made-up/expected.ini")
+
+
+class TheCommittedSets(unittest.TestCase):
+    """The two files the CI jobs are held against, read as the runner reads them."""
+
+    ROOT = RUNNER.parents[2]
+    PLUGINS = ("aor-kb", "aor-comm")
+
+    def setUp(self):
+        # Loaded here and not at the top, so that a runner that ends the process fails a test. No bytecode
+        # is left behind, because a .pyc holds the path of its source.
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("run_smoke", RUNNER)
+        self.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.runner)
+
+    def test_every_set_can_be_read(self):
+        for plugin in self.PLUGINS:
+            with self.subTest(plugin):
+                sets = self.runner.read_sets(self.ROOT, plugin)[1]
+                self.assertTrue(sets, "no set at all")
+
+    def test_aor_kb_names_the_library_it_needs(self):
+        about = self.runner.read_sets(self.ROOT, "aor-kb")[0]
+        self.assertIn("strictyaml", self.runner.names(about["imports"]))
+
+    def test_every_program_named_is_there(self):
+        for plugin in self.PLUGINS:
+            with self.subTest(plugin):
+                programs = self.runner.names(self.runner.read_sets(self.ROOT, plugin)[0]["programs"])
+                self.assertTrue(programs, "no program at all")
+                folder = self.ROOT / "plugins" / plugin
+                self.assertEqual([], [path for path in programs if not (folder / path).is_file()])
 
 
 if __name__ == "__main__":

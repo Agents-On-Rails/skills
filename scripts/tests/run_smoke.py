@@ -66,6 +66,9 @@ def read_sets(root, plugin):
     checks = names(about["checks"])
     if not checks or len(set(checks)) != len(checks):
         raise Stop(SETS_UNREADABLE, "%s: 'checks' must name each check of the smoke test once" % shown)
+    for key in ("programs", "imports"):
+        if not about[key].strip():
+            raise Stop(SETS_UNREADABLE, "%s: '%s' is empty; write 'none' where there is none" % (shown, key))
     sets = {name: dict(ini[name]) for name in ini.sections() if name != "plugin"}
     for name, one in sets.items():
         where = "%s [%s]" % (shown, name)
