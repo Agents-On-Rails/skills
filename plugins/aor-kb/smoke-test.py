@@ -137,20 +137,18 @@ with TemporaryDirectory() as _tmp:
     # printed. A smoke test that can die silently is worse than one that fails loudly.
     _profile = ROOT / ".kb-lint.yml"
     if _profile.is_file():
-        (_tmp / "instance" / ".kb-lint.yml").write_text(
-            _profile.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        (_tmp / "instance" / ".kb-lint.yml").write_bytes(
+            _profile.read_text(encoding="utf-8").encode("utf-8"))
     else:
         check(False, "SMOKE-3: the shipped lint profile .kb-lint.yml is missing from the "
                      "plugin root, so a knowledge base cannot be read at all")
-    (_kb / "index.md").write_text('---\nokf_version: "0.1"\n---\n\n# smoke\n\n'
-                                  "- smoke/only.md — the single claim\n",
-                                  encoding="utf-8", newline="\n")
-    (_kb / "smoke" / "only.md").write_text(
+    (_kb / "index.md").write_bytes(('---\nokf_version: "0.1"\n---\n\n# smoke\n\n'
+                                    "- smoke/only.md — the single claim\n").encode("utf-8"))
+    (_kb / "smoke" / "only.md").write_bytes((
         "---\ntype: concept\nevidence:\n  profile: okf-e/0.1\n  review: 2099-01-01\n---\n\n"
         "# The one claim\n\n"
         "- [fact] This installation can serve a claim. "
-        '{id: c-smk1, v: ran-tool 2026-01-01, conf: high, src: "smoke-test.py"}\n',
-        encoding="utf-8", newline="\n")
+        '{id: c-smk1, v: ran-tool 2026-01-01, conf: high, src: "smoke-test.py"}\n').encode("utf-8"))
     if _profile.is_file():
         _before = snapshot(_tmp / "instance")
         _q = run(QUERY, _kb, "--quiet")

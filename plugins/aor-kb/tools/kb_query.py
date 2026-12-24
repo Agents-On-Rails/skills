@@ -261,7 +261,7 @@ def snapshot(cfg, cfg_path, asof, tmp):
                 # exit 0, which reads to a consumer as "the KB holds nothing on this".
                 die(f"--as-of {asof}: git show exited {rc} for {n} at {rev[:12]} -- "
                     "refusing to snapshot a file whose contents could not be read")
-            dest.write_text(blob, encoding="utf-8", newline="\n")
+            kb_lint.write_utf8(dest, blob)
     shutil.copy(cfg_path, root / ".kb-lint.yml")
     return kb_lint.load_config(root / ".kb-lint.yml")
 
