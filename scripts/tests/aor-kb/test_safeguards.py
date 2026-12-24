@@ -23,7 +23,7 @@ The links are folder junctions, which need no special rights on Windows. A link 
 them, so none is tested. The tests run on Windows only and are skipped by name elsewhere, where the plugin
 does not run yet. On Windows a skip fails the run, and a run in which no test ran fails on every system.
 
-Standard library only, no network; the tools need strictyaml, and two of the tests need git.
+Standard library only, no network; the tools need strictyaml, and the tests of staged files need git.
 """
 import argparse
 import os
@@ -380,6 +380,14 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_lint.py", "fix", "--changed")
         self.assertEqual(FOREIGN_WITHOUT_ID, foreign.read_bytes().decode("utf-8"), output + errors)
         self.assertEqual(0, status, output + errors)
+
+    def test_a_staged_file_of_its_own_that_is_gone_from_the_disk_is_passed_over_without_a_word(self):
+        base = self.knowledge_base()
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "add", ".")
+        (base / "kb" / "topic" / "claim.md").unlink()
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
+        self.assertEqual((0, ""), (status, errors), output + errors)
 
     def test_a_claims_folder_that_is_itself_a_link_out_serves_nothing(self):
         base = self.folder / "linked-claims"
