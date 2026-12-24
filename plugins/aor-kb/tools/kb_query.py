@@ -32,7 +32,9 @@ ratification / recurrence -- SS7's "computed from v: (and kind)").
 Read path: a query writes nothing into any knowledge base, on every route --
 --instance, a path, or --config. Its only write is a temporary snapshot for
 --as-of, deleted, best effort, before it exits. stdout carries served lines
-ONLY; the summary goes to stderr (--quiet suppresses it).
+ONLY; the summary goes to stderr (--quiet suppresses it). A file that a link
+takes out of the knowledge base is not read; it is named on stderr, also under
+--quiet.
 
 Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed.
 """

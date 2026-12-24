@@ -110,7 +110,8 @@ def load_config(path: Path):
     # consumer honours it. A parent hop or an absolute path moved captures out of the repository
     # the boundary had just verified, so a value that can name a folder outside the repository is
     # refused here, once, for every consumer. A junction under the repository is invisible to a
-    # textual rule; each consumer that resolves the folder refuses that case itself.
+    # textual rule; each consumer that resolves the folder refuses that case itself, and a walk
+    # of the folder leaves out what the junction leads to (leave_out_foreign).
     kb_path_raw = str(data.get("kb_path", "kb/"))
     kb_path = kb_path_raw.replace("\\", "/")
     if (kb_path.startswith("/") or Path(kb_path).is_absolute() or Path(kb_path).drive
@@ -819,6 +820,44 @@ def corpus_checks(all_claims, errs, cfg, pool=None):
 
 # ---------------------------------------------------------------- targets & report
 
+_NAMED_AS_NOT_READ = set()   # what leave_out_foreign has said in this run, so it says it once
+
+
+def leave_out_foreign(cfg, files):
+    """`files` without those that a link takes out of the knowledge base: the place as written lies
+    inside the config's folder, and the place it leads to does not. Such a file is not this
+    knowledge base's own, so it must not be served, listed or written as if it were. The border is
+    the config's folder, the one check_file draws, so a link to another folder beside the claims is
+    followed as before. Both sides are resolved: a knowledge base opened through a link to its whole
+    folder is still itself.
+
+    The resolving is strict. Without that, a path that cannot be followed comes back as far as it
+    got, which can look as if it lay inside; here it is left out, because it cannot be shown to be.
+
+    Each file left out is named once a run on stderr, also under --quiet, by its place in the
+    knowledge base and without the place it leads to. The exit status is what it would be if the
+    file were not there. A path that itself lies outside is kept: check_file refuses it."""
+    root = cfg["dir"].resolve()
+    kept = []
+    for f in files:
+        try:
+            name = f.relative_to(cfg["dir"]).as_posix()
+        except ValueError:
+            kept.append(f)
+            continue
+        try:
+            why = "" if f.resolve(strict=True).is_relative_to(root) else (
+                "a link takes it out of the knowledge base's folder")
+        except (OSError, RuntimeError):   # RuntimeError: a loop of links, on some Pythons
+            why = "where it leads could not be found out"
+        if not why:
+            kept.append(f)
+        elif name not in _NAMED_AS_NOT_READ:
+            _NAMED_AS_NOT_READ.add(name)
+            print(f"kb-lint: {name} was NOT READ -- {why}", file=sys.stderr)
+    return kept
+
+
 def collect_files(cfg, paths, changed=False, hook=False):
     if changed:
         rc, out = run_git(cfg["dir"], "diff", "--cached", "--name-only", "-z",
@@ -849,14 +888,16 @@ def collect_files(cfg, paths, changed=False, hook=False):
         # In hook context a staged file is linted from the index whether or not the working
         # tree still holds it -- the commit carries it either way (A7 of the 2026-09-24 build
         # review). Interactively, a staged file deleted from disk is skipped, as before.
-        return _dedupe(files if hook else [f for f in files if f.is_file()])
+        # A foreign file is left out interactively only: in hook context the commit carries it, and
+        # leaving it out could report "nothing to lint" and let the commit pass.
+        return _dedupe(files if hook else leave_out_foreign(cfg, [f for f in files if f.is_file()]))
     if not paths:
         paths = [cfg["dir"] / cfg["kb_path"]]
     files = []
     for p in paths:
         p = Path(p)
         if p.is_dir():
-            files.extend(sorted(p.rglob("*.md")))
+            files.extend(leave_out_foreign(cfg, sorted(p.rglob("*.md"))))
         elif p.is_file():
             files.append(p)
         else:
@@ -916,10 +957,10 @@ def run_git(cwd, *args):
 
 
 def corpus_files(cfg):
-    """Every .md under kb_path, from disk -- or none when that directory does not exist yet. A
-    first capture into a new instance creates it, so a missing corpus is an EMPTY one, never a
-    halt (A6 of the 2026-09-24 build review: resolving corpus-wide had made collect_files'
-    "no such path" fire before the append that creates the directory)."""
+    """Every .md under kb_path, from disk, less what leave_out_foreign leaves out -- or none when
+    that directory does not exist yet. A first capture into a new instance creates it, so a missing
+    corpus is an EMPTY one, never a halt (A6 of the 2026-09-24 build review: resolving corpus-wide
+    had made collect_files' "no such path" fire before the append that creates the directory)."""
     return collect_files(cfg, []) if (cfg["dir"] / cfg["kb_path"]).exists() else []
 
 
@@ -1561,11 +1602,11 @@ def index_topic_files(cfg):
     """[(path, relpath under kb_path)] for every topic file kb/index.md lists -- the ONE definition of that set,
     which refresh_index renders and kb_capture checks before a write (W4). Reserved files (cfg['reserved'], by
     BASENAME, so a nested foo/index.md is reserved too, per check_file) and any '_'-prefixed path segment are
-    excluded."""
+    excluded, and so is a file that a link takes out of the knowledge base (leave_out_foreign)."""
     kb_root = cfg["dir"] / cfg["kb_path"]
     reserved = set(cfg["reserved"])
     out = []
-    for f in sorted(kb_root.rglob("*.md")):
+    for f in leave_out_foreign(cfg, sorted(kb_root.rglob("*.md"))):
         rel = f.relative_to(kb_root).as_posix()
         if f.name in reserved or any(p.startswith("_") for p in rel.split("/")):
             continue
