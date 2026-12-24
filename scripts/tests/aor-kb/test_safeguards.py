@@ -18,7 +18,8 @@
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
 started here is told, by three variables, to use files in the test's own temporary folder, and that is
-checked before each start. Nothing is written outside that folder, which is removed again. A test that needs
+checked before each start. Nothing is written outside that folder, which is removed again, but for the
+temporary folders the tools make themselves. A test that needs
 a folder under the user's home folder uses the temporary folder when it lies there, and otherwise a name
 that does not exist or the home folder itself; it writes into neither.
 
