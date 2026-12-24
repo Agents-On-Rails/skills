@@ -57,7 +57,10 @@ jobs:
           python -m pip list --disable-pip-version-check
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
-      # The next two run even when a step before them was red, so that one run shows both plugins.
+      # The next three run even when a step before them was red, so that one run shows each result.
+      - name: The tests of what aor-kb writes
+        if: ${{ !cancelled() }}
+        run: python -B scripts/tests/aor-kb/test_writes.py
       - name: aor-kb against its expected set
         if: ${{ !cancelled() }}
         run: python scripts/tests/run_smoke.py aor-kb ${{ matrix.os }}
