@@ -161,6 +161,8 @@ elif how == "no answer from the system":
     def no_entry(uid):
         raise KeyError("made up: no such user id")
     pwd.getpwuid = no_entry
+elif how == "the rules off Windows":
+    sys.platform = "linux"
 elif how:                       # a folder: every variable that names a home folder now names this one
     drive, rest = os.path.splitdrive(how)
     os.environ.update(USERPROFILE=how, HOME=how, HOMEDRIVE=drive, HOMEPATH=rest)
@@ -437,6 +439,30 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         with self.subTest("an absolute line"):
             self.list(mark + str(self.elsewhere))
             self.assertEqual(["blocked"], self.answers(self.elsewhere))
+
+    @only_on(("darwin", "linux"), "on Windows such a line is taken under the current folder")
+    def test_off_windows_a_line_that_is_no_full_path_stops_the_tool(self):
+        for line in ("C:\\Work", "office/below", "~\\Work"):
+            with self.subTest(line):
+                self.list(str(self.elsewhere), line)
+                outcome = self.ask(self.elsewhere)
+                self.assertStopsAtLine(2, outcome)
+                self.assertIn(line, outcome[2])
+
+    @only_on("win32", "it plays on Windows what the test above asks of the other systems")
+    def test_a_relative_line_stops_the_tool_by_the_rules_off_windows(self):
+        self.list(str(self.elsewhere), "office/below")
+        outcome = self.ask(self.elsewhere, how="the rules off Windows")
+        self.assertStopsAtLine(2, outcome)
+        self.assertIn("office/below", outcome[2])
+        self.list(str(self.elsewhere))
+        self.assertEqual(["blocked"], self.answers(self.elsewhere, how="the rules off Windows"))
+
+    @only_on("win32", "elsewhere such a line stops the tool")
+    def test_on_windows_a_line_that_is_no_full_path_is_taken_as_before(self):
+        (self.folder / "office").mkdir()    # Python 3.9 leaves the name of a folder that is not there relative
+        self.list("office")
+        self.assertEqual(["blocked", "not blocked"], self.answers(self.folder / "office", self.elsewhere))
 
     @only_on("win32", "the prefix in front of a full path that this test is about is Windows' own")
     def test_a_folder_written_with_the_long_path_prefix_is_blocked_too(self):
@@ -853,6 +879,143 @@ class WhenAFolderIsRegistered(InAFolderOfItsOwn):
                          [json.loads(line) for line in registry.splitlines()])
 
 
+# Registers the current folder, or asks whether a note may be saved from it, both in this process, so that a
+# disk of another kind can be played. "A disk that ignores capitals" is played on Windows, where the disk does
+# ignore them: what is made up is only that a path keeps the spelling it was given and that two paths are
+# compared with their capitals, as Python does on a Mac. "A disk without numbers" gives every folder the number
+# 0, by which os.path.samefile, which compares numbers, takes any two folders for one.
+REGISTRY = IMPORT_BOUNDARY + """
+import kb_capture
+if how == "a disk that ignores capitals":
+    class Spelled(type(Path())):
+        def resolve(self, strict=False):
+            return type(self)(os.path.abspath(str(self)))
+        def __eq__(self, other):
+            return str(self) == str(other)
+        def __hash__(self):
+            return hash(str(self))
+        def is_relative_to(self, other):
+            return str(self) == str(other) or str(self).startswith(str(other) + os.sep)
+    kb_boundary.Path = kb_capture.Path = Spelled
+elif how == "a disk without numbers":
+    os_stat = os.stat
+    class WithoutANumber:
+        st_ino = 0
+        def __init__(self, real):
+            self.real = real
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+    os.stat = lambda *args, **named: WithoutANumber(os_stat(*args, **named))
+    os.path.samefile = lambda one, other: True
+if places[0] == "register":
+    sys.argv = ["kb_capture.py", "register-workspace", "--choice", places[1], "--operator-confirm"]
+    sys.exit(kb_capture.main())
+kb_boundary.enforce_workspace_policy(places[1], kb_boundary.Path.cwd(), confirm_personal=places[2] == "confirmed")
+print("allowed")
+"""
+
+
+class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
+    """Which registered folder a folder belongs to, and which may stand in the registry side by side, asked by
+    name and by the folder on the disk. In the first four tests proj/Client is registered and proj is then
+    renamed to Proj: one folder, whose registered name differs from the one on the disk in capitals only."""
+
+    IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one folder, as a Mac's commonly does "
+                        "and Windows' does; on Linux these are commonly two folders")
+    HOW = "a disk that ignores capitals" if sys.platform == "win32" else ""     # on a Mac nothing is played
+
+    def register(self, folder, choice, how=""):
+        folder.mkdir(parents=True, exist_ok=True)
+        return self.python(folder, "-c", REGISTRY, self.tools, self.folder, how, "register", choice)
+
+    def save(self, folder, instance, confirmed="", how=""):
+        return self.python(folder, "-c", REGISTRY, self.tools, self.folder, how, "save", instance, confirmed,
+                           KB_OVERRIDE_ACK="1")
+
+    def assertGoesThrough(self, outcome, *words):
+        status, output, errors = outcome
+        self.assertEqual(0, status, output + errors)
+        for word in words:
+            self.assertIn(word, output)
+
+    def assertRefused(self, outcome, words):
+        status, output, errors = outcome
+        self.assertEqual(2, status, output + errors)
+        self.assertIn(words, errors)
+        self.assertNotIn("Traceback", errors)
+
+    def registry(self, *records):
+        lines = [json.dumps({"path": str(folder), "choice": choice, "ts": "2020-01-01"}) for folder, choice in records]
+        self.setting("KB_WORKSPACES", "".join(line + "\n" for line in lines))
+
+    def renamed(self):
+        """Rename proj, which holds Client, to Proj. Returns Client by the name it now has on the disk."""
+        old, new = self.folder / "proj", self.folder / "Proj"
+        old.rename(new)
+        self.assertIn("Proj", [path.name for path in self.folder.iterdir()])
+        self.assertTrue((old / "Client").is_dir(), "this disk tells capitals apart, so the test cannot show "
+                                                   "what it is for")
+        return new / "Client"
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_folder_above_a_registered_one_in_other_capitals_cannot_be_registered(self):
+        self.assertGoesThrough(self.register(self.folder / "proj" / "Client", "work", self.HOW))
+        above = self.renamed().parent
+        self.assertRefused(self.register(above, "personal", self.HOW), "overlaps the registered workspace")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_registry_that_holds_a_folder_and_one_above_it_in_other_capitals_lets_no_personal_save_through(self):
+        client = self.folder / "proj" / "Client"
+        client.mkdir(parents=True)
+        here = self.renamed()
+        self.git(here, "init", "-q")
+        self.git(here, "config", "user.email", "made.up@example.invalid")      # so that nobody would be asked
+        records = [(client, "work"), (here.parent, "personal")]
+        for order in (records, records[::-1]):
+            with self.subTest("%s first" % order[0][1]):
+                self.registry(*order)
+                self.assertRefused(self.save(here, "personal", how=self.HOW), "overlapping")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_personal_save_from_a_work_folder_in_other_capitals_is_refused_as_registered_work(self):
+        self.assertGoesThrough(self.register(self.folder / "proj" / "Client", "work", self.HOW))
+        self.assertRefused(self.save(self.renamed(), "personal", "confirmed", self.HOW), "is registered work")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_work_save_from_a_work_folder_in_other_capitals_goes_through(self):
+        self.assertGoesThrough(self.register(self.folder / "proj" / "Client", "work", self.HOW))
+        self.assertGoesThrough(self.save(self.renamed(), "work", how=self.HOW), "allowed")
+
+    def test_a_registered_folder_can_be_given_another_choice_and_the_one_beside_it_a_choice_of_its_own(self):
+        folder, beside = self.folder / "office", self.folder / "beside"
+        self.assertGoesThrough(self.register(folder, "work"), "-> work")
+        self.assertGoesThrough(self.register(folder, "both"), "-> both")
+        self.assertGoesThrough(self.register(beside, "personal"), "-> personal")
+        self.assertGoesThrough(self.save(beside, "personal", "confirmed"), "allowed")
+
+    @only_on("linux", "it needs a disk on which two names that differ in capitals only are two folders")
+    def test_two_folders_that_differ_in_capitals_only_have_a_choice_each(self):
+        self.assertGoesThrough(self.register(self.folder / "office", "work"))
+        self.assertGoesThrough(self.register(self.folder / "Office", "personal"))
+        self.assertEqual(2, len([path for path in self.folder.iterdir() if path.name.lower() == "office"]))
+        self.assertGoesThrough(self.save(self.folder / "Office", "personal", "confirmed"), "allowed")
+        self.assertRefused(self.save(self.folder / "office", "personal", "confirmed"), "is registered work")
+
+    def test_on_a_disk_without_numbers_a_folder_nobody_registered_has_no_choice(self):
+        self.assertGoesThrough(self.register(self.folder / "registered", "personal"))
+        never = self.folder / "never-registered"
+        never.mkdir()
+        self.assertRefused(self.save(never, "personal", "confirmed", "a disk without numbers"),
+                           "is not assigned to a KB")
+
+    def test_on_a_disk_without_numbers_two_separate_folders_can_both_be_registered(self):
+        work, personal = self.folder / "work-folder", self.folder / "personal-folder"
+        work.mkdir()
+        personal.mkdir()
+        self.registry((work, "work"), (personal, "personal"))
+        self.assertGoesThrough(self.save(personal, "personal", "confirmed", "a disk without numbers"), "allowed")
+
+
 # Makes the key that load_digest_salt keeps, at the place named, and prints how long it is.
 MAKE_THE_KEY = IMPORT_BOUNDARY + """
 print(len(kb_boundary.load_digest_salt(places[0])))
@@ -967,6 +1130,36 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
         modes = self.init_and_tell(self.folder / "new-settings")["modes"]
         self.assertTrue(modes, "no call that makes the folder was recorded, so this shows nothing")
         self.assertEqual({"0o777"}, set(modes), "a mode other than Python's own default was passed")
+
+    @only_on("win32", "elsewhere init makes each file as a new one, for its owner alone, which a test above holds")
+    def test_on_windows_init_does_not_make_its_files_exclusively(self):
+        root = self.folder / "new-settings"
+        opened = self.init_and_tell(root)["opened"]
+        self.assertEqual([], [name for name, had_to_be_new in opened if had_to_be_new])
+        self.assertEqual(sorted(SETTINGS.values()), names(root))
+
+    @only_on(("darwin", "linux"), "on Windows init writes to the name as it is, and a link to a single file needs "
+                                  "special rights there")
+    def test_init_stops_in_one_line_where_a_name_is_taken(self):
+        def stops(root):
+            taken = root / SETTINGS["KB_WORKPATHS"]
+            status, output, errors = self.tool(self.folder, "kb_capture.py", "init", "--root", root)
+            self.assertEqual(2, status, output + errors)
+            self.assertEqual(1, len(errors.splitlines()), errors)
+            self.assertIn(str(taken), errors)
+            self.assertNotIn("Traceback", output + errors)
+
+        with self.subTest("a link to a file that is not there"):
+            root, target = self.folder / "with-a-link", self.folder / "not-there"
+            root.mkdir()
+            os.symlink(target, root / SETTINGS["KB_WORKPATHS"])
+            stops(root)
+            self.assertFalse(target.exists(), "init wrote through the link")
+        with self.subTest("a folder"):
+            root = self.folder / "with-a-folder"
+            (root / SETTINGS["KB_WORKPATHS"]).mkdir(parents=True)
+            stops(root)
+            self.assertEqual([], names(root / SETTINGS["KB_WORKPATHS"]))
 
 
 class Result(unittest.TextTestResult):
