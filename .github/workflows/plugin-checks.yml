@@ -65,7 +65,6 @@ jobs:
       - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
         if: ${{ !cancelled() }}
         run: python -B scripts/tests/aor-kb/test_writes.py
-      # Off Windows every test of the second of them is skipped, by name: green there, it shows nothing.
       - name: The tests of what aor-kb does with --config, the list of work folders and links
         if: ${{ !cancelled() }}
         run: python -B scripts/tests/aor-kb/test_safeguards.py

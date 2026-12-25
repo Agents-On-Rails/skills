@@ -23,14 +23,19 @@ temporary folders the tools make themselves. A test that needs
 a folder under the user's home folder uses the temporary folder when it lies there, and otherwise a name
 that does not exist or the home folder itself; it writes into neither.
 
-The links are folder junctions, which need no special rights on Windows. A link to a single file does need
-them, so none is tested. The tests run on Windows only and are skipped by name elsewhere, where the plugin
-does not run yet. On Windows a skip fails the run. Elsewhere a run in which every test was skipped ends with
-exit 0 and shows nothing. A run that started no test at all fails on every system.
+The links are folder junctions on Windows, which need no special rights there, and symbolic links elsewhere.
+On Windows a link to a single file does need them, so none is tested. A test that cannot run on every system
+names its systems itself (only_on); elsewhere it is skipped, and the run keeps its name. Every test of the
+tools is for Windows, the one system the plugin is released for; the tests of the run's own exit status are
+for every system. A run ends with exit 0 only when no test failed, at least one test ran and was not
+skipped, and every skipped test was declared in that way. So a skip that nobody declared fails the run on
+every system, and so does a run in which every test was skipped, or none started.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files need git.
 """
 import argparse
+import functools
+import io
 import os
 import shutil
 import subprocess
@@ -41,8 +46,32 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[3]      # main() changes it when --root is given
 
-ON_WINDOWS = unittest.skipUnless(sys.platform == "win32", "aor-kb is released for Windows only, and the links "
-                                                          "made here are Windows folder junctions")
+# The names of the tests that only_on has skipped in this run, because this system is not one of theirs.
+DECLARED = []
+
+NOT_OFF_WINDOWS = "aor-kb is released for Windows only"
+
+
+def this_system():
+    """win32, darwin or linux, or whatever else Python calls the system."""
+    return "linux" if sys.platform.startswith("linux") else sys.platform
+
+
+def only_on(systems, reason):
+    """For a single test: it runs on the systems named, one name or several of win32, darwin and linux.
+    Elsewhere it is skipped with the reason, and its name is written into DECLARED. A skip that did not
+    come through here is one nobody declared, and exit_status fails the run for it."""
+    systems = (systems,) if isinstance(systems, str) else tuple(systems)
+
+    def declare(test):
+        @functools.wraps(test)
+        def run(self, *args, **kwargs):
+            if this_system() not in systems:
+                DECLARED.append(self.id())
+                self.skipTest(reason)
+            return test(self, *args, **kwargs)
+        return run
+    return declare
 
 # The variables that tell kb_boundary.py which files to use in place of the user's own.
 SETTINGS = {"KB_MANIFEST": "instances.yml", "KB_WORKSPACES": "workspaces.jsonl", "KB_WORKPATHS": "work-paths.txt"}
@@ -169,15 +198,20 @@ class InAFolderOfItsOwn(unittest.TestCase):
         return base
 
     def link(self, link, target):
-        """Make a folder junction. It is removed, itself and not what it leads to, before the temporary
-        folder is, and what it leads to must then still be there."""
-        import _winapi
+        """Make a link to a folder: a junction on Windows, a symbolic link elsewhere. It is removed, itself
+        and not what it leads to, before the temporary folder is, and what it leads to must then still be
+        there. A junction is removed as a folder is and a symbolic link as a file is; neither call goes
+        through the link."""
         before = names(target)
 
         def remove():
-            os.rmdir(link)
+            (os.rmdir if sys.platform == "win32" else os.unlink)(link)
             self.assertEqual(before, names(target), "removing the link changed the folder it led to")
-        _winapi.CreateJunction(str(target), str(link))
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            os.symlink(target, link, target_is_directory=True)
         self.addCleanup(remove)
         return link
 
@@ -195,7 +229,6 @@ class InAFolderOfItsOwn(unittest.TestCase):
         self.assertEqual([name], self.git(base, "diff", "--cached", "--name-only").splitlines())
 
 
-@ON_WINDOWS
 class TheConfigOption(InAFolderOfItsOwn):
     def query(self, cwd, *args):
         status, output, errors = self.tool(cwd, "kb_query.py", *args)
@@ -207,20 +240,25 @@ class TheConfigOption(InAFolderOfItsOwn):
         self.assertEqual(0, status, output + errors)
         self.assertIn("OK: 2 files - 1 claims", output)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_with_a_path_and_a_relative_config(self):
         self.query(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_lint_with_a_path_and_a_relative_config(self):
         self.check(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_with_a_path_and_a_config_through_a_linked_folder(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         self.query(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_lint_with_a_path_and_a_config_through_a_linked_folder(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         self.check(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_relative_config_without_a_path(self):
         first, second = self.knowledge_base(), self.knowledge_base("second")
         self.write(second / "kb" / "topic" / "claim.md", CLAIM % ("The second one's own claim.", "id: c-secd, "))
@@ -231,7 +269,6 @@ class TheConfigOption(InAFolderOfItsOwn):
             self.check(self.folder, "--config", "second/.kb-lint.yml")
 
 
-@ON_WINDOWS
 class TheListOfWorkFolders(InAFolderOfItsOwn):
     def setUp(self):
         super().setUp()
@@ -271,6 +308,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.list("~")
         return self.home
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_a_home_line_cannot_be_registered_as_personal(self):
         status, output, errors = self.tool(self.a_listed_folder_that_exists(), "kb_capture.py", "register-workspace",
                                            "--choice", "personal", "--operator-confirm")
@@ -278,6 +316,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.assertIn("work signal", errors)
         self.assertFalse((self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).exists(), "a registry was written")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_a_home_line_that_is_registered_as_personal_cannot_save_there(self):
         folder = self.a_listed_folder_that_exists()
         self.setting("KB_WORKSPACES", '{"path": "%s", "choice": "personal", "ts": "2020-01-01"}\n' % folder.as_posix())
@@ -286,6 +325,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.assertEqual(2, status, output + errors)
         self.assertIn("gate 1", errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_each_form_of_a_home_line_blocks_its_folder_and_those_below(self):
         for line, folder in (("~/" + self.under_home, self.work),
                              ("~\\" + self.under_home.replace("/", "\\"), self.work),
@@ -294,19 +334,23 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                 self.list(line)
                 self.assertEqual(["blocked", "blocked"], self.answers(folder, folder / "below"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_the_home_folder_is_never_taken_from_the_environment(self):
         decoy = self.folder / "decoy"
         self.list("~/" + self.under_home)
         self.assertEqual(["blocked", "not blocked"], self.answers(self.work, decoy / self.under_home, how=decoy))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_home_line_stops_the_tool_when_the_system_does_not_name_the_home_folder(self):
         self.list("# made up", "", "~/" + self.under_home, str(self.elsewhere))
         self.assertStopsAtLine(3, self.ask(self.work, how="no answer from the system"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_line_that_names_the_home_folder_of_somebody_else_stops_the_tool(self):
         self.list(str(self.elsewhere), "~somebody/x")
         self.assertStopsAtLine(2, self.ask(self.work))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_first_line_behind_a_byte_order_mark_counts_like_any_other(self):
         mark = "\ufeff"         # what some editors put in front of a file they save as UTF-8
         with self.subTest("a line under the home folder"):
@@ -319,6 +363,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
             self.list(mark + str(self.elsewhere))
             self.assertEqual(["blocked"], self.answers(self.elsewhere))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_written_with_the_long_path_prefix_is_blocked_too(self):
         prefix = "\\\\?\\"      # Windows takes a path with it as the same place, and lets it be longer
         folder = self.a_listed_folder_that_exists()
@@ -331,20 +376,22 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
             self.list(prefix + str(folder))
             self.assertEqual(["blocked"], self.answers(folder))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_an_absolute_line_blocks(self):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked", "blocked"], self.answers(self.elsewhere, self.elsewhere / "below"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_no_line_is_not_blocked(self):
         self.list(str(self.elsewhere), "~/" + self.under_home)
         self.assertEqual(["not blocked"], self.answers(self.folder / "free"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_list_without_a_home_line_needs_no_answer_from_the_system(self):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked"], self.answers(self.elsewhere, how="no answer from the system"))
 
 
-@ON_WINDOWS
 class LinksInAKnowledgeBase(InAFolderOfItsOwn):
     def assertFixedItsOwnAlone(self, own, foreign, outcome):
         """`fix` gave the claim in the file `own` an id, and left the foreign file as it was and said so."""
@@ -356,16 +403,19 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(1, len(said), errors)
         self.assertRegex(said[0], "(?i)not read")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_with_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(self.folder, "kb_query.py", base / "kb")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_without_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(base, "kb_query.py")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_says_once_that_a_foreign_file_was_not_read(self):
         base, foreign = self.joined()
         for args in ([base / "kb"], [], [base / "kb", "--quiet"], ["--quiet"]):
@@ -378,6 +428,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 self.assertNotIn(foreign.parent.name, errors, "the message gives away where the link leads")
                 self.assertEqual([], [line for line in output.splitlines() if not line.startswith("[")])
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_check_exits_0_when_a_foreign_file_was_left_out(self):
         base, _ = self.joined()
         status, output, errors = self.tool(base, "kb_lint.py", "check")
@@ -385,6 +436,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertIn("OK: 2 files - 1 claims", output)
         self.assertEqual(1, len([line for line in errors.splitlines() if "kb/joined/foreign.md" in line]), errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_check_does_not_pass_when_a_file_of_its_own_could_not_be_read(self):
         """The file's path has 262 characters, more than Windows takes where long paths are off. It is made and
         removed with the prefix that lets a path be longer. Where long paths are on the tool can read it, and
@@ -415,11 +467,13 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             self.assertIn("where it leads could not be found out", said[0])
             self.assertIn("this check is not whole", errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_fix_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
         own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
         self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_the_index_does_not_list_a_foreign_topic(self):
         base, _ = self.joined()
         status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools, base / ".kb-lint.yml")
@@ -427,6 +481,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
         self.assertEqual(["- topic/claim (1 claim)"], [line for line in index.splitlines() if line.startswith("- ")])
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_fix_of_staged_files_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
         own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
@@ -436,6 +491,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(both, self.git(base, "diff", "--cached", "--name-only").splitlines())
         self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix", "--changed"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_staged_file_of_its_own_that_is_gone_from_the_disk_is_passed_over_without_a_word(self):
         base = self.knowledge_base()
         self.git(base, "init", "-q", "-b", "main")
@@ -444,6 +500,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
         self.assertEqual((0, ""), (status, errors), output + errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_claims_folder_that_is_itself_a_link_out_serves_nothing(self):
         base = self.folder / "linked-claims"
         self.write(base / ".kb-lint.yml", (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8"))
@@ -452,6 +509,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual((0, []), (status, served(output)), output + errors)
         self.assertIn("kb/foreign.md", errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_nothing_to_lint_says_how_many_files_were_left_out(self):
         one_left_out = r"\AOK: nothing to lint\b.*\b1\b.*\n\Z"
         with self.subTest("the claims folder is itself a link out"):
@@ -474,6 +532,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
             self.assertEqual((0, "OK: nothing to lint\n", ""), (status, output, errors))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_link_to_a_folder_of_the_same_knowledge_base_is_still_read(self):
         base = self.knowledge_base()
         near = self.write(base / "beside-kb" / "near.md",
@@ -482,6 +541,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_query.py")
         self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_commit_hook_does_not_pass_a_foreign_file_and_passes_an_own_one(self):
         with self.subTest("only a foreign file is staged"):
             base, _ = self.joined()
@@ -501,11 +561,13 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             self.assertEqual(0, status, output + errors)
             self.assertRegex(output, r"(?m)^OK: 1 files ")
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_knowledge_base_opened_through_a_link_to_its_whole_folder_serves_its_claim(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         status, output, errors = self.tool(link, "kb_query.py")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_path_outside_the_folder_of_the_config_is_refused(self):
         config = self.knowledge_base() / ".kb-lint.yml"
         outside = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN).parent
@@ -516,7 +578,6 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 self.assertIn("is outside the config root", errors)
 
 
-@ON_WINDOWS
 class TheCommitHook(InAFolderOfItsOwn):
     """What the tool says of a foreign file when a commit hook calls it. There it may read the file, so it
     must not say that it did not."""
@@ -533,6 +594,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.assertEqual([], [line for line in said if "not read" in line.lower()])
         self.assertEqual(1, len([line for line in said if "left out when the claims folder was walked" in line]), errors)
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_fix_says_nothing_untrue_of_a_foreign_file_that_was_committed_earlier(self):
         base, _ = self.joined()
         self.committed(base, "kb/joined/foreign.md")
@@ -540,6 +602,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.staged(base, "kb/topic/second.md")
         self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "fix", "--changed", "--hook"))
 
+    @only_on("win32", NOT_OFF_WINDOWS)
     def test_stats_says_nothing_untrue_of_a_staged_foreign_file(self):
         base, _ = self.joined()
         self.committed(base)
@@ -547,12 +610,113 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "stats", "--changed", "--hook"))
 
 
+class Result(unittest.TextTestResult):
+    """What unittest keeps of a run and, beside it, the name of every test that was started. exit_status
+    counts the tests from these names, so that its answer does not rest on what a Python counts into
+    `testsRun`."""
+
+    started = ()
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.started += (test.id(),)
+
+
 def exit_status(result, platform):
-    """0 when at least one test was started and none failed; a skipped test counts as started. On Windows a
-    skipped test is a failure too, because every test can run there; elsewhere a run of skips alone gives 0."""
-    if not result.testsRun:
-        return 1
-    return 0 if result.wasSuccessful() and not (platform == "win32" and result.skipped) else 1
+    """0 only when no test failed, at least one test ran and was not skipped, and every skipped test was
+    declared by only_on. So a skip nobody declared fails the run, and so does a run of skips alone, which
+    would show nothing. The answer is the same on every system: `platform` changes nothing, and the tests
+    ask for each system by name to hold that."""
+    skipped = {test.id() for test, _ in result.skipped}
+    ran = set(result.started) - skipped
+    return 0 if result.wasSuccessful() and ran and skipped <= set(DECLARED) else 1
+
+
+class Named:
+    """Stands in for a test where a result asks only for its name."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def id(self):
+        return self.name
+
+
+class TheExitStatus(unittest.TestCase):
+    """The run's exit status, asked for each system by name. These tests run on every system."""
+
+    SYSTEMS = ("win32", "darwin", "linux")
+
+    def status(self, platform, passed=(), skipped=(), declared=(), failed=()):
+        """What exit_status gives for a made-up run, by the names of its tests: those that passed, those
+        that were skipped, those of them that only_on declared, and those that failed."""
+        result = Result(io.StringIO(), False, 0)
+        for name in (*passed, *skipped, *failed):
+            result.startTest(Named(name))
+        for name in skipped:
+            result.addSkip(Named(name), "made up")
+        for name in failed:
+            result.failures.append((Named(name), "made up"))
+        before = DECLARED[:]
+        DECLARED[:] = declared
+        try:
+            return exit_status(result, platform)
+        finally:
+            DECLARED[:] = before
+
+    def test_a_run_in_which_every_test_ran_gives_0(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(0, self.status(platform, passed=["one", "two"]))
+
+    def test_a_declared_skip_beside_a_test_that_ran_gives_0(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(0, self.status(platform, passed=["one"], skipped=["two"], declared=["two"]))
+
+    def test_a_skip_that_nobody_declared_gives_1(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(1, self.status(platform, passed=["one"], skipped=["two", "three"], declared=["two"]))
+
+    def test_a_run_of_skips_alone_gives_1(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(1, self.status(platform, skipped=["one", "two"], declared=["one", "two"]))
+
+    def test_a_run_of_no_test_gives_1(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(1, self.status(platform))
+
+    def test_a_failed_test_gives_1(self):
+        for platform in self.SYSTEMS:
+            with self.subTest(platform):
+                self.assertEqual(1, self.status(platform, passed=["one"], failed=["two"]))
+
+    def test_only_on_declares_the_skip_it_makes_and_makes_none_on_its_own_system(self):
+        class MadeUp(unittest.TestCase):
+            @only_on("no such system", "made up")
+            def test_elsewhere(self):
+                raise AssertionError("a test for another system was run")
+
+            @only_on(("no such system", this_system()), "made up")
+            def test_here(self):
+                pass
+
+        result = Result(io.StringIO(), False, 0)
+        before = DECLARED[:]
+        DECLARED[:] = []
+        try:
+            unittest.defaultTestLoader.loadTestsFromTestCase(MadeUp).run(result)
+            declared = DECLARED[:]
+        finally:
+            DECLARED[:] = before
+        elsewhere = MadeUp("test_elsewhere").id()
+        self.assertEqual(([], []), (result.failures, result.errors))
+        self.assertEqual([elsewhere], declared)
+        self.assertEqual([elsewhere], [test.id() for test, _ in result.skipped])
+        self.assertEqual(sorted([elsewhere, MadeUp("test_here").id()]), sorted(result.started))
 
 
 def main():
@@ -562,12 +726,20 @@ def main():
                     help="the repository to look in (default: the one this file is in)")
     args, tests = ap.parse_known_args()
     ROOT = args.root.resolve()
-    result = unittest.main(argv=sys.argv[:1] + tests, verbosity=2, exit=False).result
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=Result)
+    result = unittest.main(argv=sys.argv[:1] + tests, testRunner=runner, exit=False).result
     status = exit_status(result, sys.platform)
-    if not result.testsRun:
+    skipped = [test.id() for test, _ in result.skipped]
+    undeclared = [name for name in skipped if name not in DECLARED]
+    if not result.started:
         print("test_safeguards: no test ran", file=sys.stderr)
+    elif undeclared:
+        print("test_safeguards: skipped, and not declared as a test for another system: %s" % ", ".join(undeclared),
+              file=sys.stderr)
     elif status and result.wasSuccessful():
-        print("test_safeguards: a test was skipped on Windows, where every test can run", file=sys.stderr)
+        print("test_safeguards: every test was skipped, so this run shows nothing", file=sys.stderr)
+    print("test_safeguards: %d ran, %d skipped as declared for another system, %d skipped and not declared"
+          % (len(set(result.started) - set(skipped)), len(skipped) - len(undeclared), len(undeclared)), file=sys.stderr)
     return status
 
 
