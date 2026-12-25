@@ -10,6 +10,8 @@ Exit codes:
     0  clipboard set (or --print/--capabilities succeeded)
     1  the draft uses something Teams cannot render -- nothing was copied
     2  usage error
+    4  the draft is fine, but nothing was copied: this tool cannot copy on this system.
+       The message was left as an HTML file to copy from by hand, and the tool says where
 
 Refusing rather than degrading is deliberate. A silently downgraded message is only
 discovered after it has been pasted into a real conversation; a non-zero exit with the
@@ -40,11 +42,33 @@ sys.dont_write_bytecode = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from teamsfmt import htmlfile  # noqa: E402
 from teamsfmt.console import force_utf8_output  # noqa: E402
 from teamsfmt.images import IMAGE_NAME, VERIFIED_IMAGE_BYTES  # noqa: E402
 from teamsfmt.plaintext import plain_text_fallback  # noqa: E402
 from teamsfmt.render import RenderError, render_with_images  # noqa: E402
 from teamsfmt.validate import ValidationError, load_manifest, validate_html  # noqa: E402
+
+# The systems this tool copies on, in sys.platform's terms. This is the one place that says so.
+# On every other system the message is left as an HTML file and the exit status is 4.
+_COPIES_ON = ("win32",)
+
+# "Nothing was copied here" has a status of its own. Before it had one, a caller could not tell
+# "this cannot run here" from 1, "your draft was refused" -- and at 1 an agent is told to fix
+# the Markdown and run again, which mends nothing when the system is the reason.
+_NOTHING_COPIED = 4
+
+_NOT_COPIED_HERE = "NOT COPIED -- this tool cannot copy on this system ({system})"
+_LEFT_AS_A_FILE = (
+    "{begin}. The message was left as an HTML file instead:\n"
+    "  {path}\n"
+    "Open it in a browser, select all, copy, and paste into Teams. That way into Teams has not "
+    "been confirmed. The file is deleted when the next message is made."
+)
+_NO_FILE_EITHER = (
+    "{begin}, and the HTML file could not be left in {folder} ({error}). Nothing was written. "
+    "If this program is confined to one folder, allow it that one too."
+)
 
 
 def _capabilities_text() -> str:
@@ -227,7 +251,16 @@ def _read_draft(source: Path | None) -> str:
         ) from exc
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, system: str | None = None) -> int:
+    """Run the tool. `system` is the system it runs on, as sys.platform names it.
+
+    A caller that gives none gets sys.platform, read here and nowhere else. The system is a
+    parameter so that the way each system is treated can be tested on any machine. Neither
+    an environment variable nor a command-line option chooses it: a program other than the
+    user could set either.
+    """
+    if system is None:
+        system = sys.platform
     force_utf8_output()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", nargs="?", type=Path, help="Markdown file (omit to read stdin)")
@@ -293,6 +326,34 @@ def main(argv: list[str] | None = None) -> int:
 
     _note_if_past_the_evidence(images)
 
+    if system not in _COPIES_ON:
+        return _leave_as_file(fragment, images, _NOT_COPIED_HERE.format(system=system))
+    return _copy_on_windows(fragment, images)
+
+
+def _leave_as_file(fragment: str, images: list, begin: str) -> int:
+    """Nothing was copied: leave the message as an HTML file and say where.
+
+    The draft was accepted before this is reached, so the status is not 1. The file is the
+    way out for a user whose system this tool cannot copy on; nobody has confirmed what
+    Teams keeps of a message copied from a browser, and the lines say so.
+    """
+    try:
+        path = htmlfile.leave(fragment)
+    except htmlfile.HtmlFileError as exc:
+        error = type(exc.__cause__ or exc).__name__
+        print(_NO_FILE_EITHER.format(begin=begin, folder=exc.folder, error=error), file=sys.stderr)
+        return _NOTHING_COPIED
+
+    # The same echo of every embedded image as on the copying way, and for the same reason.
+    for n, info in enumerate(images, 1):
+        print(f"  image {n}: {info.summary()}")
+    print(_LEFT_AS_A_FILE.format(begin=begin, path=path), file=sys.stderr)
+    return _NOTHING_COPIED
+
+
+def _copy_on_windows(fragment: str, images: list) -> int:
+    """Write the message to the Windows clipboard as CF_HTML, with a plain-text fallback."""
     # Imported here, where the Windows clipboard is written, and not at the top of the file:
     # teamsfmt/winclip.py loads user32 and kernel32 when it is imported, through a class that
     # Python has on Windows only. Imported at the top, it made every call of this tool crash
