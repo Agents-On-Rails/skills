@@ -36,6 +36,7 @@ Standard library only, no network; the tools need strictyaml, and the tests of s
 import argparse
 import functools
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -674,6 +675,49 @@ class TheSettingsFolder(InAFolderOfItsOwn):
             with self.subTest(name):
                 self.assertStopsInOneLine(2, self.where("no entry in the list of accounts", *places),
                                           "the settings folder of aor-kb could not be found", "list of accounts")
+
+
+class WhenAFolderIsRegistered(InAFolderOfItsOwn):
+    """A link is not registered in the place of the folder it leads to. Every refusal is known by its own
+    words: exit status 2 alone is also what a call without --operator-confirm gets."""
+
+    REFUSED = "is a junction/symlink"
+
+    def written(self, name):
+        return (self.folder / "settings" / SETTINGS[name]).exists()
+
+    def test_a_link_is_refused_as_a_work_folder(self):
+        target = self.folder / "target"
+        target.mkdir()
+        link = self.link(self.folder / "link", target)
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", link,
+                                           "--operator-confirm")
+        self.assertEqual(2, status, output + errors)
+        self.assertIn(self.REFUSED, errors)
+        self.assertFalse(self.written("KB_WORKPATHS"), "a list of work folders was written")
+
+    @only_on("win32", "elsewhere the system hands a started tool the real folder and never the link")
+    def test_a_folder_entered_through_a_junction_cannot_be_registered(self):
+        target = self.folder / "target"
+        target.mkdir()
+        link = self.link(self.folder / "link", target)
+        status, output, errors = self.tool(link, "kb_capture.py", "register-workspace", "--choice", "work",
+                                           "--operator-confirm")
+        self.assertEqual(2, status, output + errors)
+        self.assertIn(self.REFUSED, errors)
+        self.assertFalse(self.written("KB_WORKSPACES"), "a registry was written")
+
+    @only_on(("darwin", "linux"), "on Windows a tool started in a junction is refused")
+    def test_a_folder_entered_through_a_link_is_registered_as_the_real_folder(self):
+        target = self.folder / "target"
+        target.mkdir()
+        link = self.link(self.folder / "link", target)
+        status, output, errors = self.tool(link, "kb_capture.py", "register-workspace", "--choice", "work",
+                                           "--operator-confirm", "--ts", "2020-01-01")
+        self.assertEqual(0, status, output + errors)
+        registry = (self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).read_bytes().decode("utf-8")
+        self.assertEqual([{"path": str(target), "choice": "work", "ts": "2020-01-01"}],
+                         [json.loads(line) for line in registry.splitlines()])
 
 
 class Result(unittest.TextTestResult):

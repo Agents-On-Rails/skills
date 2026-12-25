@@ -736,15 +736,13 @@ def is_reparse(path: Path):
     root). Uses the reparse tag, not Path.is_symlink() (which misses junctions); scoped
     to the two escaping tags so benign reparse points (cloud-sync placeholders, etc.) pass.
 
-    RAISES off Windows (P6). st_reparse_tag exists only on Windows, so the
+    That is Windows. Elsewhere st_reparse_tag does not exist, so the
     getattr default would answer False for every path and this guard would report success
-    while checking nothing -- inert rather than absent. A compatibility string alone would
-    be an editorial control over a structural gap, so the tool refuses to run instead."""
+    while checking nothing -- inert rather than absent. So off Windows the question is put
+    in the way that system knows: is `path` a symbolic link (os.path.islink). There is no
+    junction there, and a symbolic link is the one kind of link that leads to a folder."""
     if os.name != "nt":
-        raise RuntimeError(
-            "aor-kb is Windows only: is_reparse() needs the Win32 st_reparse_tag field, which "
-            "does not exist on this platform. A junction/symlink guard that cannot see reparse "
-            "tags would pass every path silently, so this refuses rather than answering False.")
+        return os.path.islink(path)
     try:
         return getattr(os.lstat(path), "st_reparse_tag", 0) in _ESCAPING_REPARSE
     except OSError:

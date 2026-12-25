@@ -424,7 +424,10 @@ def cmd_route(args, manifest):
 def cmd_register(args):
     """SEC-002: bind the resolved cwd to a KB choice (work|personal|both). Writes
     the machine-local registry only after --operator-confirm; refuses to register a
-    work folder as personal/both (work-signal veto) and refuses a junction cwd."""
+    work folder as personal/both (work-signal veto) and refuses a junction cwd.
+    That last refusal fires on Windows, where a tool started in a junction is told the junction.
+    On macOS and Linux the system tells it the real folder and never the link, so there the real
+    folder is what gets registered and printed."""
     raw = Path.cwd()
     if not args.operator_confirm:
         die("register REFUSED: --operator-confirm required -- registering a folder is an "
