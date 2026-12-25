@@ -38,6 +38,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import unittest
@@ -49,7 +50,6 @@ ROOT = Path(__file__).resolve().parents[3]      # main() changes it when --root 
 # The names of the tests that only_on has skipped in this run, because this system is not one of theirs.
 DECLARED = []
 
-NOT_OFF_WINDOWS = "aor-kb is released for Windows only"
 # Why a test of a linked folder inside the claims folder, kb/joined, is for Windows only.
 LINKED_FOLDER = ("the tools walk the claims folder with Python's rglob, which goes into a junction and not into a "
                  "symbolic link to a folder; off Windows nothing would find the file behind the link, with the "
@@ -123,12 +123,19 @@ elif sys.argv[3]:               # a folder: every variable that could name a hom
 print(kb_boundary.CONFIG_ROOT)
 """
 
-# Says for each place whether the list of work folders blocks it.
+# Says for each place whether the list of work folders blocks it. "No answer from the system" is played at
+# the place where the system itself is asked: on Windows the call that reads the process token, elsewhere the
+# list of accounts, so that what the tool makes of a missing entry is part of what is tested.
 ASK = IMPORT_BOUNDARY + """
-if how == "no answer from the system":
+if how == "no answer from the system" and sys.platform == "win32":
     def refuse():
         raise OSError("made up: the system does not say")
     kb_boundary._token_profile_dir = refuse
+elif how == "no answer from the system":
+    import pwd
+    def no_entry(uid):
+        raise KeyError("made up: no such user id")
+    pwd.getpwuid = no_entry
 elif how:                       # a folder: every variable that names a home folder now names this one
     drive, rest = os.path.splitdrive(how)
     os.environ.update(USERPROFILE=how, HOME=how, HOMEDRIVE=drive, HOMEPATH=rest)
@@ -155,14 +162,15 @@ kb_lint.refresh_index(kb_lint.load_config(Path(config)))
 def environment(folder, **more):
     """This process's environment, less what could change the outcome from outside: the encoding variables
     of the shell, and every git variable and git setting of the machine and the user. The plugin's settings
-    are files in the test's folder."""
+    are files in the test's folder; a test may name other files there for them, and start() checks that
+    each of the three still lies in the test's folder."""
     kept = {k: v for k, v in os.environ.items()
             if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "KB_OVERRIDE_ACK") and not k.startswith("GIT_")}
     nothing = folder / "no-git-settings"
     nothing.touch()
     settings = {name: str(folder / "settings" / file) for name, file in SETTINGS.items()}
     return dict(kept, PYTHONDONTWRITEBYTECODE="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(nothing),
-                **settings, **more)
+                **dict(settings, **more))
 
 
 def names(folder):
@@ -314,7 +322,11 @@ class TheConfigOption(InAFolderOfItsOwn):
 class TheListOfWorkFolders(InAFolderOfItsOwn):
     def setUp(self):
         super().setUp()
-        self.home = Path.home().resolve()
+        if sys.platform == "win32":
+            self.home = Path.home().resolve()
+        else:                   # where the tool asks too: the list of accounts, and not HOME
+            import pwd
+            self.home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
         try:
             self.under_home = (self.folder / "work").relative_to(self.home).as_posix()
         except ValueError:      # the temporary folder is elsewhere; the block compares names and needs no folder
@@ -350,7 +362,6 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.list("~")
         return self.home
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_a_home_line_cannot_be_registered_as_personal(self):
         status, output, errors = self.tool(self.a_listed_folder_that_exists(), "kb_capture.py", "register-workspace",
                                            "--choice", "personal", "--operator-confirm")
@@ -358,7 +369,6 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.assertIn("work signal", errors)
         self.assertFalse((self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).exists(), "a registry was written")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_a_home_line_that_is_registered_as_personal_cannot_save_there(self):
         folder = self.a_listed_folder_that_exists()
         self.setting("KB_WORKSPACES", '{"path": "%s", "choice": "personal", "ts": "2020-01-01"}\n' % folder.as_posix())
@@ -367,32 +377,30 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.assertEqual(2, status, output + errors)
         self.assertIn("gate 1", errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_each_form_of_a_home_line_blocks_its_folder_and_those_below(self):
-        for line, folder in (("~/" + self.under_home, self.work),
-                             ("~\\" + self.under_home.replace("/", "\\"), self.work),
-                             ("~", self.home)):
+        for line, folder in (("~/" + self.under_home, self.work), ("~", self.home)):
             with self.subTest(line[:2]):
                 self.list(line)
                 self.assertEqual(["blocked", "blocked"], self.answers(folder, folder / "below"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", "a backslash divides the folders of a path on Windows only")
+    def test_a_home_line_written_with_a_backslash_blocks_its_folder(self):
+        self.list("~\\" + self.under_home.replace("/", "\\"))
+        self.assertEqual(["blocked", "blocked"], self.answers(self.work, self.work / "below"))
+
     def test_the_home_folder_is_never_taken_from_the_environment(self):
         decoy = self.folder / "decoy"
         self.list("~/" + self.under_home)
         self.assertEqual(["blocked", "not blocked"], self.answers(self.work, decoy / self.under_home, how=decoy))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_home_line_stops_the_tool_when_the_system_does_not_name_the_home_folder(self):
         self.list("# made up", "", "~/" + self.under_home, str(self.elsewhere))
         self.assertStopsAtLine(3, self.ask(self.work, how="no answer from the system"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_line_that_names_the_home_folder_of_somebody_else_stops_the_tool(self):
         self.list(str(self.elsewhere), "~somebody/x")
         self.assertStopsAtLine(2, self.ask(self.work))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_first_line_behind_a_byte_order_mark_counts_like_any_other(self):
         mark = "\ufeff"         # what some editors put in front of a file they save as UTF-8
         with self.subTest("a line under the home folder"):
@@ -405,7 +413,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
             self.list(mark + str(self.elsewhere))
             self.assertEqual(["blocked"], self.answers(self.elsewhere))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", "the prefix in front of a full path that this test is about is Windows' own")
     def test_a_folder_written_with_the_long_path_prefix_is_blocked_too(self):
         prefix = "\\\\?\\"      # Windows takes a path with it as the same place, and lets it be longer
         folder = self.a_listed_folder_that_exists()
@@ -418,20 +426,57 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
             self.list(prefix + str(folder))
             self.assertEqual(["blocked"], self.answers(folder))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_an_absolute_line_blocks(self):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked", "blocked"], self.answers(self.elsewhere, self.elsewhere / "below"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_folder_under_no_line_is_not_blocked(self):
         self.list(str(self.elsewhere), "~/" + self.under_home)
         self.assertEqual(["not blocked"], self.answers(self.folder / "free"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_list_without_a_home_line_needs_no_answer_from_the_system(self):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked"], self.answers(self.elsewhere, how="no answer from the system"))
+
+    @only_on("darwin", "it needs a disk that takes two spellings of a name as one folder, as a Mac's commonly does; "
+                       "Windows compares names without regard to capitals already")
+    def test_a_folder_listed_in_other_capitals_than_on_the_disk_is_blocked(self):
+        on_disk = self.folder / "Office-Folder" / "below"
+        on_disk.mkdir(parents=True)
+        listed = self.folder / "office-folder"
+        self.assertTrue(listed.is_dir(), "this disk tells capitals apart, so the test cannot show what it is for")
+        self.list(str(listed))
+        self.assertEqual(["blocked", "blocked"], self.answers(on_disk.parent, on_disk))
+
+    @only_on("darwin", "it needs a disk that takes two spellings of an accented letter as one name, as a Mac's "
+                       "commonly does")
+    def test_a_folder_listed_with_an_accent_written_the_other_way_is_blocked(self):
+        composed, decomposed = "caf\u00e9", "cafe\u0301"        # one letter; a letter and a mark that joins it
+        on_disk = self.folder / decomposed / "below"
+        on_disk.mkdir(parents=True)
+        listed = self.folder / composed
+        self.assertTrue(listed.is_dir(), "this disk tells the two spellings apart, so the test cannot show "
+                                         "what it is for")
+        self.list(str(listed))
+        self.assertEqual(["blocked", "blocked"], self.answers(on_disk.parent, on_disk))
+
+    @only_on("linux", "it needs a disk on which two names that differ in capitals only are two folders")
+    def test_two_folders_that_differ_in_capitals_only_are_two_folders(self):
+        for name in ("office", "Office"):
+            (self.folder / name / "below").mkdir(parents=True)
+        self.assertEqual(2, len([path for path in self.folder.iterdir() if path.name.lower() == "office"]))
+        self.list(str(self.folder / "office"))
+        self.assertEqual(["blocked", "not blocked", "not blocked"],
+                         self.answers(self.folder / "office" / "below", self.folder / "Office",
+                                      self.folder / "Office" / "below"))
+
+    def test_a_folder_under_no_line_is_free_and_a_listed_folder_that_is_not_there_blocks_its_name(self):
+        listed = self.folder / "listed"
+        listed.mkdir()
+        not_there = self.folder / "listed-and-not-there"
+        self.list(str(listed), str(not_there))
+        self.assertEqual(["not blocked", "not blocked", "blocked", "blocked"],
+                         self.answers(self.folder / "free", self.folder, not_there, not_there / "below"))
 
 
 class LinksInAKnowledgeBase(InAFolderOfItsOwn):
@@ -773,6 +818,77 @@ class WhenAFolderIsRegistered(InAFolderOfItsOwn):
         registry = (self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).read_bytes().decode("utf-8")
         self.assertEqual([{"path": str(target), "choice": "work", "ts": "2020-01-01"}],
                          [json.loads(line) for line in registry.splitlines()])
+
+
+# Makes the key that load_digest_salt keeps, at the place named, and prints how long it is.
+MAKE_THE_KEY = IMPORT_BOUNDARY + """
+print(len(kb_boundary.load_digest_salt(places[0])))
+"""
+
+
+class WhoMayReadTheSettings(InAFolderOfItsOwn):
+    """What the tool makes for the user's settings is for its owner alone, where the system has such modes:
+    a folder gets mode 0700 and a file 0600, whatever the user's mask allows. The tests set the mask to
+    022, with which a folder would otherwise get 0755 and a file 0644, and put it back."""
+
+    NO_MODES = "Windows keeps no such modes; there the files lie under the user's own profile"
+
+    def mask_022(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+
+    def modes(self, *paths):
+        return [oct(stat.S_IMODE(os.stat(path).st_mode)) for path in paths]
+
+    def a_folder_to_register(self):
+        folder = self.folder / "a-folder-to-register"
+        folder.mkdir()
+        return folder
+
+    @only_on(("darwin", "linux"), NO_MODES)
+    def test_init_makes_the_folder_and_its_three_files_for_their_owner_alone(self):
+        self.mask_022()
+        root = self.folder / "new-settings"
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "init", "--root", root)
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual(["0o700", "0o600", "0o600", "0o600"],
+                         self.modes(root, *(root / name for name in SETTINGS.values())))
+
+    @only_on(("darwin", "linux"), NO_MODES)
+    def test_a_list_of_work_folders_made_on_first_use_is_for_its_owner_alone(self):
+        self.mask_022()
+        made = self.folder / "new-settings" / SETTINGS["KB_WORKPATHS"]
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path",
+                                           self.a_folder_to_register(), "--operator-confirm", KB_WORKPATHS=str(made))
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual(["0o700", "0o600"], self.modes(made.parent, made))
+
+    @only_on(("darwin", "linux"), NO_MODES)
+    def test_a_registry_made_on_first_use_is_for_its_owner_alone(self):
+        self.mask_022()
+        made = self.folder / "new-settings" / SETTINGS["KB_WORKSPACES"]
+        status, output, errors = self.tool(self.a_folder_to_register(), "kb_capture.py", "register-workspace",
+                                           "--choice", "work", "--operator-confirm", KB_WORKSPACES=str(made))
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual(["0o700", "0o600"], self.modes(made.parent, made))
+
+    @only_on(("darwin", "linux"), NO_MODES)
+    def test_a_key_made_on_first_use_is_for_its_owner_alone(self):
+        self.mask_022()
+        made = self.folder / "settings" / "digest.salt"
+        status, output, errors = self.python(self.folder, "-c", MAKE_THE_KEY, self.tools, self.folder, "", made)
+        self.assertEqual((0, "32\n"), (status, output), output + errors)
+        self.assertEqual(["0o600"], self.modes(made))
+
+    def test_a_work_folder_can_be_registered_into_a_list_in_a_folder_that_is_not_there_yet(self):
+        """Runs on every system, and asks only that the folder and the list are there afterwards: the tests
+        above cannot run on Windows, and this one shows there that a test may name a settings file of its
+        own and that the tool then makes the folder for it."""
+        made = self.folder / "new-settings" / SETTINGS["KB_WORKPATHS"]
+        folder = self.a_folder_to_register()
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder,
+                                           "--operator-confirm", KB_WORKPATHS=str(made))
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual([str(folder)], made.read_bytes().decode("utf-8").splitlines())
 
 
 class Result(unittest.TextTestResult):
