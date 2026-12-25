@@ -64,8 +64,8 @@ raises on any other platform rather than falling back to an environment variable
 given an explicit path never reaches that guard and may import elsewhere; that is an accident of
 where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
 `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
-also start on macOS. Off Windows they expect both plugins' smoke tests to fail, and on Windows they
-expect both to pass.
+also start on macOS. Off Windows they expect the smoke test of `aor-comm` to fail and that of `aor-kb`
+to pass, which is a prediction about this tree; on Windows they expect both to pass.
 
 ## Install
 
@@ -303,7 +303,8 @@ its channel. None of these plugins is close to 1.0.
   committed set of expected results, that program's own tests, the sets, tests of the files that
   `init`, `--as-of` and the smoke test of `aor-kb` write, and tests of how `aor-kb` takes `--config`,
   reads its list of work folders, treats a link inside a knowledge base and finds its settings
-  folder. Each of the last names the systems it can run on and is skipped, by name, on the others.
+  folder. One of the last that cannot run on every system names its systems and is skipped, by name, on
+  the others.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,

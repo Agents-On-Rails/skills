@@ -9,7 +9,8 @@ name: plugin-checks
 # part of a set is not what came, and also when a test fails, be it one of the runner's own tests,
 # one of the tests of the files that init, --as-of and the smoke test of aor-kb write, or one of the
 # tests of what aor-kb does with --config, the list of work folders, links and its settings folder.
-# Each of the last names the systems it can run on, and on every system those run that can. GitHub also
+# One of the last that cannot run on every system names its systems, and on every system those run
+# that can. GitHub also
 # shows the run as failed when a job finds no machine, so the run's colour alone does not say that a
 # set differed.
 #

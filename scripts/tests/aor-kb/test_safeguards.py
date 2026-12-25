@@ -12,7 +12,10 @@
    nor does the prefix Windows allows in front of a full path, on the folder or on the line.
    These tests run on every system, but for the one of that prefix and the one of a backslash after the
    `~`, which are for Windows. A folder is blocked too when the list names it in another spelling than the
-   disk has; that is tested on a Mac, with one control on Linux and one on every system.
+   disk has; that is tested on a Mac, with one control on Linux and one on every system. Off Windows a line
+   that is no full path stops the tool, and so does one that begins with `~` and a backslash. That is tested
+   on macOS and Linux, and for a relative line it is played on Windows, where one more test holds that such
+   a line does not stop the tool.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read. No test here holds that for --as-of or for --changed --hook, where such
    a file is still read. With --changed --hook, as a commit hook calls it, a line that names the file says
@@ -21,11 +24,17 @@
    elsewhere the tools' walk of the claims folder does not go into one, so nothing there would find the
    file behind it. A link to a single file is tested on macOS and Linux only. What a commit hook does with
    a staged link on macOS and Linux is not tested.
-4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found
-   the tool stops in one line, and on a system it does not know it stops with a status of its own. On
-   macOS and Linux, what the tool makes for the settings is for its owner alone.
+4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
+   or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
+   system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for
+   the settings is for its owner alone, and `init` stops in one line where one of its names is taken by
+   something that is no file. On Windows the tool passes no mode for the folder, and `init` does not ask
+   that its files be new.
 5. A link is not registered in the place of the folder it leads to: not as a work folder, on any system,
-   and not as a workspace on Windows, where a tool can be started in a link.
+   and not as a workspace on Windows, where a tool can be started in a link. A registered folder is known
+   again when it is reached in another spelling, and one that lies in another is refused in any spelling.
+   That is tested on a Mac, and on Windows, where the comparison of names a Mac has is played; one control
+   runs on Linux, and three run on every system, two of which play a disk that gives its folders no numbers.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -42,7 +51,8 @@ skipped, and the run keeps its name. A run ends with exit 0 only when no test fa
 and was not skipped, and every skipped test was declared in that way. So a skip that nobody declared fails
 the run on every system, and so does a run in which every test was skipped, or none started.
 
-Standard library only, no network; the tools need strictyaml, and the tests of staged files need git.
+Standard library only, no network; the tools need strictyaml, and the tests of staged files and one of the
+registry need git.
 """
 import argparse
 import functools
