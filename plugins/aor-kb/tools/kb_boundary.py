@@ -604,12 +604,17 @@ def _under_home(line, wp, lineno):
     change. A line that cannot be followed STOPS the tool: read as a plain name it would lie under
     the current folder and block nothing, and nobody would be told.
 
-    A backslash after the '~' divides folders on Windows only. Elsewhere a line '~\\x' names one
-    folder beside the home folder, not a place under it."""
+    A backslash after the '~' divides folders on Windows only. Elsewhere a line '~\\x' would name one
+    folder beside the home folder, not a place under it, so there it stops the tool too. It gets words
+    of its own: it is written in the way of Windows, and does not ask for somebody else's home folder."""
     if line[1:2] not in ("", "/", "\\"):
         die(f"work-path list {wp}, line {lineno}: '{line}' asks for the home folder of another user, "
             "which this tool does not look up -- write the folder's full path instead. Stopping, "
             "because the line would block nothing as it stands")
+    if line[1:2] == "\\" and sys.platform != "win32":
+        die(f"work-path list {wp}, line {lineno}: '{line}' is written in the way of Windows, and on this "
+            "system a backslash divides no folders -- write it with '/', or write the folder's full path "
+            "instead. Stopping, because the line would block nothing as it stands")
     try:
         home = _token_profile_dir() if sys.platform == "win32" else _account_home()
     except OSError:
@@ -624,7 +629,11 @@ def load_workpaths():
     has declared work, so `work_signal` fires even on GITLESS dirs -- a work folder that is
     not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored.
     A line that is '~', or begins with '~/' -- or with '~\\' on Windows -- names a place under the
-    user's home folder (_under_home, which stops the tool when it cannot tell which). Each line is a
+    user's home folder (_under_home, which stops the tool when it cannot tell which). Off Windows any
+    other line that is no full path stops the tool as well: one copied from Windows, such as 'C:\\x',
+    would there name a folder under the current one and block nothing it is meant to, and nobody would
+    be told. On Windows such a line is taken under the current folder (by Python 3.9 only where that
+    folder is there). Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -638,6 +647,10 @@ def load_workpaths():
                 continue
             if ln.startswith("~"):
                 ln = _under_home(ln, wp, lineno)
+            if sys.platform != "win32" and not os.path.isabs(ln):
+                die(f"work-path list {wp}, line {lineno}: '{ln}' is no full path on this system -- write "
+                    "the folder's full path instead. Stopping, because the line would be taken as a folder "
+                    "under the current one, and block nothing it is meant to")
             out.append(Path(ln).resolve())
     return out
 
