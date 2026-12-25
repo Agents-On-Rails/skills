@@ -4,6 +4,7 @@
     python md2teams.py draft.md              # render, validate, copy -- ready to paste
     python md2teams.py draft.md --print      # show the HTML, do not touch the clipboard
     python md2teams.py draft.md --image shot=C:\\work\\shot.png    # bind an image file
+    python3 md2teams.py draft.md --image shot=/path/to/shot.png   # the same on macOS and Linux
     python md2teams.py --capabilities        # print the verified formatting vocabulary
 
 Exit codes:
@@ -74,7 +75,7 @@ _NO_FILE_EITHER = (
 )
 
 
-def _capabilities_text() -> str:
+def _capabilities_text(system: str) -> str:
     m = load_manifest()
     lines = [
         f"Teams compose-box formatting, verified {m['verified_on']} ({m['verified_client']}).",
@@ -96,7 +97,11 @@ def _capabilities_text() -> str:
         "",
         "  <img src=\"data:image/png;base64,...\" alt=\"...\">   inline image, base64 you supply",
         "  <img src=\"name:shot\" alt=\"...\">                  inline image, file bound on argv:",
-        "     ... --image shot=C:\\work\\shot.png            (repeatable; name is [A-Za-z0-9_-]{1,64})",
+        (
+            "     ... --image shot=C:\\work\\shot.png            (repeatable; name is [A-Za-z0-9_-]{1,64})"
+            if system == "win32"
+            else "     ... --image shot=/path/to/shot.png           (repeatable; name is [A-Za-z0-9_-]{1,64})"
+        ),
         "     A path written in the DRAFT is never read -- only paths given on the command",
         "     line, and that path must be LOCAL: a UNC path is refused before it is opened,",
         "     because opening one offers this machine's credentials to that host.",
@@ -201,9 +206,10 @@ def _bind_images(specs: list[str], system: str) -> dict[str, bytes]:
     for spec in specs:
         name, sep, raw_path = spec.partition("=")
         if not sep:
+            example = "--image shot=C:\\work\\shot.png" if system == "win32" else "--image shot=/path/to/shot.png"
             problems.append(
                 f"--image {spec!r} is malformed: expected --image NAME=PATH, "
-                f'e.g. --image shot=C:\\work\\shot.png, referenced as <img src="name:shot">.'
+                f'e.g. {example}, referenced as <img src="name:shot">.'
             )
             continue
         if not IMAGE_NAME.match(name):
@@ -312,7 +318,7 @@ def main(argv: list[str] | None = None, system: str | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.capabilities:
-        print(_capabilities_text())
+        print(_capabilities_text(system))
         return 0
 
     if args.source is None and sys.stdin.isatty():
