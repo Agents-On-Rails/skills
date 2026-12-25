@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
-"""Tests of three things aor-kb must get right about places on the disk.
+"""Tests of five things aor-kb must get right about places on the disk.
 
     python scripts/tests/aor-kb/test_safeguards.py [--root <copy of the repository>] [<name of a test> ...]
 
 1. `--config` works in kb_query.py and kb_lint.py however its path is written: relative, or through a
-   linked folder, also when a path is given beside it.
+   linked folder, also when a path is given beside it. These tests run on every system.
 2. A line that begins with `~` in the list of work folders blocks the folder it names under the user's home
-   folder. The home folder is asked of the system and never taken from the environment. A line that cannot
+   folder. The home folder is asked of the system and never taken from the environment: on Windows it is
+   read from the process token, on macOS and Linux from the system's list of accounts. A line that cannot
    be followed stops the tool. A byte order mark in front of the first line changes none of this,
    nor does the prefix Windows allows in front of a full path, on the folder or on the line.
+   These tests run on every system, but for the one of that prefix and the one of a backslash after the
+   `~`, which are for Windows. A folder is blocked too when the list names it in another spelling than the
+   disk has; that is tested on a Mac, with one control on Linux and one on every system.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read. No test here holds that for --as-of or for --changed --hook, where such
    a file is still read. With --changed --hook, as a commit hook calls it, a line that names the file says
    instead that it may still have been read. When the tool cannot find out where a file leads,
-   "kb_lint.py check" does not pass.
+   "kb_lint.py check" does not pass. A linked folder inside the claims folder is tested on Windows only:
+   elsewhere the tools' walk of the claims folder does not go into one, so nothing there would find the
+   file behind it. A link to a single file is tested on macOS and Linux only. What a commit hook does with
+   a staged link on macOS and Linux is not tested.
+4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found
+   the tool stops in one line, and on a system it does not know it stops with a status of its own. On
+   macOS and Linux, what the tool makes for the settings is for its owner alone.
+5. A link is not registered in the place of the folder it leads to: not as a work folder, on any system,
+   and not as a workspace on Windows, where a tool can be started in a link.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program

@@ -623,8 +623,8 @@ def load_workpaths():
     """The machine-local explicit WORK-path list (git-ignored): resolved dirs the operator
     has declared work, so `work_signal` fires even on GITLESS dirs -- a work folder that is
     not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored.
-    A line that is '~', or begins with '~/' or '~\\', names a place under the user's home folder
-    (_under_home, which stops the tool when it cannot tell which). Each line is a
+    A line that is '~', or begins with '~/' -- or with '~\\' on Windows -- names a place under the
+    user's home folder (_under_home, which stops the tool when it cannot tell which). Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert

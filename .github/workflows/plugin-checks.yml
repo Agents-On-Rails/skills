@@ -3,11 +3,13 @@ name: plugin-checks
 # Holds the smoke test in each plugin's own folder, as it stands in the tree that is checked, against
 # the committed set of what it is expected to do on this machine and Python
 # (scripts/tests/<plugin>/expected.ini). Both plugins are released for Windows
-# only, and both smoke tests are expected to fail on the other machines; on Windows both are expected to
+# only. On the other machines the smoke test of aor-comm is expected to fail, and that of aor-kb to
+# pass, as its sets predict; on Windows both are expected to
 # pass. A green job says that nothing moved, not that a plugin works there. A job is red when any
 # part of a set is not what came, and also when a test fails, be it one of the runner's own tests,
-# one of the tests of the files that init, --as-of and the smoke test of aor-kb write, or, on Windows,
-# one of the tests of what aor-kb does with --config, the list of work folders and links. GitHub also
+# one of the tests of the files that init, --as-of and the smoke test of aor-kb write, or one of the
+# tests of what aor-kb does with --config, the list of work folders, links and its settings folder.
+# Each of the last names the systems it can run on, and on every system those run that can. GitHub also
 # shows the run as failed when a job finds no machine, so the run's colour alone does not say that a
 # set differed.
 #

@@ -301,18 +301,19 @@ its channel. None of these plugins is close to 1.0.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
   committed set of expected results, that program's own tests, the sets, tests of the files that
-  `init`, `--as-of` and the smoke test of `aor-kb` write, and tests, which run on Windows only, of how
-  `aor-kb` takes `--config`, reads its list of work folders and treats a folder link inside a
-  knowledge base.
+  `init`, `--as-of` and the smoke test of `aor-kb` write, and tests of how `aor-kb` takes `--config`,
+  reads its list of work folders, treats a link inside a knowledge base and finds its settings
+  folder. Each of the last names the systems it can run on and is skipped, by name, on the others.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26, and
   `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
   the Python that comes with macOS. All three run only on a push to a
-  branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
-  pass, and off Windows they expect them to fail: a green job on any system, Windows included, says
-  that nothing moved, not that a plugin works.
+  branch named `cross-platform/**`, so never on `main`. On Windows the first two expect the smoke
+  tests to pass. Off Windows they expect that of `aor-comm` to fail and that of `aor-kb` to pass,
+  which is a prediction about this tree and no word on where `aor-kb` is released: a green job on
+  any system, Windows included, says that nothing moved, not that a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
