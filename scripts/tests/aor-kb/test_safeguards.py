@@ -59,6 +59,9 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[3]      # main() changes it when --root is given
 
+# The systems a test can be for, as this_system() names them.
+SYSTEMS = ("win32", "darwin", "linux")
+
 # The names of the tests that only_on has skipped in this run, because this system is not one of theirs.
 DECLARED = []
 
@@ -77,10 +80,14 @@ def this_system():
 
 
 def only_on(systems, reason):
-    """For a single test: it runs on the systems named, one name or several of win32, darwin and linux.
-    Elsewhere it is skipped with the reason, and its name is written into DECLARED. A skip that did not
-    come through here is one nobody declared, and exit_status fails the run for it."""
+    """For a single test: it runs on the systems named, one name or several of SYSTEMS. Elsewhere it is
+    skipped with the reason, and its name is written into DECLARED. A skip that did not come through here is
+    one nobody declared, and exit_status fails the run for it. A name that is none of SYSTEMS is refused
+    when this file is loaded: such a test would be skipped on every system and count as declared."""
     systems = (systems,) if isinstance(systems, str) else tuple(systems)
+    for name in systems:
+        if name not in SYSTEMS:
+            raise ValueError("only_on does not know the system %r, only %s" % (name, ", ".join(SYSTEMS)))
 
     def declare(test):
         @functools.wraps(test)
@@ -938,8 +945,6 @@ class Named:
 class TheExitStatus(unittest.TestCase):
     """The run's exit status, asked for each system by name. These tests run on every system."""
 
-    SYSTEMS = ("win32", "darwin", "linux")
-
     def status(self, platform, passed=(), skipped=(), declared=(), failed=()):
         """What exit_status gives for a made-up run, by the names of its tests: those that passed, those
         that were skipped, those of them that only_on declared, and those that failed."""
@@ -958,42 +963,50 @@ class TheExitStatus(unittest.TestCase):
             DECLARED[:] = before
 
     def test_a_run_in_which_every_test_ran_gives_0(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(0, self.status(platform, passed=["one", "two"]))
 
     def test_a_declared_skip_beside_a_test_that_ran_gives_0(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(0, self.status(platform, passed=["one"], skipped=["two"], declared=["two"]))
 
     def test_a_skip_that_nobody_declared_gives_1(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(1, self.status(platform, passed=["one"], skipped=["two", "three"], declared=["two"]))
 
     def test_a_run_of_skips_alone_gives_1(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(1, self.status(platform, skipped=["one", "two"], declared=["one", "two"]))
 
     def test_a_run_of_no_test_gives_1(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(1, self.status(platform))
 
     def test_a_failed_test_gives_1(self):
-        for platform in self.SYSTEMS:
+        for platform in SYSTEMS:
             with self.subTest(platform):
                 self.assertEqual(1, self.status(platform, passed=["one"], failed=["two"]))
 
+    def test_only_on_refuses_a_system_it_does_not_know(self):
+        for systems in ("windows", ("windows", "win32")):
+            with self.subTest(systems):
+                with self.assertRaisesRegex(ValueError, "windows"):
+                    only_on(systems, "made up")
+
     def test_only_on_declares_the_skip_it_makes_and_makes_none_on_its_own_system(self):
+        another = next(name for name in SYSTEMS if name != this_system())
+
         class MadeUp(unittest.TestCase):
-            @only_on("no such system", "made up")
+            @only_on(another, "made up")
             def test_elsewhere(self):
                 raise AssertionError("a test for another system was run")
 
-            @only_on(("no such system", this_system()), "made up")
+            @only_on((another, this_system()), "made up")
             def test_here(self):
                 pass
 
