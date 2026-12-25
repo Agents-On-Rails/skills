@@ -687,17 +687,25 @@ def _without_prefix(path: Path):
     return Path(text[4:]) if re.match(r"\\\\\?\\[A-Za-z]:\\", text) else path
 
 
-def _same_folder_on_disk(place: Path, listed: Path):
-    """True when `place`, or a folder above it, is the same folder on the disk as `listed`,
-    whatever the two are called. A disk may take two spellings of one name as one folder -- other
-    capitals, an accented letter written in another way -- and their names then compare as two
-    places. A listed folder that does not exist is the same as no folder, and so is a comparison
-    the system refuses: this answers False, and never raises."""
+def _same_folder_on_disk(place: Path, listed: Path, numbered=False):
+    """True when `place`, or a folder above it, is the same folder on the disk as `listed`, a
+    folder of the list of work folders or of the registry, whatever the two are called. A disk may
+    take two spellings of one name as one folder -- other capitals, an accented letter written in
+    another way -- and their names then compare as two places. A listed folder that does not exist
+    is the same as no folder, and so is a comparison the system refuses: this answers False, and
+    never raises.
+
+    The system knows a folder by its number on the disk (st_ino). On a disk that gives none, every
+    number is 0 and any two folders would be the same. With `numbered`, two folders are the same
+    only if the number of each is other than 0. The registry asks in that way, because a match there
+    can also give a folder a choice that nobody made for it. The list of work folders does not: a
+    match there can only block."""
     if not os.path.exists(listed):
         return False
     for folder in (place, *place.parents):
         try:
-            if os.path.samefile(folder, listed):
+            if os.path.samefile(folder, listed) and (
+                    not numbered or (os.stat(folder).st_ino and os.stat(listed).st_ino)):
                 return True
         except (OSError, ValueError):
             continue
@@ -806,10 +814,20 @@ def is_reparse(path: Path):
         return False
 
 
+def _overlap(a: Path, b: Path):
+    """True when one of two folders lies in the other, or is the other in another spelling. Two ways
+    of asking, as for the list of work folders, and either is enough: by name, and by the folder on
+    the disk (_same_folder_on_disk), which is asked in both directions because it looks upwards from
+    its first folder only."""
+    return (a.is_relative_to(b) or b.is_relative_to(a)
+            or _same_folder_on_disk(a, b, numbered=True) or _same_folder_on_disk(b, a, numbered=True))
+
+
 def load_registry():
     """Parse the machine-local workspaces.jsonl -> {resolved_path: choice}
-    (last-record-wins). Fail-closed on a bad choice, a missing dir, or any
-    cross-choice nesting; skip an unparseable line loudly (§6)."""
+    (last-record-wins). Fail-closed on a bad choice, a missing dir, or any two
+    registered folders that nest, by name or on the disk (_overlap); skip an
+    unparseable line loudly (§6)."""
     rp = registry_path()
     records = {}
     if rp.is_file():
@@ -837,30 +855,33 @@ def load_registry():
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
             a, b = Path(items[i][0]), Path(items[j][0])
-            if a != b and (a.is_relative_to(b) or b.is_relative_to(a)):
+            if a != b and _overlap(a, b):
                 die(f"registry load HALT: overlapping {a} {b} -- registered workspaces "
                     "must be flat, non-nested (SEC-002 §6)")
     return records
 
 
 def match_workspace(cwd: Path, records):
-    """The one registered workspace containing cwd (flat rule => at most one)."""
+    """The one registered workspace containing cwd (flat rule => at most one), by name or by the
+    folder on the disk: a folder keeps its choice when it is reached in another spelling."""
     cwd = cwd.resolve()
     for p, choice in records.items():
         pp = Path(p)
-        if cwd == pp or cwd.is_relative_to(pp):
+        if cwd == pp or cwd.is_relative_to(pp) or _same_folder_on_disk(cwd, pp, numbered=True):
             return {"path": p, "choice": choice}
     return None
 
 
 def overlapping_registration(cwd: Path, records):
-    """The already-registered workspace that nests with `cwd` (either direction), if any
-    -- so register-workspace can reject a nesting conflict LOUDLY at register time rather
-    than letting the next capture die at load with a disconnected overlap HALT (CODE-001)."""
+    """The already-registered workspace that nests with `cwd` (either direction, by name or on the
+    disk: _overlap), if any -- so register-workspace can reject a nesting conflict LOUDLY at
+    register time rather than letting the next capture die at load with a disconnected overlap HALT
+    (CODE-001). A folder registered under the very name it has now is no conflict with itself: that
+    is asked first, or nobody could change its choice."""
     cwd = cwd.resolve()
     for p in records:
         pp = Path(p)
-        if cwd != pp and (cwd.is_relative_to(pp) or pp.is_relative_to(cwd)):
+        if cwd != pp and _overlap(cwd, pp):
             return pp
     return None
 
