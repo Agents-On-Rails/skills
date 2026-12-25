@@ -364,7 +364,7 @@ def cmd_init(args):
         die(f"init: the shipped template {template.name} is missing -- refusing to invent a "
             "manifest, because a guessed one would name repos that are not yours")
 
-    root.mkdir(parents=True, exist_ok=True)
+    kb_boundary.make_settings_folder(root, 0o700)
     created, kept = [], []
     for name, body in (("instances.yml", template.read_text(encoding="utf-8")),
                        ("workspaces.jsonl", ""),
@@ -373,6 +373,9 @@ def cmd_init(args):
         if target.is_file():
             kept.append(name)
         else:
+            # Made first, empty and for its owner alone, so that the mode is the file's from the
+            # start; then written as before. Windows keeps no such mode.
+            os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             kb_lint.write_utf8(target, body)
             created.append(name)
 

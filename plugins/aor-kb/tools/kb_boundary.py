@@ -226,6 +226,26 @@ DEFAULT_WORKPATHS = CONFIG_ROOT / "work-paths.txt"
 DEFAULT_SALT = CONFIG_ROOT / "digest.salt"
 
 
+def make_settings_folder(folder: Path, mode):
+    """Make a folder that settings files go into, where it is not there yet, with `mode`: 0700,
+    for its owner alone, whatever the user's mask would allow. Missing folders above it are made
+    as that mask has them, and a folder that is there is left as it is.
+
+    On Windows the mode is not passed on. The files there lie under the user's own profile, and
+    newer Pythons answer a mode of 0700 on Windows by rewriting who may open the new folder."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        folder.mkdir(exist_ok=True)
+    else:
+        folder.mkdir(mode=mode, exist_ok=True)
+
+
+def made_with(mode):
+    """An opener for open(): a file that the call makes gets `mode`, 0600 for its owner alone;
+    a file that is there keeps the mode it has. Windows keeps no such mode."""
+    return lambda path, flags: os.open(path, flags, mode)
+
+
 class SaltError(RuntimeError):
     """Any digest-salt failure. Fail-closed: the caller must refuse, never fall back."""
 
@@ -242,7 +262,7 @@ def load_digest_salt(path=None):
         salt = p.read_bytes()
     except FileNotFoundError:
         try:
-            with open(p, "xb") as f:
+            with open(p, "xb", opener=made_with(0o600)) as f:
                 f.write(os.urandom(32))
         except FileExistsError:
             pass                            # lost the creation race -- the winner's salt stands
@@ -834,16 +854,16 @@ def overlapping_registration(cwd: Path, records):
 
 def append_registry(cwd: Path, choice, ts):
     rp = registry_path()
-    rp.parent.mkdir(parents=True, exist_ok=True)
+    make_settings_folder(rp.parent, 0o700)
     rec = json.dumps({"path": str(cwd.resolve()), "choice": choice, "ts": ts})
-    with open(rp, "a", encoding="utf-8", newline="\n") as f:
+    with open(rp, "a", encoding="utf-8", newline="\n", opener=made_with(0o600)) as f:
         f.write(rec + "\n")
 
 
 def append_workpath(path: Path):
     wp = workpaths_path()
-    wp.parent.mkdir(parents=True, exist_ok=True)
-    with open(wp, "a", encoding="utf-8", newline="\n") as f:
+    make_settings_folder(wp.parent, 0o700)
+    with open(wp, "a", encoding="utf-8", newline="\n", opener=made_with(0o600)) as f:
         f.write(str(path.resolve()) + "\n")
 
 
