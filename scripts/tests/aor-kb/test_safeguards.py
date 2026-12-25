@@ -24,12 +24,11 @@ a folder under the user's home folder uses the temporary folder when it lies the
 that does not exist or the home folder itself; it writes into neither.
 
 The links are folder junctions on Windows, which need no special rights there, and symbolic links elsewhere.
-On Windows a link to a single file does need them, so none is tested. A test that cannot run on every system
-names its systems itself (only_on); elsewhere it is skipped, and the run keeps its name. Every test of the
-tools is for Windows, the one system the plugin is released for; the tests of the run's own exit status are
-for every system. A run ends with exit 0 only when no test failed, at least one test ran and was not
-skipped, and every skipped test was declared in that way. So a skip that nobody declared fails the run on
-every system, and so does a run in which every test was skipped, or none started.
+On Windows a link to a single file does need them, so such a link is tested on the other systems only. A test
+that cannot run on every system names its systems itself (only_on), with the reason; elsewhere it is
+skipped, and the run keeps its name. A run ends with exit 0 only when no test failed, at least one test ran
+and was not skipped, and every skipped test was declared in that way. So a skip that nobody declared fails
+the run on every system, and so does a run in which every test was skipped, or none started.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files need git.
 """
@@ -51,6 +50,13 @@ ROOT = Path(__file__).resolve().parents[3]      # main() changes it when --root 
 DECLARED = []
 
 NOT_OFF_WINDOWS = "aor-kb is released for Windows only"
+# Why a test of a linked folder inside the claims folder, kb/joined, is for Windows only.
+LINKED_FOLDER = ("the tools walk the claims folder with Python's rglob, which goes into a junction and not into a "
+                 "symbolic link to a folder; off Windows nothing would find the file behind the link, with the "
+                 "rule that leaves it out or without it")
+STAGED_THROUGH_A_LINK = ("a part of this test needs the linked folder kb/joined or stages a file through it, "
+                         "and off Windows the walk does not go into such a folder")
+FILE_LINK = "Windows does not make a link to a single file without special rights"
 
 
 def this_system():
@@ -246,6 +252,24 @@ class InAFolderOfItsOwn(unittest.TestCase):
         self.link(base / "kb" / "joined", foreign.parent)
         return base, foreign
 
+    def file_link(self, link, target):
+        """Make a symbolic link to a single file. It is removed, itself and not the file it leads to, before
+        the temporary folder is, and that file must then still be there."""
+        def remove():
+            os.unlink(link)
+            self.assertTrue(target.is_file(), "removing the link removed the file it led to")
+        os.symlink(target, link)
+        self.addCleanup(remove)
+        return link
+
+    def with_a_linked_file(self, text=FOREIGN):
+        """A knowledge base in which kb/topic/linked.md is a link to a claim file outside it. Returns the
+        knowledge base and that file."""
+        base = self.knowledge_base()
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", text)
+        self.file_link(base / "kb" / "topic" / "linked.md", foreign)
+        return base, foreign
+
     def staged(self, base, name):
         """Stage one more file in a repository, and be sure that it alone is staged."""
         self.git(base, "add", name)
@@ -426,19 +450,19 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(1, len(said), errors)
         self.assertRegex(said[0], "(?i)not read")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_query_with_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(self.folder, "kb_query.py", base / "kb")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_query_without_a_path_does_not_serve_a_foreign_claim(self):
         base, _ = self.joined()
         status, output, errors = self.tool(base, "kb_query.py")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_query_says_once_that_a_foreign_file_was_not_read(self):
         base, foreign = self.joined()
         for args in ([base / "kb"], [], [base / "kb", "--quiet"], ["--quiet"]):
@@ -451,7 +475,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 self.assertNotIn(foreign.parent.name, errors, "the message gives away where the link leads")
                 self.assertEqual([], [line for line in output.splitlines() if not line.startswith("[")])
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_check_exits_0_when_a_foreign_file_was_left_out(self):
         base, _ = self.joined()
         status, output, errors = self.tool(base, "kb_lint.py", "check")
@@ -459,7 +483,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertIn("OK: 2 files - 1 claims", output)
         self.assertEqual(1, len([line for line in errors.splitlines() if "kb/joined/foreign.md" in line]), errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", "the path is made too long for Windows, and for no other system")
     def test_check_does_not_pass_when_a_file_of_its_own_could_not_be_read(self):
         """The file's path has 262 characters, more than Windows takes where long paths are off. It is made and
         removed with the prefix that lets a path be longer. Where long paths are on the tool can read it, and
@@ -490,13 +514,13 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             self.assertIn("where it leads could not be found out", said[0])
             self.assertIn("this check is not whole", errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_fix_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
         own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
         self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_the_index_does_not_list_a_foreign_topic(self):
         base, _ = self.joined()
         status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools, base / ".kb-lint.yml")
@@ -504,7 +528,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
         self.assertEqual(["- topic/claim (1 claim)"], [line for line in index.splitlines() if line.startswith("- ")])
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_fix_of_staged_files_does_not_write_into_a_foreign_file(self):
         base, foreign = self.joined(FOREIGN_WITHOUT_ID)
         own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
@@ -514,7 +538,6 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(both, self.git(base, "diff", "--cached", "--name-only").splitlines())
         self.assertFixedItsOwnAlone(own, foreign, self.tool(base, "kb_lint.py", "fix", "--changed"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_staged_file_of_its_own_that_is_gone_from_the_disk_is_passed_over_without_a_word(self):
         base = self.knowledge_base()
         self.git(base, "init", "-q", "-b", "main")
@@ -523,7 +546,6 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
         self.assertEqual((0, ""), (status, errors), output + errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_claims_folder_that_is_itself_a_link_out_serves_nothing(self):
         base = self.folder / "linked-claims"
         self.write(base / ".kb-lint.yml", (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8"))
@@ -532,7 +554,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual((0, []), (status, served(output)), output + errors)
         self.assertIn("kb/foreign.md", errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_nothing_to_lint_says_how_many_files_were_left_out(self):
         one_left_out = r"\AOK: nothing to lint\b.*\b1\b.*\n\Z"
         with self.subTest("the claims folder is itself a link out"):
@@ -555,7 +577,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
             self.assertEqual((0, "OK: nothing to lint\n", ""), (status, output, errors))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_a_link_to_a_folder_of_the_same_knowledge_base_is_still_read(self):
         base = self.knowledge_base()
         near = self.write(base / "beside-kb" / "near.md",
@@ -564,7 +586,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_query.py")
         self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_a_commit_hook_does_not_pass_a_foreign_file_and_passes_an_own_one(self):
         with self.subTest("only a foreign file is staged"):
             base, _ = self.joined()
@@ -584,13 +606,12 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             self.assertEqual(0, status, output + errors)
             self.assertRegex(output, r"(?m)^OK: 1 files ")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", "elsewhere the system hands a started tool the real folder and never the link, so the test would show nothing")
     def test_a_knowledge_base_opened_through_a_link_to_its_whole_folder_serves_its_claim(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         status, output, errors = self.tool(link, "kb_query.py")
         self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_path_outside_the_folder_of_the_config_is_refused(self):
         config = self.knowledge_base() / ".kb-lint.yml"
         outside = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN).parent
@@ -599,6 +620,45 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
                 status, output, errors = self.tool(self.folder, *tool, outside, "--config", config)
                 self.assertEqual(2, status, output + errors)
                 self.assertIn("is outside the config root", errors)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_query_does_not_serve_a_claim_behind_a_link_to_a_single_file_and_says_so_once(self):
+        base, foreign = self.with_a_linked_file()
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+        said = [line for line in errors.splitlines() if "kb/topic/linked.md" in line]
+        self.assertEqual(1, len(said), "standard error:\n%sstandard output:\n%s" % (errors, output))
+        self.assertRegex(said[0], "(?i)not read")
+        self.assertNotIn(foreign.parent.name, errors, "the message gives away where the link leads")
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_fix_leaves_a_file_behind_a_link_to_a_single_file_as_it_was(self):
+        base, foreign = self.with_a_linked_file(FOREIGN_WITHOUT_ID)
+        own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
+        status, output, errors = self.tool(base, "kb_lint.py", "fix")
+        self.assertEqual(FOREIGN_WITHOUT_ID.encode("utf-8"), foreign.read_bytes(), output + errors)
+        self.assertTrue((base / "kb" / "topic" / "linked.md").is_symlink(), "the link was replaced by a file")
+        self.assertRegex(own.read_bytes().decode("utf-8"), r"\{id: c-[0-9a-z]{4}, ", output + errors)
+        self.assertEqual(0, status, output + errors)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_the_index_does_not_list_a_file_behind_a_link_to_a_single_file(self):
+        base, _ = self.with_a_linked_file()
+        status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools, base / ".kb-lint.yml")
+        self.assertEqual(0, status, output + errors)
+        index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
+        self.assertEqual(["- topic/claim (1 claim)"], [line for line in index.splitlines() if line.startswith("- ")])
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_link_to_a_single_file_of_the_same_knowledge_base_is_read(self):
+        """The control of the three tests above. The file lies inside the config's folder and outside the
+        claims folder: inside the claims folder it would be served without the link too."""
+        base = self.knowledge_base()
+        near = self.write(base / "beside-kb" / "near.md",
+                          CLAIM % ("A claim from beside the claims folder.", "id: c-near, "))
+        self.file_link(base / "kb" / "topic" / "linked.md", near)
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
 
 
 class TheCommitHook(InAFolderOfItsOwn):
@@ -617,7 +677,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.assertEqual([], [line for line in said if "not read" in line.lower()])
         self.assertEqual(1, len([line for line in said if "left out when the claims folder was walked" in line]), errors)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_fix_says_nothing_untrue_of_a_foreign_file_that_was_committed_earlier(self):
         base, _ = self.joined()
         self.committed(base, "kb/joined/foreign.md")
@@ -625,7 +685,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.staged(base, "kb/topic/second.md")
         self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "fix", "--changed", "--hook"))
 
-    @only_on("win32", NOT_OFF_WINDOWS)
+    @only_on("win32", LINKED_FOLDER)
     def test_stats_says_nothing_untrue_of_a_staged_foreign_file(self):
         base, _ = self.joined()
         self.committed(base)
