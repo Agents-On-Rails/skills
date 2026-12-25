@@ -45,14 +45,6 @@ from teamsfmt.images import IMAGE_NAME, VERIFIED_IMAGE_BYTES  # noqa: E402
 from teamsfmt.plaintext import plain_text_fallback  # noqa: E402
 from teamsfmt.render import RenderError, render_with_images  # noqa: E402
 from teamsfmt.validate import ValidationError, load_manifest, validate_html  # noqa: E402
-from teamsfmt.winclip import (  # noqa: E402
-    CF_UNICODETEXT,
-    ClipboardError,
-    html_format_id,
-    set_clipboard,
-    unwrap_cf_html,
-    wrap_cf_html,
-)
 
 
 def _capabilities_text() -> str:
@@ -300,6 +292,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     _note_if_past_the_evidence(images)
+
+    # Imported here, where the Windows clipboard is written, and not at the top of the file:
+    # teamsfmt/winclip.py loads user32 and kernel32 when it is imported, through a class that
+    # Python has on Windows only. Imported at the top, it made every call of this tool crash
+    # off Windows -- --help, --capabilities and --print too, which need no clipboard -- and
+    # the crash ended with exit status 1, the status that means "your draft was refused".
+    from teamsfmt.winclip import (
+        CF_UNICODETEXT,
+        ClipboardError,
+        html_format_id,
+        set_clipboard,
+        unwrap_cf_html,
+        wrap_cf_html,
+    )
 
     payload = wrap_cf_html(fragment)
     plain = plain_text_fallback(fragment)
