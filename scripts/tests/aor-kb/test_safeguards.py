@@ -287,25 +287,20 @@ class TheConfigOption(InAFolderOfItsOwn):
         self.assertEqual(0, status, output + errors)
         self.assertIn("OK: 2 files - 1 claims", output)
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_with_a_path_and_a_relative_config(self):
         self.query(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_lint_with_a_path_and_a_relative_config(self):
         self.check(self.knowledge_base(), "kb", "--config", ".kb-lint.yml")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_query_with_a_path_and_a_config_through_a_linked_folder(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         self.query(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_lint_with_a_path_and_a_config_through_a_linked_folder(self):
         link = self.link(self.folder / "link", self.knowledge_base())
         self.check(self.folder, link / "kb", "--config", link / ".kb-lint.yml")
 
-    @only_on("win32", NOT_OFF_WINDOWS)
     def test_a_relative_config_without_a_path(self):
         first, second = self.knowledge_base(), self.knowledge_base("second")
         self.write(second / "kb" / "topic" / "claim.md", CLAIM % ("The second one's own claim.", "id: c-secd, "))
