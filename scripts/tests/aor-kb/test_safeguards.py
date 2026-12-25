@@ -610,6 +610,25 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "stats", "--changed", "--hook"))
 
 
+class TheSettingsFolder(InAFolderOfItsOwn):
+    """Where the tool looks for the user's settings, and what it does when it cannot tell."""
+
+    def assertStopsInOneLine(self, status, outcome, *words):
+        got, output, errors = outcome
+        self.assertEqual(status, got, output + errors)
+        self.assertEqual(1, len(errors.splitlines()), errors)
+        for word in words:
+            self.assertIn(word, errors)
+        self.assertNotIn("Traceback", output + errors)
+
+    @only_on("win32", "on Windows the answer of one of the two calls can be moved through USERPROFILE")
+    def test_a_settings_folder_that_cannot_be_found_stops_the_tool_in_one_line(self):
+        moved = self.folder / "moved-profile"
+        moved.mkdir()
+        self.assertStopsInOneLine(2, self.tool(self.folder, "kb_capture.py", "--help", USERPROFILE=str(moved)),
+                                  "the settings folder of aor-kb could not be found", "the tool stops")
+
+
 class Result(unittest.TextTestResult):
     """What unittest keeps of a run and, beside it, the name of every test that was started. exit_status
     counts the tests from these names, so that its answer does not rest on what a Python counts into

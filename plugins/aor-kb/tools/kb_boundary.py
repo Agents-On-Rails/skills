@@ -162,7 +162,18 @@ def config_root():
     return from_token / "aor-kb"
 
 
-CONFIG_ROOT = config_root()
+def _config_root_or_stop():
+    """config_root() for the load of this module. Where the folder cannot be found the tool stops
+    with one line and exit status 2: left to itself the error is a traceback and exit status 1,
+    which for kb_capture also means that a write was refused."""
+    try:
+        return config_root()
+    except OSError as exc:
+        die("the settings folder of aor-kb could not be found, so the tool stops here -- "
+            + " ".join(str(exc).split()))
+
+
+CONFIG_ROOT = _config_root_or_stop()
 
 DEFAULT_MANIFEST = CONFIG_ROOT / "instances.yml"
 DEFAULT_REGISTRY = CONFIG_ROOT / "workspaces.jsonl"
