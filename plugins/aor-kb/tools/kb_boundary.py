@@ -578,16 +578,20 @@ def _origin(cwd: Path):
 
 
 def _under_home(line, wp, lineno):
-    """The folder that a work-path line beginning with '~' names. The home folder is read from the
-    process token, like the config root's, and never from the environment, which another program can
+    """The folder that a work-path line beginning with '~' names. The home folder is asked of the
+    system, like the config root: read from the process token on Windows, and from the system's
+    list of accounts on macOS and Linux. Never from the environment, which another program can
     change. A line that cannot be followed STOPS the tool: read as a plain name it would lie under
-    the current folder and block nothing, and nobody would be told."""
+    the current folder and block nothing, and nobody would be told.
+
+    A backslash after the '~' divides folders on Windows only. Elsewhere a line '~\\x' names one
+    folder beside the home folder, not a place under it."""
     if line[1:2] not in ("", "/", "\\"):
         die(f"work-path list {wp}, line {lineno}: '{line}' asks for the home folder of another user, "
             "which this tool does not look up -- write the folder's full path instead. Stopping, "
             "because the line would block nothing as it stands")
     try:
-        home = _token_profile_dir()
+        home = _token_profile_dir() if sys.platform == "win32" else _account_home()
     except OSError:
         die(f"work-path list {wp}, line {lineno}: '{line}' names a place under your home folder, and "
             "the system did not say where that is -- write the folder's full path instead. Stopping, "
