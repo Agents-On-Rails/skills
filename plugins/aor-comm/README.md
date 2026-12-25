@@ -10,8 +10,10 @@ prepares the clipboard only — it never sends a message, uploads a file or atta
 
 ## Requirements
 
-- **Windows only.** The clipboard is written as `CF_HTML` through the Win32 API via `ctypes`.
-  There is no POSIX path and no cross-platform fallback.
+- **Verified on Windows only.** There the clipboard is written as `CF_HTML` through the Win32 API
+  via `ctypes`. On macOS the message is copied through `osascript`, which macOS brings. On Linux
+  nothing is copied, and the message is left as an HTML file to copy from by hand. Nobody has
+  confirmed a paste into Teams from either, so neither is supported yet.
 - **Python 3.9 or later**, on `PATH` as `python3` on macOS and Linux, and as `python` or `py -3`
   on Windows.
 - **No third-party dependencies.** Standard library only, so there is no `requirements.txt` and
@@ -62,7 +64,8 @@ Five falsifiable checks, `GREEN — 5 of 5` when the plugin is sound.
 ## Not in this preview
 
 - **No sending.** The clipboard is the whole surface. Nothing is posted, uploaded or attached.
-- **No POSIX support**, and no cross-platform CI.
+- **No support off Windows yet.** What the tool does on macOS and Linux is under "Requirements";
+  no paste into Teams has been confirmed there.
 - **One client family verified.** Teams web in Edge and Teams desktop on Windows 11; other
   browsers are unprobed rather than known-broken.
 

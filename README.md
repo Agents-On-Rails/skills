@@ -14,7 +14,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
-| `aor-comm` | 0.1.4 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard ready to paste | Windows; Python 3.9 or later on PATH as `python` |
+| `aor-comm` | 0.1.4 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard ready to paste | Python 3.9 or later. Verified on Windows; what it does on macOS and Linux is under "Before you install" |
 | `aor-kb` | 0.1.8 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
 
 ## Before you install
@@ -57,7 +57,9 @@ carry no signature. Pinning means "the same bytes as last time"; it does not mea
 from the maintainer". If you need that, review the diff yourself.
 
 **Windows only.** Both plugins target Windows and neither is supported anywhere else.
-`aor-comm` writes the clipboard through `user32` and cannot work off Windows at all. `aor-kb`
+`aor-comm` is verified on Windows only, where it writes the clipboard through `user32`; on macOS it
+copies through `osascript`, and on Linux it leaves an HTML file to copy from by hand, and nobody has
+confirmed a paste into Teams from either. `aor-kb`
 resolves its configuration directory through a Windows shell API that reads the process token, and
 raises on any other platform rather than falling back to an environment variable — so
 `aor-kb-capture`, and any query that names an instance, refuse immediately off Windows. (A query
