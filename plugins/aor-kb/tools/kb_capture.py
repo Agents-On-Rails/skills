@@ -35,7 +35,7 @@ Grade floor (§14.2.6 + §14.5 honesty gate): capture is a RECORDER, not a verif
 writes quarantine grades (v: unverified / model-inferred) plus author-asserted freely;
 the verified grades ran-tool / read-primary-source require --verified-in-session (the
 operator affirming the act happened this session). Upgrades otherwise need a later real
-v-event. Exit codes: 0 ok (3 = a required dependency is not installed) - 1 in one of two cases the
+v-event. Exit codes: 0 ok (3 = a required dependency is not installed; 4 = this tool cannot run on this system) - 1 in one of two cases the
 output names: REFUSED before the append, nothing written (the lint gates; or a file other than the topic
 file that the write or its fix would change has uncommitted changes, or git cannot report its state --
 also a --dry-run that would be refused, and `reconfirm` the same way; and, for `add` only, which alone

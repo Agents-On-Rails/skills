@@ -11,8 +11,9 @@ The smoke test is run as it stands in the tree that is checked, unchanged, with
 
 Exit 0 means that four things are equal to the set: which checks failed, which passed, which never
 ran, and how the smoke test ended (its exit status and its GREEN or RED line). It does not mean that
-the plugin works on this machine: off Windows both smoke tests are expected to fail. On Windows both are
-expected to pass.
+the plugin works on this machine: off Windows the smoke test of aor-comm is expected to fail, and where
+that of aor-kb is expected to pass there, that says what its set says and not that aor-kb is released
+for that system. On Windows both are expected to pass.
 
 Standard library only, for Python 3.9 and later. It installs nothing and writes nothing.
 """

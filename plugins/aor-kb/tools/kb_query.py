@@ -38,7 +38,7 @@ takes out of the knowledge base is not read; it is named on stderr, also under
 has committed such a file through the link, its claims are served and no line
 names it.
 
-Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed.
+Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
 """
 
 import argparse

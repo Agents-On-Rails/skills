@@ -67,7 +67,7 @@ import fnmatch  # noqa: E402
 # delete work-paths.txt and workspaces.jsonl -- the silent loss of a boundary control, with
 # every message afterwards still reading normal.
 #
-# The root is resolved through the Windows known-folder API, and deliberately NOT through an
+# On Windows the root is resolved through the known-folder API, and deliberately NOT through an
 # AOR_KB_HOME environment variable nor a %LOCALAPPDATA% expansion. Ruled by the operator
 # 2026-09-05 after an earlier layout ruling was found still-binding, never
 # cited by any later record, and correct. Both naive branches were confirmed by execution:
@@ -81,6 +81,10 @@ import fnmatch  # noqa: E402
 # are themselves environment-derived and would reopen the channel by the back door; the API
 # below does not. Test injection is untouched: the per-file KB_* seam still takes precedence
 # over this root, and that is what makes an env-overridable root unnecessary.
+#
+# On macOS and Linux the same refusal holds by another means: the root lies under the home
+# folder that the system's list of accounts names for this user (_account_home below). HOME and
+# the XDG_* variables are environment too, any program can change them, and they are never read.
 _FOLDERID_LOCAL_APPDATA = "{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}"
 
 
@@ -136,12 +140,37 @@ def _token_profile_dir():
         k32.CloseHandle(handle)
 
 
-def config_root():
-    """The machine-local directory holding the four state files. Windows-only BY DECLARATION
-    (P6): resolving it on POSIX would have to read the environment, which is the one channel
-    this design refuses, so the tool must not run where its control does not hold.
+class CannotRunHere(Exception):
+    """This system is none of those on which config_root() can ask for the folder."""
 
-    Two API calls, because one is not enough and that was established by probe rather than by
+
+def _account_home():
+    """This user's home folder on macOS and Linux, read from the system's list of accounts.
+    No variable is read, HOME included: any program can change one, and the list does not follow
+    it. No entry for this user, an empty entry, or one that is no full path is an OSError; the
+    callers stop the tool on it, and none of them falls back on the environment."""
+    import pwd
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        raise OSError("the system's list of accounts has no entry for this user") from None
+    if not home or not os.path.isabs(home):
+        raise OSError("the system's list of accounts names no full path as this user's home "
+                      "folder")
+    return Path(home)
+
+
+def config_root():
+    """The machine-local directory holding the four state files. It is asked of the system and
+    never taken from the environment, which is the one channel this design refuses: on Windows
+    through the process token, on macOS and Linux through the system's list of accounts. On any
+    other system this code knows no such way, so the tool must not run where its control does
+    not hold (CannotRunHere).
+
+    macOS: <home>/Library/Application Support/aor-kb. Linux: <home>/.local/share/aor-kb, and
+    not under ~/.config, a folder some people publish. <home> is _account_home() in both.
+
+    Windows: two API calls, because one is not enough and that was established by probe rather than by
     reading docs. SHGetKnownFolderPath is immune to %LOCALAPPDATA% -- which is why it is used
     instead of expanding that variable -- but the value it reads is a REG_EXPAND_SZ built on
     %USERPROFILE%, so a poisoned USERPROFILE pointing at a directory that EXISTS relocates the
@@ -149,10 +178,12 @@ def config_root():
     cannot be moved at all, so it is used to fence the first result. Legitimate LocalAppData
     redirection inside the profile still works; anything outside it FAILS CLOSED rather than
     being trusted, because at that point the environment has chosen the boundary's inputs."""
+    if sys.platform == "darwin":
+        return _account_home() / "Library" / "Application Support" / "aor-kb"
+    if sys.platform.startswith("linux"):
+        return _account_home() / ".local" / "share" / "aor-kb"
     if sys.platform != "win32":
-        raise OSError("aor-kb is Windows-only: the config root is resolved through Windows "
-                      "APIs that read the process token, and the environment-derived "
-                      "alternative is refused by design (see the config-root note above)")
+        raise CannotRunHere(sys.platform)
     from_token = _token_profile_dir() / "AppData" / "Local"
     from_shell = _known_folder(_FOLDERID_LOCAL_APPDATA)
     if from_token.resolve() != from_shell.resolve():
@@ -165,9 +196,16 @@ def config_root():
 def _config_root_or_stop():
     """config_root() for the load of this module. Where the folder cannot be found the tool stops
     with one line and exit status 2: left to itself the error is a traceback and exit status 1,
-    which for kb_capture also means that a write was refused."""
+    which for kb_capture also means that a write was refused. On a system where the folder cannot
+    be asked for at all the tool stops with one line and exit status 4, a status of its own: that
+    the tool cannot run here is neither a refused write nor a mistake in how it was called."""
     try:
         return config_root()
+    except CannotRunHere:
+        sys.stderr.write(f"aor-kb: cannot run on this system ({sys.platform}) -- it knows no way "
+                         "here to ask the system where the user's settings folder is, and it "
+                         "never takes that folder from the environment\n")
+        raise SystemExit(4)
     except OSError as exc:
         die("the settings folder of aor-kb could not be found, so the tool stops here -- "
             + " ".join(str(exc).split()))

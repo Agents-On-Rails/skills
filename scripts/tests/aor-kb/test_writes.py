@@ -118,7 +118,6 @@ class TheTools:
         (base / "kb" / "topic" / "claim.md").write_bytes((CLAIM % CHANGED).encode("utf-8"))
         return base, committed
 
-    @unittest.skipUnless(sys.platform == "win32", "kb_capture.py imports kb_boundary.py, which raises off Windows")
     def test_init_writes_its_three_files(self):
         root = self.folder / "config-root"
         status, output = self.python(self.folder, self.tools / "kb_capture.py", "init", "--root", root)

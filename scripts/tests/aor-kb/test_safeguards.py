@@ -94,6 +94,28 @@ for used in (kb_boundary.manifest_path(), kb_boundary.registry_path(), kb_bounda
     assert used.resolve().is_relative_to(Path(mine)), "this would use the user's own settings"
 """
 
+# Prints the settings folder the tools would use. What `how` asks for is done after the library is imported
+# and before kb_boundary is: Python finds a user's own packages through HOME, and on a Mac a changed
+# sys.platform breaks an import inside the library.
+SETTINGS_FOLDER = """
+import os, sys
+import strictyaml
+if sys.argv[3] == "another system":
+    sys.platform = "sunos5"
+elif sys.argv[3] == "no entry in the list of accounts":
+    import pwd
+    def no_entry(uid):
+        raise KeyError("made up: no such user id")
+    pwd.getpwuid = no_entry
+    if sys.argv[4:]:
+        os.environ["HOME"] = sys.argv[4]
+elif sys.argv[3]:               # a folder: every variable that could name a home folder now names this one
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "USER", "LOGNAME"):
+        os.environ[name] = sys.argv[3]
+""" + IMPORT_BOUNDARY + """
+print(kb_boundary.CONFIG_ROOT)
+"""
+
 # Says for each place whether the list of work folders blocks it.
 ASK = IMPORT_BOUNDARY + """
 if how == "no answer from the system":
@@ -627,6 +649,31 @@ class TheSettingsFolder(InAFolderOfItsOwn):
         moved.mkdir()
         self.assertStopsInOneLine(2, self.tool(self.folder, "kb_capture.py", "--help", USERPROFILE=str(moved)),
                                   "the settings folder of aor-kb could not be found", "the tool stops")
+
+    def where(self, how="", *places):
+        return self.python(self.folder, "-c", SETTINGS_FOLDER, self.tools, self.folder, how, *places)
+
+    def test_on_a_system_it_does_not_know_the_tool_stops_with_a_status_of_its_own(self):
+        self.assertStopsInOneLine(4, self.where("another system"), "sunos5", "cannot run")
+
+    @only_on(("darwin", "linux"), "on Windows the settings folder is asked of Windows, and no list of accounts is read")
+    def test_no_variable_moves_the_settings_folder_which_is_under_the_home_folder_the_system_names(self):
+        import pwd
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        below = {"darwin": ("Library", "Application Support"), "linux": (".local", "share")}[this_system()]
+        decoy = self.folder / "decoy"
+        decoy.mkdir()
+        status, output, errors = self.where(decoy)
+        self.assertEqual((0, [str(home.joinpath(*below, "aor-kb"))]), (status, output.splitlines()), output + errors)
+
+    @only_on(("darwin", "linux"), "on Windows the settings folder is asked of Windows, and no list of accounts is read")
+    def test_without_an_entry_in_the_list_of_accounts_the_tool_stops_and_does_not_fall_back_on_HOME(self):
+        exists = self.folder / "a-home-that-exists"
+        exists.mkdir()
+        for name, places in (("HOME as it is", []), ("HOME names a folder that exists", [exists])):
+            with self.subTest(name):
+                self.assertStopsInOneLine(2, self.where("no entry in the list of accounts", *places),
+                                          "the settings folder of aor-kb could not be found", "list of accounts")
 
 
 class Result(unittest.TextTestResult):
