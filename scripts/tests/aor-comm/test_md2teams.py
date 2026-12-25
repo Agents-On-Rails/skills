@@ -649,6 +649,106 @@ tell(plain_text_fallback(given["html"]))
         self.assertEqual((self.base / "back.txt").read_bytes(), plain.encode("utf-8"))
 
 
+class AFailedCopyOnMacOSSaysWhy(ToolTest):
+    """The program started in place of osascript here writes to standard error and ends with 3. No
+    clipboard is near: every start hands that program over, and the fence stops a start without one."""
+
+    SENTENCE = "a made-up reason, with bl\u00e5b\u00e6r in it"
+    FIRST_LINE = ("NOT COPIED -- the clipboard could not be set through osascript (MacClipboardError). "
+                  "The message was left as an HTML file instead:")
+
+    # A program started in place of osascript: it writes WROTE to standard error and ends with 3.
+    SAYS_WHY = '''\
+import sys
+sys.stderr.buffer.write(WROTE)
+sys.stderr.buffer.flush()
+sys.exit(3)
+'''
+
+    HAND_OVER = '''\
+import teamsfmt.macclip as macclip
+try:
+    macclip.set_clipboard(given["html"], given["text"], program=[sys.executable, "-B", given["stand_in"]])
+except macclip.MacClipboardError as exc:
+    tell({"raised": True, "status": getattr(exc, "status", None), "wrote": getattr(exc, "wrote", None)})
+else:
+    tell({"raised": False})
+'''
+
+    # The tool's main() on macOS, with the copying handed on to the true one with the program above.
+    COPY = '''\
+import md2teams
+import teamsfmt.macclip as macclip
+hand_on = macclip.set_clipboard
+
+
+def with_a_stand_in(html, text, program=None):
+    return hand_on(html, text, program=[sys.executable, "-B", given["stand_in"]])
+
+
+macclip.set_clipboard = with_a_stand_in
+sys.exit(md2teams.main(given["arguments"], "darwin"))
+'''
+
+    def says_why(self, wrote):
+        path = self.base / "says_why.py"
+        path.write_text(self.SAYS_WHY.replace("WROTE", repr(wrote)), encoding="utf-8")
+        return str(path)
+
+    def raised(self, wrote):
+        """What the error holds when the program wrote these bytes to standard error."""
+        done = self.child(self.HAND_OVER, html=FRAGMENT, text=PLAIN, stand_in=self.says_why(wrote))
+        self.assertEqual(done.status, 0, done.shown)
+        self.assertEqual(done.told["raised"], True, done.shown)
+        return done.told
+
+    def after_the_lines_that_stand(self, wrote):
+        """Standard error after the three lines of a failed copy, which are there as they were."""
+        draft = self.draft(DRAFT)
+        done = self.child(self.COPY, arguments=[str(draft)], stand_in=self.says_why(wrote))
+        self.assertEqual(done.status, 4, done.shown)
+        self.assertNotIn("Traceback", done.err, done.shown)
+        lines = done.err.split("\n")
+        self.assertEqual(lines.count(self.FIRST_LINE), 1, done.shown)
+        path = self.the_file_named_after(self.FIRST_LINE, done)
+        self.assertEqual(path.read_bytes(), document(self.render(draft)))
+        return "\n".join(lines[lines.index(self.FIRST_LINE) + 3:])
+
+    def test_the_error_of_a_failed_hand_over_carries_the_status_and_what_the_program_wrote(self):
+        told = self.raised(self.SENTENCE.encode("utf-8"))
+        self.assertEqual((told["status"], told["wrote"]), (3, self.SENTENCE))
+
+    def test_a_failed_copy_on_macos_shows_the_status_and_what_the_program_wrote(self):
+        after = self.after_the_lines_that_stand(self.SENTENCE.encode("utf-8"))
+        self.assertIn("status 3", after)
+        self.assertIn(self.SENTENCE, after)
+
+    def test_a_program_that_wrote_nothing_is_said_to_have_written_nothing(self):
+        after = self.after_the_lines_that_stand(b" \n")
+        self.assertIn("status 3", after)
+        self.assertIn("wrote nothing", after)
+
+    def test_what_the_program_wrote_is_made_safe_to_print(self):
+        cases = (
+            ("nothing", b"", ""),
+            ("bytes that are not UTF-8", b"caf\xe9 \xff", "caf\ufffd \ufffd"),
+            ("white space at both ends", b"\n  a reason \r\n\t", "a reason"),
+            ("control characters, of which a tab and a line feed stay",
+             b"a\x1b[2Jb\rc\x00d\x7fe" + "\u009b".encode("utf-8") + b"f\tg\nh",
+             "a\ufffd[2Jb\ufffdc\ufffdd\ufffde\ufffdf\tg\nh"),
+            ("2,000 characters, which is not too long", b"z" * 2000, "z" * 2000),
+        )
+        for case, wrote, safe in cases:
+            with self.subTest(case):
+                self.assertEqual(self.raised(wrote)["wrote"], safe)
+        with self.subTest("more than 2,000 characters are cut, with a mark"):
+            wrote = self.raised(b"z" * 2500)["wrote"]
+            self.assertIsInstance(wrote, str)
+            self.assertEqual(wrote[:2000], "z" * 2000)
+            self.assertTrue(wrote[2000:], "nothing marks the cut")
+            self.assertNotIn("z", wrote[2000:], "more than 2,000 characters were kept")
+
+
 class ANetworkPath(ToolTest):
     """No test here hands a path that begins with two slashes or two backslashes to anything that opens
     a file on Windows: there, opening one is a call to another machine. The two functions asked below

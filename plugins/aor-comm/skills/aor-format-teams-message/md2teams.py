@@ -73,6 +73,8 @@ _NO_FILE_EITHER = (
     "{begin}, and the HTML file could not be left in {folder} ({error}). Nothing was written. "
     "If this program is confined to one folder, allow it that one too."
 )
+_OSASCRIPT_WROTE = "osascript ended with status {status} and wrote: {wrote}"
+_OSASCRIPT_WROTE_NOTHING = "osascript ended with status {status} and wrote nothing to standard error."
 
 
 def _capabilities_text(system: str) -> str:
@@ -378,13 +380,24 @@ def _copy_on_macos(fragment: str, images: list) -> int:
     """Put the message on the macOS clipboard through osascript, with a plain-text fallback.
 
     Where that fails -- osascript is not there, ends with an error, or does not end -- the
-    message is left as an HTML file, as on a system this tool cannot copy on.
+    message is left as an HTML file, as on a system this tool cannot copy on. Where osascript
+    ended with an error, its status and what it wrote to standard error are shown after that.
     """
     try:
         macclip.set_clipboard(fragment, plain_text_fallback(fragment))
     except macclip.MacClipboardError as exc:
         error = type(exc.__cause__ or exc).__name__
-        return _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error))
+        status = _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error))
+        # Where osascript is not there or does not end, the name in the bracket is the reason.
+        # Where it ran and ended with an error, that name says nothing: the reason is in the
+        # status and in what osascript wrote to standard error. What it wrote to standard
+        # output is not shown.
+        if exc.status is not None:
+            if exc.wrote:
+                print(_OSASCRIPT_WROTE.format(status=exc.status, wrote=exc.wrote), file=sys.stderr)
+            else:
+                print(_OSASCRIPT_WROTE_NOTHING.format(status=exc.status), file=sys.stderr)
+        return status
 
     # The copy went through, so an HTML file that an earlier, failed copy left is out of date:
     # "deleted when the next message is made" holds for this message too. A file that cannot
