@@ -21,14 +21,22 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 
 **What these skills do on your machine.** Both plugins are Python that runs locally when you invoke
 the skill. Neither makes a network call: no module in either plugin imports anything
-network-capable, and the only subprocess either one starts is `git`, run against a local repository
-you named — the subcommands it uses are all local ones. `aor-kb` additionally imports `strictyaml`,
+network-capable. `aor-kb` starts one other program, `git`, run against a local repository you
+named — the subcommands it uses are all local ones. `aor-comm` starts one on macOS only:
+`osascript`, which macOS brings, to put the message on the clipboard.
+`aor-kb` additionally imports `strictyaml`,
 a third-party package you install yourself; that is outside this repository and its behaviour is its
 own.
 
-- **`aor-comm`** reads the files you name on the command line, plus one file it ships with —
-  `capabilities.json`, its own manifest, read from its install directory on every render. It writes
-  nothing to disk at all, and it replaces the clipboard.
+- **`aor-comm`** reads the files you name on the command line, plus the files it ships with, read
+  from its install directory: `capabilities.json`, its own manifest, on every render, and on macOS a
+  short script that it hands to `osascript`. On Windows it replaces the clipboard and writes nothing
+  to disk at all. On macOS it replaces the clipboard too, and to hand the message to `osascript` it
+  writes it into two files in a folder of its own inside your temporary folder, which it removes
+  again before it ends. Where it does not copy — on Linux and every other system, and on macOS when
+  the copying fails — it leaves the message as one HTML file in a folder of its own inside your
+  temporary folder, readable by you only, and tells you where. That file stays until the next
+  message is made, and is deleted then.
 - **`aor-kb`** reads and writes a knowledge base you point it at. Two things worth knowing before
   you install it. **A query writes nothing into the knowledge base** — versions up to 0.1.6 logged
   each query there, and the plugin's README says what that leaves behind. And it writes a small
