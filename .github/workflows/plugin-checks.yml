@@ -57,7 +57,15 @@ jobs:
           python -m pip list --disable-pip-version-check
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
-      # The next two run even when a step before them was red, so that one run shows both plugins.
+      # The next three run even when a step before them was red, so that one run shows each result.
+      # On macOS the first of them sets the clipboard of the machine it runs on, and reads it back.
+      - name: The tests of what aor-comm does on each system
+        if: ${{ !cancelled() }}
+        run: |
+          case "${{ matrix.os }}" in
+            macos-*) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
+            *)       python -B scripts/tests/aor-comm/test_md2teams.py ;;
+          esac
       - name: aor-kb against its expected set
         if: ${{ !cancelled() }}
         run: python scripts/tests/run_smoke.py aor-kb ${{ matrix.os }}
