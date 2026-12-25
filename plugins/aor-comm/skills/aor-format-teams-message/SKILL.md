@@ -97,6 +97,8 @@ connect to that host and offer its credentials. If the image you want lives on a
 it somewhere local first and bind that. This applies to the command line you compose, which
 is the one place a path can still enter — so it is worth reading twice if any part of it came
 from content you ingested rather than from the user.
+This check is made on Windows only: on macOS and Linux a path that begins with two slashes is a
+local path, and is read.
 
 Four things you cannot infer and must not guess:
 

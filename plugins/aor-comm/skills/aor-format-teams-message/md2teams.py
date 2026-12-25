@@ -156,7 +156,23 @@ def _is_unc(path: Path) -> bool:
     return re.fullmatch(r"[\\/]{2}[?.][\\/][A-Za-z]:", drive) is None
 
 
-def _bind_images(specs: list[str]) -> dict[str, bytes]:
+def _refused_as_network(raw_path: str, system: str) -> bool:
+    """True when this system would connect to another host by opening the path.
+
+    That is Windows' own hazard, and the test for it is made on Windows only. On macOS and
+    Linux a path that begins with two slashes is a local path: opening it offers nothing to
+    anybody. Asking _is_unc there refused such a path from Python 3.12 on and let it through
+    before, because Python hands a POSIX path to PureWindowsPath by its parts before 3.12
+    and as a string from then on.
+
+    Takes the path as the string it was given, and opens nothing.
+    """
+    if system != "win32":
+        return False
+    return _is_unc(PureWindowsPath(raw_path))
+
+
+def _bind_images(specs: list[str], system: str) -> dict[str, bytes]:
     """Read every `--image NAME=PATH` file. The only file-opening code in the tool.
 
     Every problem is collected rather than raised at the first one, so an agent
@@ -192,7 +208,7 @@ def _bind_images(specs: list[str]) -> dict[str, bytes]:
             continue
 
         path = Path(raw_path)
-        if _is_unc(path):
+        if _refused_as_network(raw_path, system):
             problems.append(
                 f"--image {name}=... names a network location. This tool reads local "
                 f"files only: opening a UNC path makes Windows connect to that host and "
@@ -292,7 +308,7 @@ def main(argv: list[str] | None = None, system: str | None = None) -> int:
         return 1
 
     try:
-        bindings = _bind_images(args.image)
+        bindings = _bind_images(args.image, system)
     except BindingError as exc:
         print("REFUSED -- an --image binding is unusable:", file=sys.stderr)
         for problem in exc.problems:
