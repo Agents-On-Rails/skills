@@ -654,12 +654,32 @@ def _without_prefix(path: Path):
     return Path(text[4:]) if re.match(r"\\\\\?\\[A-Za-z]:\\", text) else path
 
 
+def _same_folder_on_disk(place: Path, listed: Path):
+    """True when `place`, or a folder above it, is the same folder on the disk as `listed`,
+    whatever the two are called. A disk may take two spellings of one name as one folder -- other
+    capitals, an accented letter written in another way -- and their names then compare as two
+    places. A listed folder that does not exist is the same as no folder, and so is a comparison
+    the system refuses: this answers False, and never raises."""
+    if not os.path.exists(listed):
+        return False
+    for folder in (place, *place.parents):
+        try:
+            if os.path.samefile(folder, listed):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def work_path_match(cwd: Path):
-    """The registered work-path containing cwd (containment, reusing the SEC-001 idiom)."""
+    """The registered work-path containing cwd (containment, reusing the SEC-001 idiom). Two ways
+    of asking, and either match blocks: by name, as before, which also holds for a listed folder
+    that does not exist; and by the folder on the disk (_same_folder_on_disk), which catches a
+    line written in another spelling than the folder has."""
     cwd = _without_prefix(cwd.resolve())
     for p in load_workpaths():
         listed = _without_prefix(p)
-        if cwd == listed or cwd.is_relative_to(listed):
+        if cwd == listed or cwd.is_relative_to(listed) or _same_folder_on_disk(cwd, listed):
             return p
     return None
 
