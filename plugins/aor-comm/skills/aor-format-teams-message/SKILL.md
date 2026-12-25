@@ -110,6 +110,8 @@ Four things you cannot infer and must not guess:
 3. **Metadata is stripped and cannot be preserved.** The converter re-emits only the chunks an
    image needs, so EXIF, XMP and PNG text chunks — including the pre-crop thumbnail some
    editors leave behind after a crop — do not survive. This is not configurable.
+   An embedded colour profile goes the same way, so a picture from a wide-colour screen, as
+   many Mac screenshots are, may look slightly different in colour.
 4. **What the recipient gets is Teams' copy, not your bytes — and not your format.** Teams
    ingests the image and **re-encodes** it (a pasted PNG came back as a JPEG). `alt` survives
    the ingest, but only the *sending* client's view of it has ever been checked, and that

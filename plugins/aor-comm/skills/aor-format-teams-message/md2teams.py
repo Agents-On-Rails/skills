@@ -105,7 +105,7 @@ def _capabilities_text(system: str) -> str:
         "     A path written in the DRAFT is never read -- only paths given on the command",
         "     line, and that path must be LOCAL: a UNC path is refused before it is opened,",
         "     because opening one offers this machine's credentials to that host.",
-        "     PNG/JPEG, metadata stripped, NO size cap. An http(s) src makes Teams reject",
+        "     PNG/JPEG, metadata and colour profile stripped, NO size cap. An http(s) src makes Teams reject",
         "     the ENTIRE paste. Past ~8.8 MB of images you get a NOTE, never a refusal:",
         "     that is the largest payload ever verified end to end, not a limit.",
         "",
