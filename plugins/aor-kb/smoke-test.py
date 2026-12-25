@@ -14,7 +14,7 @@ It is the shipped replacement for the development selftests, which stay in the s
 repository and never travel: they are the author's verification instrument, they carry
 machine-specific fixtures, and a plugin install copies whatever sits in the plugin
 directory. So this file is deliberately small and deliberately about YOUR machine -- the
-interpreter, the dependency, the config root, the Windows-only guard -- rather than about
+interpreter, the dependency, the config root, that no variable moves it -- rather than about
 whether the knowledge-base logic is correct. That is what the source suites are for.
 
 The seven assertions are specified in this file's own SMOKE-1 to SMOKE-4, SMOKE-6 and SMOKE-7
@@ -168,26 +168,38 @@ with TemporaryDirectory() as _tmp:
               "SMOKE-7: a query leaves the knowledge base unchanged [rc=%s changed=%r]"
               % (_q.returncode, _changed))
 
-# SMOKE-4 -- P6's guard. The config root is resolved through Windows APIs that read the
-# process token; there is no environment-derived fallback, by design. So the module must
-# REFUSE to import off-Windows rather than quietly resolving something else. Checked in a
-# subprocess with a patched sys.platform, because this one cannot be tested by being true.
-_probe = (
-    "import sys\n"
-    "sys.platform = 'linux'\n"
-    "sys.path.insert(0, r'%s')\n"
-    "try:\n"
-    "    import kb_boundary\n"
-    "except OSError:\n"
-    "    print('RAISED')\n"
-    "except Exception as exc:\n"
-    "    print('WRONG:' + type(exc).__name__)\n"
-    "else:\n"
-    "    print('NO-RAISE')\n" % TOOLS)
-_p6 = run("-c", _probe)
-check(_p6.stdout.strip() == "RAISED",
-      "SMOKE-4: importing kb_boundary on a non-Windows platform raises rather than "
-      "resolving a config root some other way (P6) [got %r]" % (_p6.stdout.strip(),))
+    # SMOKE-4 -- no variable moves the config root. The tools ask the system where the user's
+    # settings folder is and never the environment, which any program can change. So a child
+    # points every variable that names a home or settings folder at one made-up folder and
+    # then imports kb_boundary. Two endings pass: the import stops the tool with the line that
+    # says the settings folder could not be found (exit 2), or it finds a folder that does not
+    # lie under the made-up one. Every other ending fails the check: a child that died for
+    # another reason has shown nothing. The child imports the dependency BEFORE it changes a
+    # variable, because Python finds a user's own packages through two of them; changed first,
+    # the dependency might not be found, and a check that took any refusal would pass.
+    _made_up = (_tmp / "made-up-home").resolve()
+    _made_up.mkdir()
+    _probe = (
+        "import os, sys\n"
+        "import strictyaml\n"
+        "for name in ('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'HOME', 'XDG_CONFIG_HOME',\n"
+        "             'XDG_DATA_HOME'):\n"
+        "    os.environ[name] = sys.argv[2]\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import kb_boundary\n"
+        "print(kb_boundary.CONFIG_ROOT)\n")
+    _moved = run("-c", _probe, TOOLS, _made_up)
+    _printed = _moved.stdout.splitlines()
+    _stopped = (_moved.returncode == 2 and not _printed and _moved.stderr.startswith(
+        "kb-lint: the settings folder of aor-kb could not be found"))
+    _found = (_moved.returncode == 0 and len(_printed) == 1 and Path(_printed[0]).is_absolute()
+              and _made_up not in [Path(_printed[0]).resolve(), *Path(_printed[0]).resolve().parents])
+    check(_stopped or _found,
+          "SMOKE-4: no variable moves the config root -- with every variable that names a home "
+          "or settings folder pointing at a made-up folder, the tools stop and say that the "
+          "settings folder could not be found, or find a folder outside the made-up one [%s]"
+          % ("stopped" if _stopped else "found outside" if _found else "rc=%s printed=%r said=%r"
+             % (_moved.returncode, _printed[:2], _moved.stderr.strip().splitlines()[-1:])))
 
 print()
 if failures:
