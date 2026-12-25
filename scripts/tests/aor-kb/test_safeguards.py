@@ -135,6 +135,12 @@ elif sys.argv[3] == "no entry in the list of accounts":
     pwd.getpwuid = no_entry
     if sys.argv[4:]:
         os.environ["HOME"] = sys.argv[4]
+elif sys.argv[3] == "an entry that names":      # sys.argv[4], as the home folder of this user
+    import types
+    if sys.platform == "win32":                 # there is no list of accounts there, so this one is made up whole
+        sys.modules["pwd"], os.getuid, sys.platform = types.ModuleType("pwd"), lambda: 1000, "linux"
+    import pwd
+    pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=sys.argv[4])
 elif sys.argv[3]:               # a folder: every variable that could name a home folder now names this one
     for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "USER", "LOGNAME"):
         os.environ[name] = sys.argv[3]
@@ -795,6 +801,14 @@ class TheSettingsFolder(InAFolderOfItsOwn):
                 self.assertStopsInOneLine(2, self.where("no entry in the list of accounts", *places),
                                           "the settings folder of aor-kb could not be found", "list of accounts")
 
+    def test_a_home_folder_that_is_empty_or_no_full_path_stops_the_tool(self):
+        """Taken as it stands, such an entry would put the settings folder under the folder the tool was
+        started in. On Windows the list of accounts and the system's name are played, so that this runs there."""
+        for home in ("", "relative/home"):
+            with self.subTest(home):
+                self.assertStopsInOneLine(2, self.where("an entry that names", home),
+                                          "the settings folder of aor-kb could not be found", "no full path")
+
 
 class WhenAFolderIsRegistered(InAFolderOfItsOwn):
     """A link is not registered in the place of the folder it leads to. Every refusal is known by its own
@@ -842,6 +856,38 @@ class WhenAFolderIsRegistered(InAFolderOfItsOwn):
 # Makes the key that load_digest_salt keeps, at the place named, and prints how long it is.
 MAKE_THE_KEY = IMPORT_BOUNDARY + """
 print(len(kb_boundary.load_digest_salt(places[0])))
+"""
+
+
+# Runs init into the folder named, in this process, and prints as its last line what was asked of the system on
+# the way: the mode of every call that makes that folder, and for every os.open below it the file's name and
+# whether the file had to be new. Path.mkdir is recorded beside os.mkdir, because in Python 3.9 it does not go
+# through the os.mkdir that is replaced here. The paths are compared resolved: spelled in two ways, none would
+# match and nothing would be recorded.
+INIT_AND_TELL = IMPORT_BOUNDARY + """
+import json, pathlib
+import kb_capture
+settings = Path(places[0]).resolve()
+modes, opened = [], []
+path_mkdir, os_mkdir, os_open = pathlib.Path.mkdir, os.mkdir, os.open
+def note_the_folder(path, mode):
+    if Path(path).resolve() == settings:
+        modes.append(oct(mode))
+def noting_path_mkdir(self, mode=0o777, *more, **named):
+    note_the_folder(self, mode)
+    return path_mkdir(self, mode, *more, **named)
+def noting_os_mkdir(path, mode=0o777, **named):
+    note_the_folder(path, mode)
+    return os_mkdir(path, mode, **named)
+def noting_os_open(path, flags, *more, **named):
+    if Path(path).resolve().parent == settings:
+        opened.append([Path(path).name, bool(flags & os.O_EXCL)])
+    return os_open(path, flags, *more, **named)
+pathlib.Path.mkdir, os.mkdir, os.open = noting_path_mkdir, noting_os_mkdir, noting_os_open
+sys.argv = ["kb_capture.py", "init", "--root", places[0]]
+status = kb_capture.main()
+print(json.dumps({"modes": modes, "opened": opened}))
+sys.exit(status)
 """
 
 
@@ -908,6 +954,19 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
                                            "--operator-confirm", KB_WORKPATHS=str(made))
         self.assertEqual(0, status, output + errors)
         self.assertEqual([str(folder)], made.read_bytes().decode("utf-8").splitlines())
+
+    def init_and_tell(self, root):
+        status, output, errors = self.python(self.folder, "-c", INIT_AND_TELL, self.tools, self.folder, "", root)
+        self.assertEqual(0, status, output + errors)
+        return json.loads(output.splitlines()[-1])
+
+    @only_on("win32", "elsewhere the folder gets mode 0700, which the tests above hold")
+    def test_on_windows_init_passes_no_mode_for_the_settings_folder(self):
+        """Newer Pythons answer a mode of 0700 on Windows by rewriting who may open the new folder. This holds
+        the call and not who may open the folder afterwards, because Python 3.9 does nothing for any mode."""
+        modes = self.init_and_tell(self.folder / "new-settings")["modes"]
+        self.assertTrue(modes, "no call that makes the folder was recorded, so this shows nothing")
+        self.assertEqual({"0o777"}, set(modes), "a mode other than Python's own default was passed")
 
 
 class Result(unittest.TextTestResult):
