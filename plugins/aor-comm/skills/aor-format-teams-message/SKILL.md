@@ -148,6 +148,11 @@ so if the user has not seen the image, say which file it came from.
 
 3. **Convert and copy:**
 
+   **Which Python.** On macOS and Linux try `python3` first, then `python`. On Windows try
+   `python` first, then `py -3`. Take the first whose `--version` says 3.9 or later, and use it
+   in place of `python` in every command here. If none does, tell the user that this skill needs
+   Python 3.9 or later, and install nothing yourself.
+
    ```
    python <skill-folder>/md2teams.py <draft.md>
    ```

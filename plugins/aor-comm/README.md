@@ -12,7 +12,8 @@ prepares the clipboard only — it never sends a message, uploads a file or atta
 
 - **Windows only.** The clipboard is written as `CF_HTML` through the Win32 API via `ctypes`.
   There is no POSIX path and no cross-platform fallback.
-- **Python 3.9 or later**, on `PATH` as `python`.
+- **Python 3.9 or later**, on `PATH` as `python3` on macOS and Linux, and as `python` or `py -3`
+  on Windows.
 - **No third-party dependencies.** Standard library only, so there is no `requirements.txt` and
   nothing to install.
 
@@ -23,6 +24,8 @@ Write Markdown, run one command, paste:
 ```
 python <plugin-root>/skills/aor-format-teams-message/md2teams.py <file.md>
 ```
+
+On macOS and Linux write `python3` where these commands say `python`.
 
 The vocabulary it targets is **verified by live round trip** — clipboard, paste, send, then read
 the rendered message back — rather than taken from documentation. Microsoft publishes no allowlist
