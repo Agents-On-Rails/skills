@@ -5,8 +5,9 @@ name: plugin-checks
 # (scripts/tests/<plugin>/expected.ini). Both plugins are released for Windows
 # only, and both smoke tests are expected to fail on the other machines; on Windows both are expected to
 # pass. A green job says that nothing moved, not that a plugin works there. A job is red when any
-# part of a set is not what came, and also when a test fails, be it one of the runner's own tests or
-# one of the tests of the files that init, --as-of and the smoke test of aor-kb write. GitHub also
+# part of a set is not what came, and also when a test fails, be it one of the runner's own tests,
+# one of the tests of the files that init, --as-of and the smoke test of aor-kb write, or, on Windows,
+# one of the tests of what aor-kb does with --config, the list of work folders and links. GitHub also
 # shows the run as failed when a job finds no machine, so the run's colour alone does not say that a
 # set differed.
 #
