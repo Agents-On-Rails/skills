@@ -28,6 +28,7 @@ matters.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path, PureWindowsPath
@@ -172,6 +173,21 @@ def _refused_as_network(raw_path: str, system: str) -> bool:
     return _is_unc(PureWindowsPath(raw_path))
 
 
+def _with_home(raw_path: str, system: str) -> str:
+    """The path with a ~ at its start replaced by the home folder.
+
+    A shell expands ~ at the start of a word only, so in `--image shot=~/x.png` it arrives
+    here as written, and was read as a folder named ~. Only ~ alone, or ~ followed by a
+    separator of this system, is expanded; ~name is left as written. The result is what the
+    network-path question is asked of, so a home folder on another machine is refused like
+    any other such path. Opens nothing.
+    """
+    separators = ("/", "\\") if system == "win32" else ("/",)
+    if raw_path == "~" or (raw_path.startswith("~") and raw_path[1:2] in separators):
+        return os.path.expanduser(raw_path)
+    return raw_path
+
+
 def _bind_images(specs: list[str], system: str) -> dict[str, bytes]:
     """Read every `--image NAME=PATH` file. The only file-opening code in the tool.
 
@@ -207,6 +223,7 @@ def _bind_images(specs: list[str], system: str) -> dict[str, bytes]:
             problems.append(f"--image {name}= has no path after the '='.")
             continue
 
+        raw_path = _with_home(raw_path, system)
         path = Path(raw_path)
         if _refused_as_network(raw_path, system):
             problems.append(
