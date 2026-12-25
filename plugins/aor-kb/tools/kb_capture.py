@@ -373,9 +373,15 @@ def cmd_init(args):
         if target.is_file():
             kept.append(name)
         else:
-            # Made first, empty and for its owner alone, so that the mode is the file's from the
-            # start; then written as before. Windows keeps no such mode.
-            os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            # Off Windows the file is made first, empty and for its owner alone, so that the mode is
+            # the file's from the start. Windows keeps no such mode, so there the file is only written.
+            if sys.platform != "win32":
+                try:
+                    os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+                except FileExistsError:
+                    die(f"init: something that is no file has the name {target} (a link whose target "
+                        "is missing, or a folder), and init wrote nothing there -- move it away and "
+                        "run init again, which keeps the files that are there")
             kb_lint.write_utf8(target, body)
             created.append(name)
 
