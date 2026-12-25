@@ -141,7 +141,7 @@ elif sys.argv[3] == "an entry that names":      # sys.argv[4], as the home folde
         sys.modules["pwd"], os.getuid, sys.platform = types.ModuleType("pwd"), lambda: 1000, "linux"
     import pwd
     pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=sys.argv[4])
-elif sys.argv[3]:               # a folder: every variable that could name a home folder now names this one
+elif sys.argv[3]:               # a folder: HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, USER and LOGNAME now name this one
     for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "USER", "LOGNAME"):
         os.environ[name] = sys.argv[3]
 """ + IMPORT_BOUNDARY + """
@@ -163,7 +163,7 @@ elif how == "no answer from the system":
     pwd.getpwuid = no_entry
 elif how == "the rules off Windows":
     sys.platform = "linux"
-elif how:                       # a folder: every variable that names a home folder now names this one
+elif how:                       # a folder: USERPROFILE, HOME, and HOMEDRIVE with HOMEPATH now name this one
     drive, rest = os.path.splitdrive(how)
     os.environ.update(USERPROFILE=how, HOME=how, HOMEDRIVE=drive, HOMEPATH=rest)
 for place in places:
@@ -1059,7 +1059,7 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
     a folder gets mode 0700 and a file 0600, whatever the user's mask allows. The tests set the mask to
     022, with which a folder would otherwise get 0755 and a file 0644, and put it back."""
 
-    NO_MODES = "Windows keeps no such modes; there the files lie under the user's own profile"
+    NO_MODES = "Windows keeps no such mode for a file, and for a folder the tool passes none there"
 
     def mask_022(self):
         self.addCleanup(os.umask, os.umask(0o022))

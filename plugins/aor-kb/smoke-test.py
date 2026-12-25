@@ -170,7 +170,8 @@ with TemporaryDirectory() as _tmp:
 
     # SMOKE-4 -- no variable moves the config root. The tools ask the system where the user's
     # settings folder is and never the environment, which any program can change. So a child
-    # points every variable that names a home or settings folder at one made-up folder and
+    # points six variables, USERPROFILE, LOCALAPPDATA, APPDATA, HOME, XDG_CONFIG_HOME and
+    # XDG_DATA_HOME, at one made-up folder and
     # then imports kb_boundary. Two endings pass: the import stops the tool with the line that
     # says the settings folder could not be found (exit 2), or it finds a folder that does not
     # lie under the made-up one. Every other ending fails the check: a child that died for
@@ -195,8 +196,9 @@ with TemporaryDirectory() as _tmp:
     _found = (_moved.returncode == 0 and len(_printed) == 1 and Path(_printed[0]).is_absolute()
               and _made_up not in [Path(_printed[0]).resolve(), *Path(_printed[0]).resolve().parents])
     check(_stopped or _found,
-          "SMOKE-4: no variable moves the config root -- with every variable that names a home "
-          "or settings folder pointing at a made-up folder, the tools stop and say that the "
+          "SMOKE-4: no variable moves the config root -- with USERPROFILE, LOCALAPPDATA, APPDATA, "
+          "HOME, XDG_CONFIG_HOME and XDG_DATA_HOME "
+          "pointing at a made-up folder, the tools stop and say that the "
           "settings folder could not be found, or find a folder outside the made-up one [%s]"
           % ("stopped" if _stopped else "found outside" if _found else "rc=%s printed=%r said=%r"
              % (_moved.returncode, _printed[:2], _moved.stderr.strip().splitlines()[-1:])))

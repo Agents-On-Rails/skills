@@ -231,8 +231,8 @@ def make_settings_folder(folder: Path, mode):
     for its owner alone, whatever the user's mask would allow. Missing folders above it are made
     as that mask has them, and a folder that is there is left as it is.
 
-    On Windows the mode is not passed on. The files there lie under the user's own profile, and
-    newer Pythons answer a mode of 0700 on Windows by rewriting who may open the new folder."""
+    On Windows the mode is not passed on: newer Pythons answer a mode of 0700 there by rewriting who
+    may open the new folder. Without it the folder takes over who may open the folder above it."""
     folder.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         folder.mkdir(exist_ok=True)
