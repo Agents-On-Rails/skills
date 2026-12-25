@@ -62,7 +62,8 @@ Read step 4 before you run it.
   Any change to a plugin must raise that plugin's `version` in its `plugin.json`; the gate enforces
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
-  checks, which compare each plugin's smoke test with a committed set of expected results. A change to
+  checks, which compare each plugin's smoke test with a committed set of expected results, and the
+  tests of what `aor-comm`'s tool does on each system. A change to
   gate behaviour needs a fixture case that goes red without it, including a positive control: a check
   that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
@@ -74,8 +75,8 @@ The skills are Windows-only. The gate and its helpers run on Windows and Linux x
 elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
 gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
 `main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; off Windows
-they expect the plugins' smoke tests to fail, and with Python 3.9 they expect that of `aor-kb` on
-Windows too, so a green job is no proof that a plugin works.
+they expect the smoke test of `aor-kb` to fail and that of `aor-comm` to pass, and with Python 3.9
+they expect that of `aor-kb` to fail on Windows too, so a green job is no proof that a plugin works.
 
 ## Licence
 
