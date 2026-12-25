@@ -306,8 +306,10 @@ its channel. None of these plugins is close to 1.0.
   knowledge base.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
-- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
-  `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
+- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,
+  `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26, and
+  `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
+  the Python that comes with macOS. All three run only on a push to a
   branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
   pass, and off Windows they expect them to fail: a green job on any system, Windows included, says
   that nothing moved, not that a plugin works.

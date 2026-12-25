@@ -1,0 +1,32 @@
+name: plugin-checks-apple-python
+
+# The tests of the files that init, --as-of and the smoke test of aor-kb write, run by the Python that
+# comes with macOS, /usr/bin/python3, and not by one that setup-python installs. Whether the pip of that
+# Python installs the library aor-kb needs has not been tried. So this job is in a file of its own and
+# its result belongs to another run: a failure here turns no job of plugin-checks red.
+#
+# No concurrency group: a newer push must not cancel a red run.
+
+on:
+  push:
+    branches: ['cross-platform/**']
+
+permissions:
+  contents: read
+
+jobs:
+  writes:
+    name: macos-15 with the Python of macOS
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The Python that comes with macOS
+        run: /usr/bin/python3 --version
+      - name: Install the library aor-kb needs
+        run: /usr/bin/python3 -m pip install --user --disable-pip-version-check -q -r plugins/aor-kb/requirements.txt
+      - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
+        run: /usr/bin/python3 -B scripts/tests/aor-kb/test_writes.py
