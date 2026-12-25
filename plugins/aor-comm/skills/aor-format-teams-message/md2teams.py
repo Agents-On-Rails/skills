@@ -10,8 +10,9 @@ Exit codes:
     0  clipboard set (or --print/--capabilities succeeded)
     1  the draft uses something Teams cannot render -- nothing was copied
     2  usage error
-    4  the draft is fine, but nothing was copied: this tool cannot copy on this system.
-       The message was left as an HTML file to copy from by hand, and the tool says where
+    4  the draft is fine, but nothing was copied: this tool cannot copy on this system, or
+       the copy failed on macOS. The message was left as an HTML file to copy from by hand,
+       and the tool says where
 
 Refusing rather than degrading is deliberate. A silently downgraded message is only
 discovered after it has been pasted into a real conversation; a non-zero exit with the
@@ -42,7 +43,7 @@ sys.dont_write_bytecode = True
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from teamsfmt import htmlfile  # noqa: E402
+from teamsfmt import htmlfile, macclip  # noqa: E402
 from teamsfmt.console import force_utf8_output  # noqa: E402
 from teamsfmt.images import IMAGE_NAME, VERIFIED_IMAGE_BYTES  # noqa: E402
 from teamsfmt.plaintext import plain_text_fallback  # noqa: E402
@@ -51,7 +52,7 @@ from teamsfmt.validate import ValidationError, load_manifest, validate_html  # n
 
 # The systems this tool copies on, in sys.platform's terms. This is the one place that says so.
 # On every other system the message is left as an HTML file and the exit status is 4.
-_COPIES_ON = ("win32",)
+_COPIES_ON = ("win32", "darwin")
 
 # "Nothing was copied here" has a status of its own. Before it had one, a caller could not tell
 # "this cannot run here" from 1, "your draft was refused" -- and at 1 an agent is told to fix
@@ -59,6 +60,7 @@ _COPIES_ON = ("win32",)
 _NOTHING_COPIED = 4
 
 _NOT_COPIED_HERE = "NOT COPIED -- this tool cannot copy on this system ({system})"
+_NOT_COPIED_ON_MACOS = "NOT COPIED -- the clipboard could not be set through osascript ({error})"
 _LEFT_AS_A_FILE = (
     "{begin}. The message was left as an HTML file instead:\n"
     "  {path}\n"
@@ -328,7 +330,36 @@ def main(argv: list[str] | None = None, system: str | None = None) -> int:
 
     if system not in _COPIES_ON:
         return _leave_as_file(fragment, images, _NOT_COPIED_HERE.format(system=system))
+    if system == "darwin":
+        return _copy_on_macos(fragment, images)
     return _copy_on_windows(fragment, images)
+
+
+def _copy_on_macos(fragment: str, images: list) -> int:
+    """Put the message on the macOS clipboard through osascript, with a plain-text fallback.
+
+    Where that fails -- osascript is not there, ends with an error, or does not end -- the
+    message is left as an HTML file, as on a system this tool cannot copy on.
+    """
+    try:
+        macclip.set_clipboard(fragment, plain_text_fallback(fragment))
+    except macclip.MacClipboardError as exc:
+        error = type(exc.__cause__ or exc).__name__
+        return _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error))
+
+    # The copy went through, so an HTML file that an earlier, failed copy left is out of date:
+    # "deleted when the next message is made" holds for this message too. A file that cannot
+    # be removed does not fail the copy.
+    try:
+        htmlfile.clear()
+    except htmlfile.HtmlFileError:
+        pass
+
+    # The same echo of every embedded image as on the Windows way, and for the same reason.
+    for n, info in enumerate(images, 1):
+        print(f"  image {n}: {info.summary()}")
+    print(f"Copied. Paste into Teams with Cmd+V. ({len(fragment)} chars HTML)")
+    return 0
 
 
 def _leave_as_file(fragment: str, images: list, begin: str) -> int:
