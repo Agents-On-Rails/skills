@@ -32,7 +32,11 @@ ratification / recurrence -- SS7's "computed from v: (and kind)").
 Read path: a query writes nothing into any knowledge base, on every route --
 --instance, a path, or --config. Its only write is a temporary snapshot for
 --as-of, deleted, best effort, before it exits. stdout carries served lines
-ONLY; the summary goes to stderr (--quiet suppresses it).
+ONLY; the summary goes to stderr (--quiet suppresses it). A file that a link
+takes out of the knowledge base is not read; it is named on stderr, also under
+--quiet. Not so with --as-of, which serves what git's history holds: where git
+has committed such a file through the link, its claims are served and no line
+names it.
 
 Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed.
 """
@@ -339,7 +343,7 @@ def main():
         start = Path(args.paths[0]).resolve() if args.paths else Path.cwd()
     if start.is_file():
         start = start.parent
-    cfg_path = Path(args.config) if args.config else kb_lint.find_config(start)
+    cfg_path = kb_lint.given_config(args.config) if args.config else kb_lint.find_config(start)
     if not cfg_path or not cfg_path.is_file():
         die("no .kb-lint.yml found (walk-up from target; or pass --config)")
     # Under --instance a --config must be the instance's own .kb-lint.yml -- the file the

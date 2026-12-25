@@ -300,8 +300,10 @@ its channel. None of these plugins is close to 1.0.
   `v0.1.0-preview` keeps the original layout and the documents that described it.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
-  committed set of expected results, that program's own tests, the sets, and tests of the files that
-  `init`, `--as-of` and the smoke test of `aor-kb` write.
+  committed set of expected results, that program's own tests, the sets, tests of the files that
+  `init`, `--as-of` and the smoke test of `aor-kb` write, and tests, which run on Windows only, of how
+  `aor-kb` takes `--config`, reads its list of work folders and treats a folder link inside a
+  knowledge base.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
