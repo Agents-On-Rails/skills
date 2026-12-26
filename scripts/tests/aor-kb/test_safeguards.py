@@ -1093,16 +1093,18 @@ print(len(kb_boundary.load_digest_salt(places[0])))
 
 
 # Runs init into the folder named, in this process, and prints as its last line what was asked of the system on
-# the way: the mode of every call that makes that folder, and for every os.open below it the file's name and
-# whether the file had to be new. Path.mkdir is recorded beside os.mkdir, because in Python 3.9 it does not go
-# through the os.mkdir that is replaced here. The paths are compared resolved: spelled in two ways, none would
-# match and nothing would be recorded.
+# the way: the mode of every call that makes that folder, and for every file in it that was opened to be written
+# the file's name and whether it had to be new. Path.mkdir is recorded beside os.mkdir, because in Python 3.9 it
+# does not go through the os.mkdir that is replaced here. A file is noted through Python's own report of every
+# opening (its audit event "open"), whichever call opened it; a path given there as a number is a file that is
+# open already. The paths are compared resolved: spelled in two ways, none would match and nothing would be
+# recorded.
 INIT_AND_TELL = IMPORT_BOUNDARY + """
 import json, pathlib
 import kb_capture
 settings = Path(places[0]).resolve()
 modes, opened = [], []
-path_mkdir, os_mkdir, os_open = pathlib.Path.mkdir, os.mkdir, os.open
+path_mkdir, os_mkdir = pathlib.Path.mkdir, os.mkdir
 def note_the_folder(path, mode):
     if Path(path).resolve() == settings:
         modes.append(oct(mode))
@@ -1112,11 +1114,14 @@ def noting_path_mkdir(self, mode=0o777, *more, **named):
 def noting_os_mkdir(path, mode=0o777, **named):
     note_the_folder(path, mode)
     return os_mkdir(path, mode, **named)
-def noting_os_open(path, flags, *more, **named):
-    if Path(path).resolve().parent == settings:
-        opened.append([Path(path).name, bool(flags & os.O_EXCL)])
-    return os_open(path, flags, *more, **named)
-pathlib.Path.mkdir, os.mkdir, os.open = noting_path_mkdir, noting_os_mkdir, noting_os_open
+def note_a_file(event, details):
+    if event != "open" or isinstance(details[0], int):
+        return
+    path, _, flags = details
+    if flags & (os.O_WRONLY | os.O_RDWR) and Path(os.fsdecode(path)).resolve().parent == settings:
+        opened.append([Path(os.fsdecode(path)).name, bool(flags & os.O_EXCL)])
+pathlib.Path.mkdir, os.mkdir = noting_path_mkdir, noting_os_mkdir
+sys.addaudithook(note_a_file)
 sys.argv = ["kb_capture.py", "init", "--root", places[0]]
 status = kb_capture.main()
 print(json.dumps({"modes": modes, "opened": opened}))
@@ -1205,8 +1210,10 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
     def test_on_windows_init_does_not_make_its_files_exclusively(self):
         root = self.folder / "new-settings"
         opened = self.init_and_tell(root)["opened"]
-        self.assertEqual([], [name for name, had_to_be_new in opened if had_to_be_new])
         self.assertEqual(sorted(SETTINGS.values()), names(root))
+        self.assertEqual(set(SETTINGS.values()), {name for name, _ in opened},
+                         "not every file that init made was seen as it was opened, so this shows nothing")
+        self.assertEqual([], [name for name, had_to_be_new in opened if had_to_be_new])
 
     @only_on(("darwin", "linux"), "on Windows init writes to the name as it is, and a link to a single file needs "
                                   "special rights there")
