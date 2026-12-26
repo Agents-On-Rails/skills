@@ -9,8 +9,8 @@ temporary folder of its own and removes it again. A test that cannot run on this
 name, with its reason. The exit status is other than 0 when a test fails or when no test ran.
 
 HOW A TEST REACHES THE TOOL. Most tests start a child Python that imports md2teams and calls
-md2teams.main(arguments, system), where the system is "win32", "darwin", "linux" or "sunos5". So one
-machine can show what the tool does on another system. sys.platform is never set.
+md2teams.main(arguments, system), where the system is "win32", "cygwin", "darwin", "linux" or
+"sunos5". So one machine can show what the tool does on another system. sys.platform is never set.
 
 THE FENCE. Every child begins with the lines of FENCE, before it imports the tool:
   - Python's temporary folder is a folder inside the test's own, so that nothing the tool writes or
@@ -175,6 +175,14 @@ THIRD_LINE = ("Open it in a browser, select all, copy, and paste into Teams. Tha
 NO_FILE_EITHER = (r"NOT COPIED -- this tool cannot copy on this system \(linux\), and the HTML file could not "
                   r"be left in (.+) \(([A-Za-z]+)\)\. Nothing was written\. If this program is confined to "
                   r"one folder, allow it that one too\.")
+MAY_BE_EMPTIED = ("The clipboard may have been emptied before the copying failed, so whatever you had copied may "
+                  "be gone.")
+ON_THIS_MACHINE = ("This seems to be a session over SSH, or a machine without a desktop. The file lies on this "
+                   "machine. To get the message with its formatting, run this skill on the machine where Teams is "
+                   "open: on Windows and macOS it copies there. A paste into Teams is confirmed from Windows only.")
+FOLDER_REFUSED = ("NOT COPIED -- this tool cannot copy on this system (linux), and no HTML file could be left: %s %s. "
+                  "That path must be free, or be a folder of your own, before a file can be left there.")
+NO_SESSION = {"SSH_CONNECTION": "", "DISPLAY": "", "WAYLAND_DISPLAY": ""}
 
 
 def document(fragment):
@@ -447,6 +455,34 @@ else:
 
 
 class WhereNothingIsCopied(ToolTest):
+    # The tool's main() on Linux, with something in the folder's place that the tool refuses to use.
+    REFUSED_FOLDER = '''\
+import md2teams
+import teamsfmt.htmlfile as htmlfile
+where = str(htmlfile.folder())
+if os.path.islink(where):
+    os.unlink(where)
+if given["case"] == "a plain file":
+    with open(where, "w", encoding="utf-8") as out:
+        out.write("in the way")
+elif given["case"] == "a link":
+    os.symlink(given["elsewhere"], where)
+else:
+    os.mkdir(where, 0o700)
+    htmlfile.folder = lambda: where
+    mine = os.getuid()
+    os.getuid = lambda: mine + 1
+tell({"where": where})
+sys.exit(md2teams.main(given["arguments"], "linux"))
+'''
+
+    def the_folder_is_refused(self, case, reason, elsewhere=None):
+        done = self.child(self.REFUSED_FOLDER, arguments=[str(self.draft(DRAFT))], case=case, elsewhere=elsewhere)
+        self.assertEqual(done.status, 4, done.shown)
+        self.assertNotIn("Traceback", done.err, done.shown)
+        self.assertEqual(done.err.split("\n").count(FOLDER_REFUSED % (done.told["where"], reason)), 1, done.shown)
+        self.assertNotIn("allow it that one too", done.err, done.shown)
+
     def the_file_way(self, system):
         draft = self.draft(DRAFT)
         done = self.main([draft], system)
@@ -494,6 +530,39 @@ sys.exit(md2teams.main(given["arguments"], "linux"))
         self.assertEqual(len(said), 1, done.shown)
         self.assertEqual(said[0].group(1), below, done.shown)
         self.nothing_was_left()
+
+    def test_a_file_in_the_folders_place_is_named_as_the_reason(self):
+        self.the_folder_is_refused("a plain file", "is a link or is not a folder; no file is left through it")
+
+    @unittest.skipIf(sys.platform == "win32",
+                     "macOS and Linux only: the test makes a symbolic link and asks who owns a folder")
+    def test_a_link_or_another_users_folder_is_named_as_the_reason(self):
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        with self.subTest("a link"):
+            self.the_folder_is_refused("a link", "is a link or is not a folder; no file is left through it",
+                                       elsewhere=str(elsewhere))
+            self.assertEqual(os.listdir(str(elsewhere)), [], "a file was written through the link")
+        with self.subTest("another user's"):
+            self.the_folder_is_refused("another user's", "belongs to another user; no file is left in it")
+
+    def test_over_ssh_and_without_a_desktop_the_tool_says_where_the_file_lies(self):
+        draft = self.draft(DRAFT)
+        for system, more in (("linux", {}), ("sunos5", {}),
+                             ("linux", {"DISPLAY": ":0", "SSH_CONNECTION": "made up"})):
+            with self.subTest(system=system, more=more):
+                done = self.main([draft], system, env=dict(NO_SESSION, **more))
+                self.assertEqual(done.status, 4, done.shown)
+                self.assertEqual(done.err.split("\n").count(ON_THIS_MACHINE), 1, done.shown)
+
+    def test_in_a_desktop_session_the_tool_says_nothing_about_another_machine(self):
+        draft = self.draft(DRAFT)
+        for system, more in (("linux", {"DISPLAY": ":0"}), ("linux", {"WAYLAND_DISPLAY": "wayland-0"}),
+                             ("cygwin", {})):
+            with self.subTest(system=system, more=more):
+                done = self.main([draft], system, env=dict(NO_SESSION, **more))
+                self.assertEqual(done.status, 4, done.shown)
+                self.assertNotIn(ON_THIS_MACHINE, done.err, done.shown)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows only: it is the Windows way of copying")
     def test_windows_named_as_the_system_still_copies(self):
@@ -650,8 +719,10 @@ tell(plain_text_fallback(given["html"]))
 
 
 class AFailedCopyOnMacOSSaysWhy(ToolTest):
-    """The program started in place of osascript here writes to standard error and ends with 3. No
-    clipboard is near: every start hands that program over, and the fence stops a start without one."""
+    """Most tests here start, in place of osascript, a program that writes to standard error and ends
+    with 3; one starts a program that does not end in time, and one names a program that is not there.
+    No clipboard is near: every start hands over a program of the test's own, and the fence stops a
+    start without one."""
 
     SENTENCE = "a made-up reason, with bl\u00e5b\u00e6r in it"
     FIRST_LINE = ("NOT COPIED -- the clipboard could not be set through osascript (MacClipboardError). "
@@ -687,6 +758,22 @@ def with_a_stand_in(html, text, program=None):
 
 
 macclip.set_clipboard = with_a_stand_in
+sys.exit(md2teams.main(given["arguments"], "darwin"))
+'''
+
+    # The same with a program and a time limit that the test names.
+    COPY_WITH = '''\
+import md2teams
+import teamsfmt.macclip as macclip
+hand_on = macclip.set_clipboard
+macclip._SECONDS = given["seconds"]
+
+
+def with_a_program(html, text, program=None):
+    return hand_on(html, text, program=given["program"])
+
+
+macclip.set_clipboard = with_a_program
 sys.exit(md2teams.main(given["arguments"], "darwin"))
 '''
 
@@ -727,6 +814,28 @@ sys.exit(md2teams.main(given["arguments"], "darwin"))
         after = self.after_the_lines_that_stand(b" \n")
         self.assertIn("status 3", after)
         self.assertIn("wrote nothing", after)
+
+    def test_a_failed_copy_on_macos_says_that_the_clipboard_may_be_empty(self):
+        after = self.after_the_lines_that_stand(self.SENTENCE.encode("utf-8"))
+        self.assertEqual(after.split("\n").count(MAY_BE_EMPTIED), 1, after)
+
+    def test_a_copy_that_does_not_end_says_so_too(self):
+        sleeps = self.base / "sleeps.py"
+        sleeps.write_text("import time\ntime.sleep(20)\n", encoding="utf-8")
+        done = self.child(self.COPY_WITH, arguments=[str(self.draft(DRAFT))], seconds=1,
+                          program=[sys.executable, "-B", str(sleeps)])
+        self.assertEqual(done.status, 4, done.shown)
+        self.assertIn("(TimeoutExpired)", done.err, done.shown)
+        self.assertNotIn("Traceback", done.err, done.shown)
+        self.assertEqual(done.err.split("\n").count(MAY_BE_EMPTIED), 1, done.shown)
+
+    def test_a_program_that_never_started_emptied_nothing(self):
+        done = self.child(self.COPY_WITH, arguments=[str(self.draft(DRAFT))], seconds=60,
+                          program=[str(self.base / "not-there")], env=NO_SESSION)
+        self.assertEqual(done.status, 4, done.shown)
+        self.assertIn("(FileNotFoundError)", done.err, done.shown)
+        self.assertNotIn(MAY_BE_EMPTIED, done.err, done.shown)
+        self.assertNotIn(ON_THIS_MACHINE, done.err, done.shown)
 
     def test_what_the_program_wrote_is_made_safe_to_print(self):
         cases = (
@@ -770,6 +879,10 @@ tell([md2teams._refused_as_network(path, system) for path, system in given["aske
 
     def test_windows_refuses_a_network_path_and_keeps_a_local_one(self):
         self.assertEqual(self.asked([[path, "win32"] for path in self.SIX]), [True, True, True, False, False, False])
+
+    def test_a_network_path_is_refused_under_cygwins_and_msyss_python(self):
+        self.assertEqual(self.asked([[path, system] for system in ("cygwin", "msys") for path in self.SIX]),
+                         [True, True, True, False, False, False] * 2)
 
     def test_the_windows_test_itself_says_the_same(self):
         done = self.child('''\
@@ -852,6 +965,16 @@ class TheKeyAndTheExamplePaths(ToolTest):
         windows = self.main(["--capabilities"], "win32")
         self.assertEqual(windows.status, 0, windows.shown)
         self.assertIn("C:\\work\\shot.png", windows.out, windows.shown)
+
+    def test_capabilities_say_on_which_system_a_network_path_is_refused(self):
+        refused, windows_only = "refused before it is opened", "Network paths (UNC) are refused on Windows only"
+        for system, says, not_said in (("linux", windows_only, refused), ("darwin", windows_only, refused),
+                                       ("win32", refused, windows_only), ("cygwin", refused, windows_only)):
+            with self.subTest(system):
+                done = self.main(["--capabilities"], system)
+                self.assertEqual(done.status, 0, done.shown)
+                self.assertIn(says, done.out, done.shown)
+                self.assertNotIn(not_said, done.out, done.shown)
 
     def test_a_malformed_binding_shows_an_example_path_of_the_system(self):
         done = self.main(["--print", "--image", "nonsense", self.draft(DRAFT)], "linux")
