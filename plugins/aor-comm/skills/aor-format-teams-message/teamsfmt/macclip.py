@@ -11,7 +11,8 @@ disk by a copy.
 The clipboard is not read back here. The script itself throws where the system refuses the
 data, and osascript then ends with a status other than 0, which is raised as this module's
 error. The error holds that status and what osascript wrote to standard error, so that the
-tool can say why a copy failed and not only that it did.
+tool can say why a copy failed and not only that it did. It also says whether the program was
+started at all, because the script empties the clipboard before it writes.
 """
 
 from __future__ import annotations
@@ -38,12 +39,22 @@ class MacClipboardError(RuntimeError):
     Where the program was started and ended with a status other than 0, `status` is that
     status and `wrote` is what it wrote to standard error, made safe to print. Both are None
     where it was never started or did not end in time.
+
+    `started` is True where the program was started, whether or not it ended: it may then have
+    emptied the clipboard before it failed.
     """
 
-    def __init__(self, message: str, status: int | None = None, wrote: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        wrote: str | None = None,
+        started: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.wrote = wrote
+        self.started = started
 
 
 def set_clipboard(html: str, text: str, program: list[str] | None = None) -> None:
@@ -70,7 +81,9 @@ def set_clipboard(html: str, text: str, program: list[str] | None = None) -> Non
             timeout=_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
-        raise MacClipboardError(f"{command[0]} did not end within {_SECONDS} seconds") from exc
+        raise MacClipboardError(
+            f"{command[0]} did not end within {_SECONDS} seconds", started=True
+        ) from exc
     except OSError as exc:
         raise MacClipboardError(
             f"the message could not be handed to {command[0]} ({type(exc).__name__})"
@@ -83,6 +96,7 @@ def set_clipboard(html: str, text: str, program: list[str] | None = None) -> Non
             f"{command[0]} ended with status {done.returncode}",
             status=done.returncode,
             wrote=_safe_to_print(done.stderr),
+            started=True,
         )
 
 

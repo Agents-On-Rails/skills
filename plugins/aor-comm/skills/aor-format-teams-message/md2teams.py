@@ -80,6 +80,9 @@ _NO_FILE_EITHER = (
 )
 _OSASCRIPT_WROTE = "osascript ended with status {status} and wrote: {wrote}"
 _OSASCRIPT_WROTE_NOTHING = "osascript ended with status {status} and wrote nothing to standard error."
+_MAY_BE_EMPTIED = (
+    "The clipboard may have been emptied before the copying failed, so whatever you had copied may be gone."
+)
 
 
 def _capabilities_text(system: str) -> str:
@@ -393,6 +396,11 @@ def _copy_on_macos(fragment: str, images: list) -> int:
     except macclip.MacClipboardError as exc:
         error = type(exc.__cause__ or exc).__name__
         status = _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error))
+        # The script empties the clipboard before it writes. Where it was started, nobody can say
+        # from here whether it got that far, so the line says "may". It stands before osascript's
+        # own words, which can run over several lines.
+        if exc.started:
+            print(_MAY_BE_EMPTIED, file=sys.stderr)
         # Where osascript is not there or does not end, the name in the bracket is the reason.
         # Where it ran and ended with an error, that name says nothing: the reason is in the
         # status and in what osascript wrote to standard error. What it wrote to standard
