@@ -40,8 +40,8 @@ class MacClipboardError(RuntimeError):
     status and `wrote` is what it wrote to standard error, made safe to print. Both are None
     where it was never started or did not end in time.
 
-    `started` is True where the program was started, whether or not it ended: it may then have
-    emptied the clipboard before it failed.
+    `started` is True where the program is known to have been started, whether or not it ended:
+    it may then have emptied the clipboard before it failed.
     """
 
     def __init__(

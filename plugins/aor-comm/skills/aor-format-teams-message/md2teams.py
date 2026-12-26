@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn a Markdown draft into a Teams-ready clipboard payload.
 
-    python md2teams.py draft.md              # render, validate, copy -- ready to paste
+    python md2teams.py draft.md              # render, validate, copy (Windows and macOS; elsewhere an HTML file is left)
     python md2teams.py draft.md --print      # show the HTML, do not touch the clipboard
     python md2teams.py draft.md --image shot=C:\\work\\shot.png    # bind an image file
     python3 md2teams.py draft.md --image shot=/path/to/shot.png   # the same on macOS and Linux
@@ -9,7 +9,9 @@
 
 Exit codes:
     0  clipboard set (or --print/--capabilities succeeded)
-    1  the draft uses something Teams cannot render -- nothing was copied
+    1  refused or failed: the draft uses something Teams cannot render, a file or an --image
+       binding cannot be used, or the clipboard could not be written or failed its check; the
+       tool says which
     2  usage error
     4  the draft is fine, but nothing was copied: this tool cannot copy on this system, or
        the copy failed on macOS. The message was left as an HTML file to copy from by hand,
@@ -78,6 +80,11 @@ _ON_THIS_MACHINE = (
     "This seems to be a session over SSH, or a machine without a desktop. The file lies on this machine. "
     "To get the message with its formatting, run this skill on the machine where Teams is open: on "
     "Windows and macOS it copies there. A paste into Teams is confirmed from Windows only."
+)
+_COPIED_OVER_SSH = (
+    "This seems to be a session over SSH. The clipboard was set on the machine this ran on, and that may "
+    "not be the clipboard you paste from. If Teams is open on another machine, run this skill there: on "
+    "Windows and macOS it copies."
 )
 _NO_FILE_EITHER = (
     "{begin}, and the HTML file could not be left in {folder} ({error}). Nothing was written. "
@@ -442,16 +449,19 @@ def _copy_on_macos(fragment: str, images: list) -> int:
     for n, info in enumerate(images, 1):
         print(f"  image {n}: {info.summary()}")
     print(f"Copied. Paste into Teams with Cmd+V. ({len(fragment)} chars HTML)")
+    if _may_be_far_from_the_user("darwin"):
+        print(_COPIED_OVER_SSH, file=sys.stderr)
     return 0
 
 
 def _may_be_far_from_the_user(system: str) -> bool:
-    """True when the user may not be able to open a file of this machine where they sit.
+    """True when the user may not sit at this machine, or it may have no desktop.
 
-    The SSH server sets SSH_CONNECTION. Off Windows and macOS a desktop session has DISPLAY or
-    WAYLAND_DISPLAY; Python's own webbrowser module looks at the same two. An empty value counts
-    as none. This chooses one line of advice and nothing else: whether the tool copies is never
-    asked of the environment.
+    They may then be unable to open a file of this machine, or paste from another clipboard than
+    the one that was set here. The SSH server sets SSH_CONNECTION; on Windows and macOS that alone
+    is asked. On any other system a desktop session has DISPLAY or WAYLAND_DISPLAY; Python's own
+    webbrowser module looks at the same two. An empty value counts as none. This chooses a line of
+    advice and nothing else: whether the tool copies is never asked of the environment.
     """
     if os.environ.get("SSH_CONNECTION"):
         return True
@@ -509,14 +519,16 @@ def _copy_on_windows(fragment: str, images: list) -> int:
     try:
         set_clipboard({html_format_id(): payload, CF_UNICODETEXT: plain.encode("utf-16-le") + b"\x00\x00"})
     except (ClipboardError, MemoryError, OSError) as exc:
-        # Reachable in practice only for large payloads, which is why this arrived
-        # with the removal of the size cap. It must not surface as a traceback: by
-        # the time an allocation fails, EmptyClipboard() has already run, so the
-        # operator's clipboard is GONE and they need to be told that in words.
+        # This arrived with the removal of the size cap, for payloads too large to
+        # allocate. It must not surface as a traceback: by the time an allocation
+        # fails, EmptyClipboard() has already run, so what the user had copied is
+        # GONE and they need to be told that in words. A clipboard that could not be
+        # opened, because another program holds it, ends here too, and then nothing
+        # was emptied. The line does not tell the two apart, so it says "may".
         print(
             f"REFUSED -- could not write the clipboard ({type(exc).__name__}). "
-            "The clipboard was cleared before the write was attempted, so whatever "
-            "you had copied is gone. Nothing was pasted anywhere. If the draft "
+            "The clipboard may have been cleared before the write failed, so whatever "
+            "you had copied may be gone. Nothing was pasted anywhere. If the draft "
             "carries large images, that is the first thing to suspect.",
             file=sys.stderr,
         )
@@ -540,6 +552,8 @@ def _copy_on_windows(fragment: str, images: list) -> int:
         print(f"  image {n}: {info.summary()}")
 
     print(f"Copied. Paste into Teams with Ctrl+V. ({len(fragment)} chars HTML, {len(payload)} bytes CF_HTML)")
+    if _may_be_far_from_the_user("win32"):
+        print(_COPIED_OVER_SSH, file=sys.stderr)
     return 0
 
 
