@@ -173,7 +173,9 @@ print(kb_boundary.CONFIG_ROOT)
 
 # Says for each place whether the list of work folders blocks it. "No answer from the system" is played at
 # the place where the system itself is asked: on Windows the call that reads the process token, elsewhere the
-# list of accounts, so that what the tool makes of a missing entry is part of what is tested.
+# list of accounts, so that what the tool makes of a missing entry is part of what is tested. "Names alone" is
+# for a line that names a server: Windows would look for that server on the network, and offer it this user's
+# login. So no path is looked up on a disk there: each stays as it is written, and none is there.
 ASK = IMPORT_BOUNDARY + """
 if how == "no answer from the system" and sys.platform == "win32":
     def refuse():
@@ -186,6 +188,9 @@ elif how == "no answer from the system":
     pwd.getpwuid = no_entry
 elif how == "the rules off Windows":
     sys.platform = "linux"
+elif how == "names alone":
+    type(Path()).resolve = lambda self, strict=False: self
+    os.path.exists = lambda path: False
 elif how:                       # a folder: USERPROFILE, HOME, and HOMEDRIVE with HOMEPATH now name this one
     drive, rest = os.path.splitdrive(how)
     os.environ.update(USERPROFILE=how, HOME=how, HOMEDRIVE=drive, HOMEPATH=rest)
@@ -510,6 +515,67 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                 outcome = self.ask(self.elsewhere)
                 self.assertStopsAtLine(2, outcome)
                 self.assertIn(line, outcome[2])
+
+    @only_on("win32", "only Windows reads two separators in front as the name of a server")
+    def test_on_windows_a_line_that_names_a_server_and_no_share_stops_the_tool(self):
+        """Such a line would block no folder on the server. Some Pythons call it a full path."""
+        server, below = "\\\\made-up-server", "\\\\made-up-server\\share\\below"
+        for line in (server, server + "\\"):
+            with self.subTest(line):
+                self.list(str(self.elsewhere), line)
+                outcome = self.ask(below, how="names alone")
+                self.assertStopsAtLine(2, outcome)
+                self.assertIn(line, outcome[2])
+                self.assertEqual(1, len(outcome[2].splitlines()), outcome[2])
+        with self.subTest("a server with a share"):
+            self.list(str(self.elsewhere), server + "\\share")
+            self.assertEqual(["blocked"], self.answers(below, how="names alone"))
+
+    @only_on("win32", "elsewhere each of these characters can stand in the name of a folder")
+    def test_on_windows_a_line_with_a_character_that_no_folders_name_can_hold_stops_the_tool(self):
+        office, prefix = str(self.folder / "office"), "\\\\?\\"
+        lines = [(office + "\\*", "")] + [(office + "\\a%sb" % character, "") for character in '?"|<>']
+        for line, how in lines + [(prefix + office + "\\*", "names alone")]:
+            with self.subTest(line):
+                self.list(str(self.elsewhere), line)
+                outcome = self.ask(office, how=how)
+                self.assertStopsAtLine(2, outcome)
+                self.assertIn(ascii(line), outcome[2])
+                self.assertIn("write the folder alone", outcome[2])
+                self.assertEqual(1, len(outcome[2].splitlines()), outcome[2])
+        with self.subTest("the way out"):
+            self.list(office)
+            self.assertEqual(["blocked", "blocked"], self.answers(office, office + "\\below"))
+        with self.subTest("a name that the line itself goes back from"):
+            self.list(office + "\\*\\..")
+            self.assertEqual(["blocked", "blocked"], self.answers(office, office + "\\below"))
+
+    def test_a_character_that_does_not_show_is_written_out_where_its_line_stops_the_tool(self):
+        """A path copied out of a window can have such a character in front. The line then looks like a full
+        path, and is none."""
+        line = "\u202a" + str(self.folder / "office")
+        self.list(str(self.elsewhere), line)
+        outcome = self.ask(self.folder / "office")
+        self.assertStopsAtLine(2, outcome)
+        self.assertIn(ascii(line), outcome[2])
+
+    def test_a_list_that_is_not_utf_8_stops_the_tool_and_stays_as_it_is(self):
+        listed = self.folder / "settings" / SETTINGS["KB_WORKPATHS"]
+        folder = self.folder / "added"
+        folder.mkdir()
+        office = str(self.folder / "bl\u00e5")
+        for encoding in ("cp1252", "utf-16"):
+            before = (office + "\n").encode(encoding)
+            listed.write_bytes(before)
+            for label, outcome in (("the list is asked", self.ask(office)),
+                                   ("a folder is added", self.tool(self.folder, "kb_capture.py", "register-work-path",
+                                                                   "--path", folder, "--operator-confirm"))):
+                with self.subTest(label, encoding=encoding):
+                    status, output, errors = outcome
+                    self.assertEqual(2, status, output + errors)
+                    self.assertIn("work-path list %s is not UTF-8 -- save it again as UTF-8" % listed, errors)
+                    self.assertEqual(1, len(errors.splitlines()), errors)
+                    self.assertEqual(before, listed.read_bytes())
 
     @only_on("win32", "elsewhere a colon can stand in the name of a folder, so such a line is a full path there")
     def test_on_windows_two_folders_on_one_line_stop_the_tool(self):
@@ -1193,6 +1259,12 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
     def registry_file(self):
         return self.folder / "settings" / SETTINGS["KB_WORKSPACES"]
 
+    def in_the_registry(self, folder):
+        """The folder as the tool writes it into the registry, where a search for it finds it."""
+        written = json.dumps(str(folder))
+        self.assertNotEqual(str(folder), written)
+        return written
+
     def renamed(self):
         """Rename proj, which holds Client, to Proj. Returns Client by the name it now has on the disk."""
         old, new = self.folder / "proj", self.folder / "Proj"
@@ -1239,7 +1311,7 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
         here = self.renamed()
         outcome = self.register(here, "both", self.HOW)
         for words in ("overlaps the registered workspace", str(client), str(self.registry_file()), "one folder",
-                      "every line"):
+                      "every line", self.in_the_registry(client)):
             self.assertRefused(outcome, words)
         self.setting("KB_WORKSPACES", "")       # every line named the old name
         self.assertGoesThrough(self.register(here, "both", self.HOW), "-> both")
@@ -1249,10 +1321,47 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
         client = self.folder / "proj" / "Client"
         client.mkdir(parents=True)
         here = self.renamed()
-        self.registry((client, "work"), (here, "work"))
+        self.registry((client, "work"), (here, "both"))
         outcome = self.save(here, "work", how=self.HOW)
-        for words in ("registry load HALT: overlapping", str(self.registry_file()), "one folder", "every line"):
+        for words in ("registry load HALT: overlapping", str(self.registry_file()), "one folder", "every line",
+                      "%s (work)" % client, "%s (both)" % here, "the one that stays decides",
+                      self.in_the_registry(client), self.in_the_registry(here)):
             self.assertRefused(outcome, words)
+
+    def test_a_registry_that_holds_a_folder_inside_another_stops_the_tool_and_shows_the_choice_of_each(self):
+        """Without the line of the inner folder, the choice of the outer one holds for it."""
+        outer = self.folder / "office"
+        inner = outer / "below"
+        inner.mkdir(parents=True)
+        self.registry((outer, "personal"), (inner, "work"))
+        outcome = self.save(inner, "personal", "confirmed")
+        for words in ("registry load HALT: overlapping", str(self.registry_file()), "flat, non-nested",
+                      "%s (personal)" % outer, "%s (work)" % inner,
+                      "if the outer folder stays, the inner one gets its choice",
+                      self.in_the_registry(outer), self.in_the_registry(inner)):
+            self.assertRefused(outcome, words)
+
+    def test_a_choice_in_the_registry_that_is_none_stops_the_tool_with_the_name_of_the_file(self):
+        folder = self.folder / "office"
+        folder.mkdir()
+        self.registry((folder, "wrok"))
+        outcome = self.save(folder, "work")
+        for words in ("registry load HALT: bad choice 'wrok'", str(folder), str(self.registry_file()),
+                      "write work, personal or both"):
+            self.assertRefused(outcome, words)
+
+    def test_a_registry_that_is_not_utf_8_stops_the_tool_and_stays_as_it_is(self):
+        folder = self.folder / "office"
+        folder.mkdir()
+        before = ('{"path": "%s", "choice": "work", "ts": "2020-01-01"}\n' % (self.folder / "bl\u00e5").as_posix()
+                  ).encode("cp1252")
+        self.registry_file().write_bytes(before)
+        for label, outcome in (("a save", self.save(folder, "work")),
+                               ("a registration", self.register(folder, "work"))):
+            with self.subTest(label):
+                self.assertRefused(outcome, "registry load HALT: %s is not UTF-8 -- save it again as UTF-8"
+                                            % self.registry_file())
+                self.assertEqual(before, self.registry_file().read_bytes())
 
     def test_a_folder_inside_a_registered_one_is_refused_as_nested_and_not_as_the_same_folder(self):
         above = self.folder / "office"
@@ -1268,7 +1377,8 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
         gone = self.folder / "gone"
         self.registry((here, "work"), (gone, "work"))
         outcome = self.save(here, "work")
-        for words in ("registry load HALT: not a directory", str(gone), str(self.registry_file())):
+        for words in ("registry load HALT: not a directory", str(gone), str(self.registry_file()),
+                      self.in_the_registry(gone)):
             self.assertRefused(outcome, words)
 
     def test_a_first_line_of_the_registry_behind_a_byte_order_mark_counts_like_any_other(self):
