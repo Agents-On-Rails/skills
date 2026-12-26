@@ -158,11 +158,12 @@ so if the user has not seen the image, say which file it came from.
    python <skill-folder>/md2teams.py <draft.md>
    ```
 
-   Exit 0 means the draft was accepted and the clipboard write returned success; the
-   self-check proves the CF_HTML framing is self-consistent, not that the write landed
-   intact, so a paste is still the real confirmation. Exit 1 means the draft was refused —
-   read the named problems, fix the Markdown, run again. Do not work around a refusal by
-   removing the formatting wholesale; the message names a specific fixable construct.
+   Exit 0 means the draft was accepted and the system reported no error for the copy. That does
+   not show that the message landed intact, so a paste is still the real confirmation. On Windows
+   the tool also checks that the `CF_HTML` it built is consistent in itself; that is no check of
+   what the clipboard holds. Exit 1 means the draft was refused — read the named problems, fix the
+   Markdown, run again. Do not work around a refusal by removing the formatting wholesale; the
+   message names a specific fixable construct.
 
    Exit 4 means nothing was copied because the tool cannot copy on this system, or, on macOS,
    because the copying itself failed. The draft is not at fault: do not change it. The tool has

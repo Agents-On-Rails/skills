@@ -122,8 +122,17 @@ def _capabilities_text(system: str) -> str:
             else "     ... --image shot=/path/to/shot.png           (repeatable; name is [A-Za-z0-9_-]{1,64})"
         ),
         "     A path written in the DRAFT is never read -- only paths given on the command",
-        "     line, and that path must be LOCAL: a UNC path is refused before it is opened,",
-        "     because opening one offers this machine's credentials to that host.",
+        *(
+            (
+                "     line, and that path must be LOCAL: a UNC path is refused before it is opened,",
+                "     because opening one offers this machine's credentials to that host.",
+            )
+            if system in _ON_WINDOWS
+            else (
+                "     line. Network paths (UNC) are refused on Windows only: on this system a path that",
+                "     begins with two slashes is read like any other.",
+            )
+        ),
         "     PNG/JPEG, metadata and colour profile stripped, NO size cap. An http(s) src makes Teams reject",
         "     the ENTIRE paste. Past ~8.8 MB of images you get a NOTE, never a refusal:",
         "     that is the largest payload ever verified end to end, not a limit.",
