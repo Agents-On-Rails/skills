@@ -168,9 +168,10 @@ so if the user has not seen the image, say which file it came from.
    because the copying itself failed. The draft is not at fault: do not change it. The tool has
    then left the message as an HTML file and printed where. Tell the user to open that file in a
    browser, select everything, copy, and paste into Teams, and that this way into Teams has not
-   been confirmed. If the tool says that no file could be left, tell the user what it named; an
-   agent that may write in one folder only can be the cause. Pass on every other line the tool
-   printed as well, such as that the clipboard may have been emptied.
+   been confirmed. If the tool says that no file could be left, tell the user what it named and
+   the reason it gave. Where it speaks of a program confined to one folder, an agent that may
+   write in one folder only can be the cause. Pass on every other line the tool printed as well,
+   such as that the clipboard may have been emptied.
 
    Useful flags: `--print` renders to stdout without touching the clipboard (good for
    showing the user what they will get); `--tight` drops the blank-line spacers between

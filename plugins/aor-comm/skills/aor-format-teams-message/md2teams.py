@@ -78,6 +78,10 @@ _NO_FILE_EITHER = (
     "{begin}, and the HTML file could not be left in {folder} ({error}). Nothing was written. "
     "If this program is confined to one folder, allow it that one too."
 )
+_FOLDER_REFUSED = (
+    "{begin}, and no HTML file could be left: {reason}. That path must be free, or be a folder of "
+    "your own, before a file can be left there."
+)
 _OSASCRIPT_WROTE = "osascript ended with status {status} and wrote: {wrote}"
 _OSASCRIPT_WROTE_NOTHING = "osascript ended with status {status} and wrote nothing to standard error."
 _MAY_BE_EMPTIED = (
@@ -437,8 +441,13 @@ def _leave_as_file(fragment: str, images: list, begin: str) -> int:
     try:
         path = htmlfile.leave(fragment)
     except htmlfile.HtmlFileError as exc:
-        error = type(exc.__cause__ or exc).__name__
-        print(_NO_FILE_EITHER.format(begin=begin, folder=exc.folder, error=error), file=sys.stderr)
+        if exc.__cause__ is None:
+            # The system refused nothing: this tool did, because of what stands at the folder's
+            # name. The error's own words say why, and more access would not help.
+            print(_FOLDER_REFUSED.format(begin=begin, reason=exc), file=sys.stderr)
+        else:
+            error = type(exc.__cause__).__name__
+            print(_NO_FILE_EITHER.format(begin=begin, folder=exc.folder, error=error), file=sys.stderr)
         return _NOTHING_COPIED
 
     # The same echo of every embedded image as on the copying way, and for the same reason.
