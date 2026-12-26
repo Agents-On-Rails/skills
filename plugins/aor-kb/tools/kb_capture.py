@@ -488,6 +488,10 @@ def cmd_register_workpath(args):
     # SEC-D2: refuse a path so broad it contains a KB root -- it would veto personal captures
     # inside the KB itself. List the specific work directory, not an ancestor of a KB.
     for inst, entry in kb_boundary.load_manifest().items():
+        # Off Windows a root that is no full path there, as the template's 'C:/path/to/...', names no
+        # folder. resolve() would put it under the current one, and so into the folder to be declared.
+        if sys.platform != "win32" and not os.path.isabs(entry["root"]):
+            continue
         root = Path(entry["root"]).resolve()
         if root == p or root.is_relative_to(p):
             die(f"register-work-path REFUSED: {p} contains the '{inst}' KB root {root} -- too "
