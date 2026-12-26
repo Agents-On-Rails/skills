@@ -637,12 +637,18 @@ def load_workpaths():
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
-    (matches no cwd) and only ever OVER-restricts (the safe direction)."""
+    (matches no cwd) and only ever OVER-restricts (the safe direction).
+
+    Blanks in front of a line do not count. A line with blanks behind it counts twice, without them and
+    as it stands: a hand may have left them there, and a folder's name may also end in one -- in a
+    no-break space on any system, in an ordinary space off Windows. Either folder is then blocked."""
     wp = workpaths_path()
     out = []
     if wp.is_file():
         for lineno, ln in enumerate(wp.read_text(encoding="utf-8-sig").splitlines(), 1):
-            ln = ln.strip()
+            ln = ln.lstrip()
+            blanks = ln[len(ln.rstrip()):]
+            ln = ln.rstrip()
             if not ln or ln.startswith("#"):
                 continue
             if ln.startswith("~"):
@@ -652,6 +658,12 @@ def load_workpaths():
                     "the folder's full path instead. Stopping, because the line would be taken as a folder "
                     "under the current one, and block nothing it is meant to")
             out.append(Path(ln).resolve())
+            if blanks:
+                as_it_stands = Path(ln + blanks)
+                try:
+                    out.append(as_it_stands.resolve())
+                except OSError:     # Python 3.9 on Windows, for a name no folder can have there: one that ends in a tab
+                    out.append(as_it_stands)
     return out
 
 
@@ -901,6 +913,19 @@ def append_registry(cwd: Path, choice, ts):
     make_settings_folder(rp.parent, 0o700)
     rec = json.dumps({"path": str(cwd.resolve()), "choice": choice, "ts": ts})
     _append_line(rp, rec)
+
+
+def why_no_line_holds(path: Path):
+    """Why the list of work folders cannot hold `path`, or None when it can. The list has one folder on
+    each line and is UTF-8. A name in which a character ends a line -- a line feed, or one of the others
+    that splitlines() breaks at -- would be read back as other folders, and one that UTF-8 cannot write
+    would not be written at all."""
+    text = str(path)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return "it cannot be written as UTF-8"
+    return None if text.splitlines() == [text] else "a character in it ends a line"
 
 
 def append_workpath(path: Path):

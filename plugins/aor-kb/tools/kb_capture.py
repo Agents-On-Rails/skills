@@ -465,7 +465,11 @@ def cmd_register_workpath(args):
     """SEC-002: declare a directory (and its subtree) WORK for signal purposes, so the
     gate-1 veto fires there even though it is gitless. Uses --path (you can mark a work dir
     without being in it); the SAFE direction only -- it can add a work veto (over-restrict),
-    never grant personal -- so a caller-typed --path is acceptable here."""
+    never grant personal -- so a caller-typed --path is acceptable here.
+
+    It never says that a folder is protected when it is not: a folder that no line of the list can hold
+    is refused, a list with a line that stops the tool stops it here before anything is written, and
+    after the write the list is read again and asked whether it blocks the folder."""
     if not args.operator_confirm:
         die("register-work-path REFUSED: --operator-confirm required -- declaring a folder "
             "work is an operator decision (SEC-002)")
@@ -474,6 +478,11 @@ def cmd_register_workpath(args):
         die(f"register-work-path REFUSED: {raw} is a junction/symlink -- pass its real "
             "target (SEC-002)")
     p = raw.resolve()
+    why = kb_boundary.why_no_line_holds(p)
+    if why:     # escaped, because the name itself could break this message into several lines
+        die(f"register-work-path REFUSED: the work-path list has one folder on each line, and no line can "
+            f"hold {ascii(str(p))}: {why}. Nothing was written, and the folder is not protected -- give it "
+            "another name, or declare the folder above it (SEC-002)")
     if not p.is_dir():
         die(f"register-work-path REFUSED: {p} is not a directory")
     # SEC-D2: refuse a path so broad it contains a KB root -- it would veto personal captures
@@ -483,7 +492,12 @@ def cmd_register_workpath(args):
         if root == p or root.is_relative_to(p):
             die(f"register-work-path REFUSED: {p} contains the '{inst}' KB root {root} -- too "
                 "broad; list the specific work directory, not an ancestor of a KB (SEC-002)")
+    kb_boundary.load_workpaths()    # stops here at a line that stops the tool, before anything is written
     kb_boundary.append_workpath(p)
+    if not kb_boundary.work_path_match(p):
+        die(f"register-work-path FAILED: the work-path list {kb_boundary.workpaths_path()} was read again "
+            f"after the write and does not block {p}, so this folder is not protected -- open that file and "
+            "see whether the folder stands at its end, on a line of its own (SEC-002)")
     print(f"work-path registered: {p} -- personal saves from here + its subtree are now "
           "structurally refused (gate 1)")
     return 0
