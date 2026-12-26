@@ -624,16 +624,25 @@ def _under_home(line, wp, lineno):
     return f"{home}{line[1:]}"
 
 
+def _has_a_second_colon(line):
+    """Whether a full path on Windows has a colon anywhere but behind its drive letter, with or without
+    the prefix \\\\?\\ or \\\\.\\ in front of it."""
+    rest = line[4:] if re.match(r"[\\/]{2}[?.][\\/]", line) else line
+    return ":" in rest[:1] + rest[2:]
+
+
 def load_workpaths():
     """The machine-local explicit WORK-path list (git-ignored): resolved dirs the operator
     has declared work, so `work_signal` fires even on GITLESS dirs -- a work folder that is
     not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored.
     A line that is '~', or begins with '~/' -- or with '~\\' on Windows -- names a place under the
-    user's home folder (_under_home, which stops the tool when it cannot tell which). Off Windows any
-    other line that is no full path stops the tool as well: one copied from Windows, such as 'C:\\x',
-    would there name a folder under the current one and block nothing it is meant to, and nobody would
-    be told. On Windows such a line is taken under the current folder (by Python 3.9 only where that
-    folder is there). Each line is a
+    user's home folder (_under_home, which stops the tool when it cannot tell which). Any other line
+    that is no full path on this system stops the tool as well: 'office', 'C:office' or '/office' on
+    Windows, 'C:\\x' elsewhere, and a path in quotation marks. Such a line does not say for certain which
+    folder it means, so it would block nothing it is meant to, and nobody would be told. So does a line
+    that can be no folder's name: one that holds a NUL, and on Windows one with a colon behind its
+    drive, which is what two folders run together on one line look like. A comment line stays a comment,
+    also with a folder on its end. Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -651,12 +660,21 @@ def load_workpaths():
             ln = ln.rstrip()
             if not ln or ln.startswith("#"):
                 continue
+            if "\0" in ln:
+                die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds a NUL character, which no "
+                    "folder's name can -- write the folder's full path instead. Stopping, because the line "
+                    "would block nothing as it stands")
             if ln.startswith("~"):
                 ln = _under_home(ln, wp, lineno)
-            if sys.platform != "win32" and not os.path.isabs(ln):
+            # is_absolute() and not os.path.isabs(), which calls '/x' a full path on Windows in some Pythons
+            if not Path(ln).is_absolute():
                 die(f"work-path list {wp}, line {lineno}: '{ln}' is no full path on this system -- write "
-                    "the folder's full path instead. Stopping, because the line would be taken as a folder "
-                    "under the current one, and block nothing it is meant to")
+                    "the folder's full path instead, without quotation marks. Stopping, because the line does "
+                    "not say for certain which folder it means, and would not block the one it is meant to")
+            if sys.platform == "win32" and _has_a_second_colon(ln):
+                die(f"work-path list {wp}, line {lineno}: {ascii(ln)} has a colon behind its drive, which no "
+                    "folder's name can -- if two folders ran together there, write one folder on each line. "
+                    "Stopping, because the line would block nothing as it stands")
             out.append(Path(ln).resolve())
             if blanks:
                 as_it_stands = Path(ln + blanks)

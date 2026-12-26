@@ -14,10 +14,13 @@
    line had no line end.
    These tests run on every system, but for the one of that prefix and the one of a backslash after the
    `~`, which are for Windows. A folder is blocked too when the list names it in another spelling than the
-   disk has; that is tested on a Mac, with one control on Linux and one on every system. Off Windows a line
-   that is no full path stops the tool, and so does one that begins with `~` and a backslash. That is tested
-   on macOS and Linux, and for a relative line it is played on Windows, where one more test holds that such
-   a line does not stop the tool.
+   disk has; that is tested on a Mac, with one control on Linux and one on every system. A line that is no
+   full path stops the tool, tested with lines of its own on Windows and with others on macOS and Linux,
+   where one that begins with `~` and a backslash stops it too. So does a line that holds a NUL, and on
+   Windows one that holds two folders. A folder whose name ends in a blank is blocked once a command has added
+   it: a no-break space on every system, an ordinary space on macOS and Linux only, since Windows drops it.
+   The command that adds a folder refuses one that a line cannot hold, writes nothing when a line of the
+   list stops the tool, and does not call a folder protected that the list does not block afterwards.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read. No test here holds that for --as-of or for --changed --hook, where such
    a file is still read. With --changed --hook, as a commit hook calls it, a line that names the file says
@@ -472,7 +475,8 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
             self.list(mark + str(self.elsewhere))
             self.assertEqual(["blocked"], self.answers(self.elsewhere))
 
-    @only_on(("darwin", "linux"), "on Windows such a line is taken under the current folder")
+    @only_on(("darwin", "linux"), "on Windows two of these three lines name a folder; a test for Windows asks the "
+                                  "same with lines that are no full path there")
     def test_off_windows_a_line_that_is_no_full_path_stops_the_tool(self):
         for line in ("C:\\Work", "office/below", "~\\Work"):
             with self.subTest(line):
