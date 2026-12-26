@@ -56,6 +56,11 @@ from teamsfmt.validate import ValidationError, load_manifest, validate_html  # n
 # On every other system the message is left as an HTML file and the exit status is 4.
 _COPIES_ON = ("win32", "darwin")
 
+# What sys.platform says on a Windows machine. A Python of Cygwin or MSYS does not say "win32"
+# there, and this tool does not copy under it; but a path that begins with two slashes names
+# another machine to it as well.
+_ON_WINDOWS = ("win32", "cygwin", "msys")
+
 # "Nothing was copied here" has a status of its own. Before it had one, a caller could not tell
 # "this cannot run here" from 1, "your draft was refused" -- and at 1 an agent is told to fix
 # the Markdown and run again, which mends nothing when the system is the reason.
@@ -167,15 +172,15 @@ def _is_unc(path: Path) -> bool:
 def _refused_as_network(raw_path: str, system: str) -> bool:
     """True when this system would connect to another host by opening the path.
 
-    That is Windows' own hazard, and the test for it is made on Windows only. On macOS and
-    Linux a path that begins with two slashes is a local path: opening it offers nothing to
-    anybody. Asking _is_unc there refused such a path from Python 3.12 on and let it through
-    before, because Python hands a POSIX path to PureWindowsPath by its parts before 3.12
-    and as a string from then on.
+    That is Windows' own hazard, and the test for it is made on Windows only, there also where
+    the Python is Cygwin's or MSYS's. On macOS and Linux a path that begins with two slashes is
+    a local path: opening it offers nothing to anybody. Asking _is_unc there refused such a path
+    from Python 3.12 on and let it through before, because Python hands a POSIX path to
+    PureWindowsPath by its parts before 3.12 and as a string from then on.
 
     Takes the path as the string it was given, and opens nothing.
     """
-    if system != "win32":
+    if system not in _ON_WINDOWS:
         return False
     return _is_unc(PureWindowsPath(raw_path))
 
