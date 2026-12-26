@@ -49,6 +49,7 @@ shape, and a name that is empty or only dots, included) or names a reserved file
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -457,7 +458,8 @@ def cmd_register(args):
         # "every line": the last of several lines about a folder counts, so one left behind would come back
         die(f"register REFUSED: {cwd} overlaps the registered workspace {clash} -- they are one folder under "
             f"two names, and the registry has the old one. Take every line that names {clash} out of "
-            f"{kb_boundary.registry_path()}, then register again (SEC-002 §6)")
+            f"{kb_boundary.registry_path()} (the tool writes it there as {json.dumps(str(clash))}), then register "
+            "again (SEC-002 §6)")
     if clash:
         die(f"register REFUSED: {cwd} overlaps the registered workspace {clash} -- "
             "workspaces must be flat, non-nested (SEC-002 §6)")

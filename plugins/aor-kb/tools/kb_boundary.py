@@ -631,18 +631,44 @@ def _has_a_second_colon(line):
     return ":" in rest[:1] + rest[2:]
 
 
+def _names_no_share(line):
+    """Whether a line on Windows names a server and no share on it, '\\\\server' or '\\\\server\\'. Which of the
+    two is a full path depends on the Python; neither blocks a folder on that server."""
+    return bool(re.match(r"[\\/]{2}(?![?.][\\/])", line) and not re.match(r"[\\/]{2}[^\\/]+[\\/]+[^\\/]+", line))
+
+
+def _has_a_forbidden_character(line):
+    """Whether a full path on Windows holds a character that no folder's name can have there. The prefix
+    \\\\?\\ or \\\\.\\ does not count, and neither does a name that a '..' behind it takes back: such a line
+    names a folder."""
+    rest = re.sub(r"^[\\/]{2}[?.][\\/]", "", line)
+    return bool(re.search(r'[*?"<>|]', os.path.normpath(rest)))
+
+
+def _lines_of(path, what):
+    """The lines of one of the two settings files that a hand may edit, without a byte order mark. A file
+    that is not UTF-8 stops the tool; `what` is how that message begins."""
+    try:
+        return path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        die(f"{what} {path} is not UTF-8 -- save it again as UTF-8. Stopping, because its lines cannot be read")
+
+
 def load_workpaths():
     """The machine-local explicit WORK-path list (git-ignored): resolved dirs the operator
     has declared work, so `work_signal` fires even on GITLESS dirs -- a work folder that is
     not a git repo has no remote or commit email to signal with. One path per line; blank / '#'-leading lines ignored.
     A line that is '~', or begins with '~/' -- or with '~\\' on Windows -- names a place under the
     user's home folder (_under_home, which stops the tool when it cannot tell which). Any other line
-    that is no full path on this system stops the tool as well: 'office', 'C:office' or '/office' on
-    Windows, 'C:\\x' elsewhere, and a path in quotation marks. Such a line does not say for certain which
-    folder it means, so it would block nothing it is meant to, and nobody would be told. So does a line
-    that can be no folder's name: one that holds a NUL, and on Windows one with a colon behind its
-    drive, which is what two folders run together on one line look like. A comment line stays a comment,
-    also with a folder on its end. Each line is a
+    that is no full path on this system stops the tool as well: 'office', 'C:office', '/office' or
+    '\\\\server' on Windows, 'C:\\x' elsewhere, and a path in quotation marks. Such a line does not say for
+    certain which folder it means, so it may not block the one it is meant to, and nobody would be told.
+    So does a line that can be no folder's name: one that holds a NUL, on Windows one that holds a star
+    or another character that no name can have there, and on Windows one with a colon behind its drive,
+    which is what a second folder with a drive letter looks like when it has run onto the line. A second
+    folder that begins with '\\\\server', '~' or '/' is not told from a longer path, and one that has run onto
+    a comment line is part of the comment: neither stops the tool. A list that is not UTF-8 stops it too,
+    because its lines cannot be read. Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -654,7 +680,7 @@ def load_workpaths():
     wp = workpaths_path()
     out = []
     if wp.is_file():
-        for lineno, ln in enumerate(wp.read_text(encoding="utf-8-sig").splitlines(), 1):
+        for lineno, ln in enumerate(_lines_of(wp, "work-path list"), 1):
             ln = ln.lstrip()
             blanks = ln[len(ln.rstrip()):]
             ln = ln.rstrip()
@@ -667,14 +693,19 @@ def load_workpaths():
             if ln.startswith("~"):
                 ln = _under_home(ln, wp, lineno)
             # is_absolute() and not os.path.isabs(), which calls '/x' a full path on Windows in some Pythons
-            if not Path(ln).is_absolute():
-                die(f"work-path list {wp}, line {lineno}: '{ln}' is no full path on this system -- write "
+            if not Path(ln).is_absolute() or (sys.platform == "win32" and _names_no_share(ln)):
+                shown = f"'{ln}'" if ln.isprintable() else ascii(ln)    # a character that does not show is named
+                die(f"work-path list {wp}, line {lineno}: {shown} is no full path on this system -- write "
                     "the folder's full path instead, without quotation marks. Stopping, because the line does "
-                    "not say for certain which folder it means, and would not block the one it is meant to")
+                    "not say for certain which folder it means, and may not block the one it is meant to")
             if sys.platform == "win32" and _has_a_second_colon(ln):
                 die(f"work-path list {wp}, line {lineno}: {ascii(ln)} has a colon behind its drive, which no "
                     "folder's name can -- if two folders ran together there, write one folder on each line. "
                     "Stopping, because the line would block nothing as it stands")
+            if sys.platform == "win32" and _has_a_forbidden_character(ln):
+                die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds a character that no folder's name "
+                    "can -- write the folder alone: the folders below it are blocked with it. Stopping, because "
+                    "the line would block nothing as it stands")
             out.append(Path(ln).resolve())
             if blanks:
                 as_it_stands = Path(ln + blanks)
@@ -865,11 +896,11 @@ def load_registry():
     (last-record-wins). Fail-closed on a bad choice, a missing dir, or any two
     registered folders that nest, by name or on the disk (_overlap); skip an
     unparseable line loudly (§6). A byte order mark in front of the first line is no part of it. A stop
-    over a missing dir or an overlap names this file, because only an edit of it by hand ends either."""
+    names this file, because an edit of it by hand may be the only way out."""
     rp = registry_path()
     records = {}
     if rp.is_file():
-        for lineno, ln in enumerate(rp.read_text(encoding="utf-8-sig").splitlines(), 1):
+        for lineno, ln in enumerate(_lines_of(rp, "registry load HALT:"), 1):
             ln = ln.strip()
             if not ln:
                 continue
@@ -884,23 +915,28 @@ def load_registry():
                       f"{ln[:60]!r}", file=sys.stderr)
                 continue
             if choice not in CHOICES:
-                die(f"registry load HALT: bad choice '{choice}' for {p} (SEC-002 §6)")
+                die(f"registry load HALT: bad choice '{choice}' for {p} in {rp}; write work, personal or both "
+                    "(SEC-002 §6)")
             records[p] = choice
     items = list(records.items())
     for p, _ in items:
         if not Path(p).is_dir():
-            die(f"registry load HALT: not a directory -- {p}, which {rp} names. If only its disk is not there "
-                "now, connect it and try again; if the folder is gone for good, take every line that names it "
-                "out of that file (SEC-002 §6)")
+            die(f"registry load HALT: not a directory -- {p}, which {rp} names (the tool writes it there as "
+                f"{json.dumps(p)}). If only its disk is not there now, connect it and try again; if the folder is "
+                "gone for good, take every line that names it out of that file (SEC-002 §6)")
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
             a, b = Path(items[i][0]), Path(items[j][0])
             if a != b and _overlap(a, b):
+                both = f"{a} ({items[i][1]}) {b} ({items[j][1]})"
+                written = f"(the tool writes them there as {json.dumps(str(a))} and {json.dumps(str(b))})"
                 if one_folder(a, b):
-                    die(f"registry load HALT: overlapping {a} {b} -- they are one folder under two names. Take "
-                        f"every line that names the old one out of {rp} (SEC-002 §6)")
-                die(f"registry load HALT: overlapping {a} {b} -- registered workspaces "
-                    f"must be flat, non-nested. Take every line that names one of them out of {rp} (SEC-002 §6)")
+                    die(f"registry load HALT: overlapping {both} -- they are one folder under two names. Look at the "
+                        "choice in each line first: the one that stays decides. Then take every line that names the "
+                        f"old one out of {rp} {written} (SEC-002 §6)")
+                die(f"registry load HALT: overlapping {both} -- registered workspaces must be flat, non-nested. "
+                    "Look at the choice in each line first: if the outer folder stays, the inner one gets its "
+                    f"choice. Then take every line that names one of them out of {rp} {written} (SEC-002 §6)")
     return records
 
 

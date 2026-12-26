@@ -35,10 +35,10 @@ Read path: a query writes nothing into any knowledge base, on every route --
 ONLY; the summary goes to stderr (--quiet suppresses it). A file that a link
 takes out of the knowledge base is not read; when the walk of the claims folder
 meets it, it is named on stderr, also under --quiet. The walk does not go into
-a folder that is a symbolic link, so nothing behind one is read and no line
-names it. Not so with --as-of, which serves what git's history holds: where git
-has committed such a file through the link, its claims are served and no line
-names it.
+a folder inside the claims folder that is a symbolic link, so nothing behind
+such a folder is read and no line names it. Not so with --as-of, which serves
+what git's history holds: where git has committed such a file through the link,
+its claims are served and no line names it.
 
 Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
 """
