@@ -74,6 +74,11 @@ _LEFT_AS_A_FILE = (
     "Open it in a browser, select all, copy, and paste into Teams. That way into Teams has not "
     "been confirmed. The file is deleted when the next message is made."
 )
+_ON_THIS_MACHINE = (
+    "This seems to be a session over SSH, or a machine without a desktop. The file lies on this machine. "
+    "To get the message with its formatting, run this skill on the machine where Teams is open: on "
+    "Windows and macOS it copies there. A paste into Teams is confirmed from Windows only."
+)
 _NO_FILE_EITHER = (
     "{begin}, and the HTML file could not be left in {folder} ({error}). Nothing was written. "
     "If this program is confined to one folder, allow it that one too."
@@ -382,7 +387,7 @@ def main(argv: list[str] | None = None, system: str | None = None) -> int:
     _note_if_past_the_evidence(images)
 
     if system not in _COPIES_ON:
-        return _leave_as_file(fragment, images, _NOT_COPIED_HERE.format(system=system))
+        return _leave_as_file(fragment, images, _NOT_COPIED_HERE.format(system=system), system)
     if system == "darwin":
         return _copy_on_macos(fragment, images)
     return _copy_on_windows(fragment, images)
@@ -399,7 +404,7 @@ def _copy_on_macos(fragment: str, images: list) -> int:
         macclip.set_clipboard(fragment, plain_text_fallback(fragment))
     except macclip.MacClipboardError as exc:
         error = type(exc.__cause__ or exc).__name__
-        status = _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error))
+        status = _leave_as_file(fragment, images, _NOT_COPIED_ON_MACOS.format(error=error), "darwin")
         # The script empties the clipboard before it writes. Where it was started, nobody can say
         # from here whether it got that far, so the line says "may". It stands before osascript's
         # own words, which can run over several lines.
@@ -431,7 +436,22 @@ def _copy_on_macos(fragment: str, images: list) -> int:
     return 0
 
 
-def _leave_as_file(fragment: str, images: list, begin: str) -> int:
+def _may_be_far_from_the_user(system: str) -> bool:
+    """True when the user may not be able to open a file of this machine where they sit.
+
+    The SSH server sets SSH_CONNECTION. Off Windows and macOS a desktop session has DISPLAY or
+    WAYLAND_DISPLAY; Python's own webbrowser module looks at the same two. An empty value counts
+    as none. This chooses one line of advice and nothing else: whether the tool copies is never
+    asked of the environment.
+    """
+    if os.environ.get("SSH_CONNECTION"):
+        return True
+    if system == "darwin" or system in _ON_WINDOWS:
+        return False
+    return not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _leave_as_file(fragment: str, images: list, begin: str, system: str) -> int:
     """Nothing was copied: leave the message as an HTML file and say where.
 
     The draft was accepted before this is reached, so the status is not 1. The file is the
@@ -454,6 +474,8 @@ def _leave_as_file(fragment: str, images: list, begin: str) -> int:
     for n, info in enumerate(images, 1):
         print(f"  image {n}: {info.summary()}")
     print(_LEFT_AS_A_FILE.format(begin=begin, path=path), file=sys.stderr)
+    if _may_be_far_from_the_user(system):
+        print(_ON_THIS_MACHINE, file=sys.stderr)
     return _NOTHING_COPIED
 
 
