@@ -20,7 +20,8 @@ THE FENCE. Every child begins with the lines of FENCE, before it imports the too
   - where the tool has a way to copy on macOS, that way raises the same error unless a test hands it a
     program of its own to start in place of the system's.
 So no child can read, empty or write a clipboard: it can only fail. A test that wants a copy to go
-through puts a function of its own in place of the copying.
+through puts a function of its own in place of the copying. One test, of a clipboard that cannot be
+written, puts two made-up libraries in place of the two on Windows; they call nothing of the system.
 
 THE ONE TEST THAT SETS A CLIPBOARD runs only on macOS and only when this file is started with
 --real-clipboard: it starts the tool as a user does, and so replaces whatever was on the clipboard of
@@ -182,7 +183,13 @@ ON_THIS_MACHINE = ("This seems to be a session over SSH, or a machine without a 
                    "open: on Windows and macOS it copies there. A paste into Teams is confirmed from Windows only.")
 FOLDER_REFUSED = ("NOT COPIED -- this tool cannot copy on this system (linux), and no HTML file could be left: %s %s. "
                   "That path must be free, or be a folder of your own, before a file can be left there.")
+COPIED_OVER_SSH = ("This seems to be a session over SSH. The clipboard was set on the machine this ran on, and that may "
+                   "not be the clipboard you paste from. If Teams is open on another machine, run this skill there: on "
+                   "Windows and macOS it copies.")
+MAY_BE_CLEARED = ("The clipboard may have been cleared before the write failed, so whatever you had copied may be "
+                  "gone.")
 NO_SESSION = {"SSH_CONNECTION": "", "DISPLAY": "", "WAYLAND_DISPLAY": ""}
+OVER_SSH = dict(NO_SESSION, SSH_CONNECTION="made up")
 
 
 def document(fragment):
@@ -856,6 +863,90 @@ sys.exit(md2teams.main(given["arguments"], "darwin"))
             self.assertEqual(wrote[:2000], "z" * 2000)
             self.assertTrue(wrote[2000:], "nothing marks the cut")
             self.assertNotIn("z", wrote[2000:], "more than 2,000 characters were kept")
+
+
+class ACopyOverSSH(ToolTest):
+    """A copy that succeeds sets the clipboard of the machine the tool runs on. Over SSH that may not be
+    the one the user pastes from, and the tool says so. No session over SSH is near: only the variable
+    that an SSH server sets is given to the child, with a made-up value."""
+
+    def copied(self, system, env):
+        """The tool's output after a copy that went through: on Windows into a function of the test's
+        own, on macOS through a program of the test's own that ends with 0."""
+        draft = str(self.draft(DRAFT))
+        if system == "win32":
+            done = self.child(COPY_ON_WINDOWS, arguments=[draft], system=system, env=env)
+            self.assertEqual(done.told, {"status": 0, "handed": [[13, 49999]]}, done.shown)
+        else:
+            done = self.child(AFailedCopyOnMacOSSaysWhy.COPY, arguments=[draft], stand_in=str(self.stand_in(0)), env=env)
+            self.assertTrue((self.base / "stand_in.json").is_file(), "the program was never started")
+        self.assertEqual(done.status, 0, done.shown)
+        self.assertEqual(sum(line.startswith("Copied. ") for line in done.out.split("\n")), 1, done.shown)
+        return done
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only: it is the Windows way of copying")
+    def test_a_copy_on_windows_over_ssh_says_which_clipboard_was_set(self):
+        done = self.copied("win32", OVER_SSH)
+        self.assertEqual(done.err.split("\n").count(COPIED_OVER_SSH), 1, done.shown)
+
+    def test_a_copy_on_macos_over_ssh_says_which_clipboard_was_set(self):
+        done = self.copied("darwin", OVER_SSH)
+        self.assertEqual(done.err.split("\n").count(COPIED_OVER_SSH), 1, done.shown)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only: it is the Windows way of copying")
+    def test_a_copy_on_windows_without_ssh_says_nothing_about_another_machine(self):
+        done = self.copied("win32", NO_SESSION)
+        self.assertNotIn("over SSH", done.out + done.err, done.shown)
+
+    def test_a_copy_on_macos_without_ssh_says_nothing_about_another_machine(self):
+        done = self.copied("darwin", NO_SESSION)
+        self.assertNotIn("over SSH", done.out + done.err, done.shown)
+
+    def test_a_failed_copy_on_macos_over_ssh_says_where_the_file_lies(self):
+        done = self.child(AFailedCopyOnMacOSSaysWhy.COPY, arguments=[str(self.draft(DRAFT))],
+                          stand_in=str(self.stand_in(1)), env=OVER_SSH)
+        self.assertEqual(done.status, 4, done.shown)
+        self.assertEqual(done.err.split("\n").count(ON_THIS_MACHINE), 1, done.shown)
+        self.assertNotIn(COPIED_OVER_SSH, done.err, done.shown)
+
+
+class AFailedCopyOnWindows(ToolTest):
+    # The Windows copy with two made-up libraries in place of the fence's. One call of them fails, and
+    # nothing of the system is called.
+    LIBRARIES = '''\
+import md2teams
+import teamsfmt.winclip as winclip
+called = []
+
+
+def call(name, gives):
+    def made_up(*arguments):
+        called.append(name)
+        return 0 if name == given["fails"] else gives
+    return made_up
+
+
+class MadeUp:
+    def __init__(self, **calls):
+        for name, gives in calls.items():
+            setattr(self, name, call(name, gives))
+
+
+winclip._user32 = MadeUp(RegisterClipboardFormatW=49999, OpenClipboard=1, EmptyClipboard=1, CloseClipboard=1)
+winclip._kernel32 = MadeUp(GlobalAlloc=1)
+status = md2teams.main(given["arguments"], "win32")
+tell({"status": status, "emptied": "EmptyClipboard" in called})
+'''
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only: it is the Windows way of copying")
+    def test_a_clipboard_that_cannot_be_written_may_have_been_cleared(self):
+        draft = str(self.draft(DRAFT))
+        for fails, emptied in (("RegisterClipboardFormatW", False), ("OpenClipboard", False), ("GlobalAlloc", True)):
+            with self.subTest(fails):
+                done = self.child(self.LIBRARIES, arguments=[draft], fails=fails)
+                self.assertEqual(done.status, 0, done.shown)
+                self.assertEqual(done.told, {"status": 1, "emptied": emptied}, done.shown)
+                self.assertIn("could not write the clipboard (ClipboardError). " + MAY_BE_CLEARED, done.err, done.shown)
 
 
 class ANetworkPath(ToolTest):
