@@ -44,7 +44,8 @@ stop — do not guess an alternative interpreter or path.
 
 The tool ties the **folder you're working in** to a KB. The first capture from a new folder, and every
 personal save from a mixed/unassigned folder, needs a one-time or one-tap operator answer. **Relay these
-in plain language — the operator sees only "this folder" + "work KB / personal KB", never a path/jargon.**
+in plain language — the operator sees only "this folder" + "work KB / personal KB", never a path/jargon,
+except where a bullet below says to relay the message.**
 
 - **`workspace-choice HALT … not assigned to a KB`** → the folder is unregistered. Ask via `AskUserQuestion`:
   *"Which knowledge base should notes from **`<folder leaf name>`** go to? I only ask once."* →
@@ -70,6 +71,10 @@ in plain language — the operator sees only "this folder" + "work KB / personal
     the folder or one above it was renamed, in capitals only, say), relay the message, which names the
     registry file and the old name. The operator takes the lines out of that file; **you never edit it**.
     Then run the same command again.
+- **A message that begins `work-path list ...` or `registry load HALT: ...`** → something in one of the
+  operator's two settings files, `work-paths.txt` or `workspaces.jsonl`, stops the tool. Nothing was saved.
+  Relay the message whole. The operator corrects the file; **you never edit either of them, and never suggest
+  taking a line out of `work-paths.txt` to get a save through**. Then run the same command again.
 
 ## Flow (conversational-primary — the user may just describe the claim)
 

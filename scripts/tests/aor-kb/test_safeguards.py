@@ -16,9 +16,12 @@
    `~`, which are for Windows. A folder is blocked too when the list names it in another spelling than the
    disk has; that is tested on a Mac, with one control on Linux and one on every system. A line that is no
    full path stops the tool, tested with lines of its own on Windows and with others on macOS and Linux,
-   where one that begins with `~` and a backslash stops it too. So does a line that holds a NUL, and on
-   Windows one that holds two folders. A folder whose name ends in a blank is blocked once a command has added
-   it: a no-break space on every system, an ordinary space on macOS and Linux only, since Windows drops it.
+   where one that begins with `~` and a backslash stops it too. The message writes out a character that does
+   not show. A line that holds a NUL stops the tool too, and so do on Windows one that names a server and no
+   share, one with a character that no folder's name can have there, and one onto which a second folder with
+   a drive letter has run. A list that is not UTF-8 stops it as well, and stays as it is. A folder whose name
+   ends in a blank is blocked once a command has added it: a no-break space on every system, an ordinary
+   space on macOS and Linux only, since Windows drops it.
    Blanks that a hand left behind a line hide no folder, and a comment line with a folder on its end stays one.
    The command that adds a folder refuses one that a line cannot hold, writes nothing when a line of the
    list stops the tool, and does not call a folder protected that the list does not block afterwards.
@@ -45,7 +48,9 @@
    names, the message names the registry file and the way out: tested on a Mac and on Windows in the same
    way, and on every system that a folder inside a registered one is refused in other words, that a
    registered folder which is not there is named with the file, and that a byte order mark in front of the
-   registry changes nothing. A work folder that holds the root of an instance is refused, on every system.
+   registry changes nothing. On every system too, the registry stops the tool with the name of the file when
+   it holds a folder inside another one, and then with the choice of each, when a choice is none of the three,
+   and when it is not UTF-8. A work folder that holds the root of an instance is refused, on every system.
    Off Windows a root that is no full path is left out of that: tested on macOS and Linux with the shipped
    template, and played on Windows, where one more test holds that such a root is compared there as before.
 
@@ -65,7 +70,7 @@ and was not skipped, and every skipped test was declared in that way. So a skip 
 the run on every system, and so does a run in which every test was skipped, or none started.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files and eight of the
-thirteen of the registry need git.
+sixteen of the registry need git.
 """
 import argparse
 import functools
@@ -498,7 +503,8 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                 self.assertStopsAtLine(2, outcome)
                 self.assertIn(line, outcome[2])
 
-    @only_on("win32", "it plays on Windows what the test above asks of the other systems")
+    @only_on("win32", "it shows that the rule is the same under both names of the system; the other systems have "
+                      "the test above, with more lines")
     def test_a_relative_line_stops_the_tool_by_the_rules_off_windows(self):
         self.list(str(self.elsewhere), "office/below")
         outcome = self.ask(self.elsewhere, how="the rules off Windows")
