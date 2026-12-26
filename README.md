@@ -81,13 +81,13 @@ also start on macOS. Off Windows they expect the smoke test of `aor-kb` to fail 
 
 ### What you need first
 
-**Python, reachable as `python`.** Both plugins run Python 3.9 or later and invoke it as `python`,
-so that name must resolve to a real interpreter. Check with `python --version`. On Windows a fresh
-machine often resolves `python` to the Microsoft Store stub, which opens the Store instead of
-running anything — if `python --version` opens the Store or prints nothing, install Python and make
-sure it precedes the stub on PATH.
-`aor-comm`'s skill looks for `python3` first on macOS and Linux, and on Windows for `python` and
-then `py -3`, and takes the first that is Python 3.9 or later.
+**Python 3.9 or later.** `aor-kb` invokes it as `python`, so for that plugin the name `python` must
+reach a real interpreter. `aor-comm`'s skill looks for `python3` and then `python` on macOS and
+Linux, and for `python` and then `py -3` on Windows, and takes the first that is Python 3.9 or
+later. Check a name with `--version`, for example `python --version`. On Windows a fresh machine
+often resolves `python` to the Microsoft Store stub, which opens the Store instead of running
+anything — if `python --version` opens the Store or prints nothing, install Python and make sure it
+precedes the stub on PATH.
 
 **`aor-kb` needs one more package, and will not run without it.** `aor-kb` depends on
 `strictyaml`, pinned:
