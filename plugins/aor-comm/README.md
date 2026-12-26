@@ -14,14 +14,14 @@ prepares the clipboard only — it never sends a message, uploads a file or atta
   via `ctypes`. On macOS the message is copied through `osascript`, which macOS brings. On Linux
   nothing is copied, and the message is left as an HTML file to copy from by hand. Nobody has
   confirmed a paste into Teams from either, so neither is supported yet.
-- **Python 3.9 or later**, on `PATH` as `python3` on macOS and Linux, and as `python` or `py -3`
-  on Windows.
+- **Python 3.9 or later**, on `PATH` as `python3` or `python` on macOS and Linux, and as `python`
+  or `py -3` on Windows.
 - **No third-party dependencies.** Standard library only, so there is no `requirements.txt` and
   nothing to install.
 
 ## Using it
 
-Write Markdown, run one command, paste:
+Write Markdown and run one command. If it says "Copied.", paste:
 
 ```
 python <plugin-root>/skills/aor-format-teams-message/md2teams.py <file.md>

@@ -7,7 +7,8 @@ compatibility: "Verified on Windows only: writes CF_HTML to the Win32 clipboard 
 
 # Format a Teams message
 
-Write Markdown. Run one command. The user pastes with Ctrl+V (Cmd+V on a Mac).
+Write Markdown. Run one command. Where it copied, the user pastes with Ctrl+V (Cmd+V on a Mac);
+where it could not, step 3 says what to do.
 
 ## The formatting you actually have
 
@@ -92,8 +93,8 @@ in a table built from the command line and is never joined onto a directory, so 
 and so is a binding the draft never uses — an image you asked for and did not get is exactly
 the silent failure this tool exists to prevent.
 
-**The bound path must be local.** A UNC or network path (`\\host\share\x.png`) is refused
-before anything opens it: on Windows, merely asking for that file's size makes the machine
+**The bound path must be local.** On Windows a UNC or network path (`\\host\share\x.png`) is
+refused before anything opens it: merely asking for that file's size makes the machine
 connect to that host and offer its credentials. If the image you want lives on a share, copy
 it somewhere local first and bind that. This applies to the command line you compose, which
 is the one place a path can still enter — so it is worth reading twice if any part of it came
@@ -163,16 +164,26 @@ so if the user has not seen the image, say which file it came from.
    the tool also checks that the `CF_HTML` it built is consistent in itself; that is no check of
    what the clipboard holds. Exit 1 means the draft was refused — read the named problems, fix the
    Markdown, run again. Do not work around a refusal by removing the formatting wholesale; the
-   message names a specific fixable construct.
+   message names a specific fixable construct. Some lines at exit 1 are not about the draft's
+   formatting; do not reword the draft for them. An `--image` binding that cannot be used is mended
+   on the command line. A line that says "this is a bug", or that the CF_HTML failed its self-check,
+   is a fault of the tool: pass it on. Where the tool could not write the clipboard, pass that on
+   too, because what the user had copied may be gone; another program may have been holding the
+   clipboard, so run the same command once more, and if the draft carries large images, try smaller
+   ones.
 
    Exit 4 means nothing was copied because the tool cannot copy on this system, or, on macOS,
    because the copying itself failed. The draft is not at fault: do not change it. The tool has
    then left the message as an HTML file and printed where. Tell the user to open that file in a
    browser, select everything, copy, and paste into Teams, and that this way into Teams has not
-   been confirmed. If the tool says that no file could be left, tell the user what it named and
-   the reason it gave. Where it speaks of a program confined to one folder, an agent that may
-   write in one folder only can be the cause. Pass on every other line the tool printed as well,
-   such as that the clipboard may have been emptied.
+   been confirmed. If the tool also says that the file lies on this machine, say that first. A user
+   who sits at another machine cannot open it from there, and a machine without a desktop may have
+   no browser. Tell them that they can run this skill on the machine where Teams is open, if that is
+   Windows or macOS: there it copies. A paste into Teams is confirmed from Windows only. If the tool
+   says that no file could be left, tell the user what it named and the reason it gave. Where it
+   speaks of a program confined to one folder, an agent that may write in one folder only can be the
+   cause. Pass on every other line the tool printed as well, such as that the clipboard may have been
+   emptied.
 
    Useful flags: `--print` renders to stdout without touching the clipboard (good for
    showing the user what they will get); `--tight` drops the blank-line spacers between
@@ -182,7 +193,9 @@ so if the user has not seen the image, say which file it came from.
 
 4. **After exit 0 with a line that begins "Copied.", and only then, tell the user it is ready to
    paste** with Ctrl+V (Cmd+V on a Mac), in one short line. `--print` ends with 0 too and copies
-   nothing. After exit 4 nothing was copied: tell the user what step 3 says for that case instead.
+   nothing. If the tool also says that this seems to be a session over SSH, do not say that it is
+   ready to paste: tell the user what that line says instead. After exit 4 nothing was copied: tell
+   the user what step 3 says for that case instead.
 
 ## Things that will bite
 
