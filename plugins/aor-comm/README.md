@@ -52,14 +52,16 @@ downgrade discovered after sending is not.
 
 ## Checking it runs here
 
-The plugin ships a smoke test rather than its development suites, so an adopter can confirm the
-install works on their own machine without inheriting a test tree they did not ask for:
+The plugin ships a smoke test rather than its development suites, so an adopter can confirm that
+the tool starts, renders and refuses on their own machine without inheriting a test tree they did
+not ask for:
 
 ```
 python <plugin-root>/smoke-test.py
 ```
 
-Five falsifiable checks, `GREEN — 5 of 5` when the plugin is sound.
+Five falsifiable checks, `GREEN — 5 of 5` when all five hold. None of them copies anything, so
+green does not show that the tool can copy on this machine, or that a paste into Teams works.
 
 ## Not in this preview
 
