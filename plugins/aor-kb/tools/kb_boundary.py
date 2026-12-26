@@ -886,19 +886,27 @@ def overlapping_registration(cwd: Path, records):
     return None
 
 
+def _append_line(path: Path, line):
+    """Add `line` at the end of a file. A last line that has no line end, as an edit by hand can leave
+    it, is ended first, because the two would otherwise be read as one. A file that this makes is for
+    its owner alone (made_with)."""
+    old = path.read_bytes().decode("utf-8-sig", errors="replace") if path.is_file() else ""
+    unfinished = len((old + "x").splitlines()) == len(old.splitlines())
+    with open(path, "a", encoding="utf-8", newline="\n", opener=made_with(0o600)) as f:
+        f.write(("\n" if unfinished else "") + line + "\n")
+
+
 def append_registry(cwd: Path, choice, ts):
     rp = registry_path()
     make_settings_folder(rp.parent, 0o700)
     rec = json.dumps({"path": str(cwd.resolve()), "choice": choice, "ts": ts})
-    with open(rp, "a", encoding="utf-8", newline="\n", opener=made_with(0o600)) as f:
-        f.write(rec + "\n")
+    _append_line(rp, rec)
 
 
 def append_workpath(path: Path):
     wp = workpaths_path()
     make_settings_folder(wp.parent, 0o700)
-    with open(wp, "a", encoding="utf-8", newline="\n", opener=made_with(0o600)) as f:
-        f.write(str(path.resolve()) + "\n")
+    _append_line(wp, str(path.resolve()))
 
 
 # ---------------------------------------------------------------- SEC-002 policy

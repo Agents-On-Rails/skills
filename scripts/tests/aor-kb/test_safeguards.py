@@ -9,7 +9,9 @@
    folder. The home folder is asked of the system and never taken from the environment: on Windows it is
    read from the process token, on macOS and Linux from the system's list of accounts. A line that cannot
    be followed stops the tool. A byte order mark in front of the first line changes none of this,
-   nor does the prefix Windows allows in front of a full path, on the folder or on the line.
+   nor does the prefix Windows allows in front of a full path, on the folder or on the line. A folder that
+   a command adds to that list, or to the registry of workspaces, gets a line of its own, also when the last
+   line had no line end.
    These tests run on every system, but for the one of that prefix and the one of a backslash after the
    `~`, which are for Windows. A folder is blocked too when the list names it in another spelling than the
    disk has; that is tested on a Mac, with one control on Linux and one on every system. Off Windows a line
@@ -184,6 +186,14 @@ for place in places:
 ENFORCE = IMPORT_BOUNDARY + """
 kb_boundary.enforce_workspace_policy("personal", Path(places[0]), confirm_personal=True)
 print("allowed")
+"""
+
+# Says for each place which choice the registry of workspaces holds for it.
+CHOICES = IMPORT_BOUNDARY + """
+records = kb_boundary.load_registry()
+for place in places:
+    found = kb_boundary.match_workspace(Path(place), records)
+    print(found["choice"] if found else "not registered")
 """
 
 REFRESH_THE_INDEX = """
@@ -538,6 +548,56 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.list(str(listed), str(not_there))
         self.assertEqual(["not blocked", "not blocked", "blocked", "blocked"],
                          self.answers(self.folder / "free", self.folder, not_there, not_there / "below"))
+
+    def add(self, folder):
+        """Add the folder to the list with the tool's own command. Returns the bytes the list then holds."""
+        folder.mkdir(exist_ok=True)
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder,
+                                           "--operator-confirm")
+        self.assertEqual(0, status, output + errors)
+        return (self.folder / "settings" / SETTINGS["KB_WORKPATHS"]).read_bytes()
+
+    def test_a_folder_added_behind_a_last_line_without_a_line_end_leaves_both_blocked(self):
+        first, second = self.folder / "first", self.folder / "second"
+        self.setting("KB_WORKPATHS", str(first))
+        after = self.add(second)
+        self.assertEqual(["blocked", "blocked"], self.answers(first, second), after)
+        self.assertEqual([str(first).encode("utf-8"), str(second).encode("utf-8")], after.splitlines())
+
+    def test_a_folder_added_to_a_list_with_carriage_returns_and_a_byte_order_mark_leaves_all_blocked(self):
+        first, second, third = (self.folder / name for name in ("first", "second", "third"))
+        before = "\ufeff%s\r\n%s" % (first, second)
+        self.setting("KB_WORKPATHS", before)
+        after = self.add(third)
+        self.assertEqual(["blocked"] * 3, self.answers(first, second, third), after)
+        self.assertTrue(after.startswith(before.encode("utf-8")), after)
+        self.assertEqual(before.encode("utf-8").splitlines() + [str(third).encode("utf-8")], after.splitlines())
+
+    def test_a_folder_added_to_a_list_that_needs_no_line_end_adds_one_line_and_no_empty_one(self):
+        folder = self.folder / "added"
+        for label, before in (("no list", None), ("an empty list", ""), ("a byte order mark alone", "\ufeff"),
+                              ("a line feed at the end", str(self.elsewhere) + "\n"),
+                              ("a carriage return and a line feed at the end", str(self.elsewhere) + "\r\n"),
+                              ("a carriage return at the end", str(self.elsewhere) + "\r")):
+            with self.subTest(label):       # "no list" comes first, before any other has made one
+                if before is not None:
+                    self.setting("KB_WORKPATHS", before)
+                self.assertEqual("%s%s\n" % (before or "", folder), self.add(folder).decode("utf-8"))
+
+    def test_a_workspace_registered_behind_a_last_line_without_a_line_end_leaves_both_their_choice(self):
+        first, second = self.folder / "first", self.folder / "second"
+        for folder in (first, second):
+            folder.mkdir()
+        before = '{"path": "%s", "choice": "personal", "ts": "2020-01-01"}' % first.as_posix()
+        self.setting("KB_WORKSPACES", before)
+        status, output, errors = self.tool(second, "kb_capture.py", "register-workspace", "--choice", "work",
+                                           "--operator-confirm")
+        self.assertEqual(0, status, output + errors)
+        status, output, errors = self.python(self.folder, "-c", CHOICES, self.tools, self.folder, "", first, second)
+        self.assertEqual((0, ["personal", "work"]), (status, output.splitlines()), output + errors)
+        after = (self.folder / "settings" / SETTINGS["KB_WORKSPACES"]).read_bytes()
+        self.assertEqual(before.encode("utf-8"), after.splitlines()[0])
+        self.assertEqual(2, len(after.splitlines()), after)
 
 
 class LinksInAKnowledgeBase(InAFolderOfItsOwn):
