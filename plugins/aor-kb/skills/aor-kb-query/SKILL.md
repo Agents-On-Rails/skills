@@ -4,7 +4,7 @@ description: Search your evidence-graded knowledge base (personal or work) and g
 allowed-tools: Bash, AskUserQuestion
 argument-hint: "[personal|work] [what you're looking for] | help"
 license: MIT
-compatibility: "Windows only. The tools resolve their config root through Win32 known-folder APIs and the junction guard reads a Windows-only stat field, so they do not run on macOS or Linux. Needs Python 3.9 or later on PATH as python, plus the pinned strictyaml in requirements.txt."
+compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH as python, plus the pinned strictyaml in requirements.txt."
 ---
 
 # /aor-kb-query — search the evidence-graded KB

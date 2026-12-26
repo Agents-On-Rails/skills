@@ -4,7 +4,7 @@ description: Wire this machine up to a knowledge base you have already cloned - 
 allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 argument-hint: "<work|personal>  |  help"
 license: MIT
-compatibility: "Windows only. The tools resolve their config root through Win32 known-folder APIs, and the SEC-002 junction guard raises off Windows rather than silently passing, so they do not run on macOS or Linux. Needs Python 3.9 or later on PATH as python, plus the pinned strictyaml in requirements.txt."
+compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH as python, plus the pinned strictyaml in requirements.txt."
 ---
 
 # /aor-kb-setup — wire this machine to a KB you have already cloned
@@ -70,6 +70,8 @@ else, and a second copy would drift from it.
 Exit 3 means `strictyaml` is missing. **Surface the tool's own message verbatim** — it names exactly
 what is absent — and give the install line from the plugin README (`pip install -r requirements.txt`).
 Do not diagnose further; exit 3 is already precise.
+Two more stops are possible here: exit 2 means that the tool's settings folder could not be found, and
+exit 4 that the tool cannot run on this system. Relay the tool's one line and stop.
 
 ### 2. Create the config root
 

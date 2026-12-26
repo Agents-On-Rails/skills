@@ -58,10 +58,10 @@ from the maintainer". If you need that, review the diff yourself.
 
 **Windows only.** Both plugins target Windows and neither is supported anywhere else.
 `aor-comm` writes the clipboard through `user32` and cannot work off Windows at all. `aor-kb`
-resolves its configuration directory through a Windows shell API that reads the process token, and
-raises on any other platform rather than falling back to an environment variable — so
-`aor-kb-capture`, and any query that names an instance, refuse immediately off Windows. (A query
-given an explicit path never reaches that guard and may import elsewhere; that is an accident of
+asks the system, never an environment variable, where its settings folder is. On macOS and Linux its
+tools start, but no release covers those systems yet; on any other system `aor-kb-capture`, and any
+query that names an instance, stop with exit status 4. (A query that names no instance never asks for
+that folder, so it does not stop there; that is an accident of
 where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
 `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
 also start on macOS. Off Windows they expect the smoke test of `aor-comm` to fail and that of `aor-kb`

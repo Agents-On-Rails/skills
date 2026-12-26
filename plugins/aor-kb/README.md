@@ -12,10 +12,11 @@ never authority — only `- [kind] … {…}` list items are claims.
 
 ## Requirements
 
-- **Windows only.** The tools resolve their config root through Win32 known-folder APIs, and the
-  junction guard reads a Windows-only stat field. Off Windows `is_reparse()` **raises** rather than
-  answering `False` — a guard that cannot see reparse tags would pass every path while reporting
-  success, which is worse than not having one.
+- **Windows only.** That is what this plugin is released for. The tools ask the system, never an
+  environment variable, where their settings folder is: Windows through its own API and the process
+  token, macOS and Linux through the system's list of accounts. On macOS and Linux they start, but no
+  release covers those systems yet. The check that refuses to register a link in the place of the folder
+  it leads to sees a junction or a symbolic link on Windows, and a symbolic link elsewhere.
 - **Python 3.9 or later**, on `PATH` as `python`.
 - **`strictyaml`**, importable by that interpreter. It is the only third-party
   dependency, pinned in [`requirements.txt`](requirements.txt):
@@ -27,6 +28,9 @@ never authority — only `- [kind] … {…}` list items are claims.
   Every tool that imports it checks at import time and exits **3** naming exactly what is
   missing, rather than failing on an `ImportError` traceback. Exit 3 is distinct from
   1 (gating) and 2 (usage) so a caller can tell a missing dependency from a failing KB.
+  Exit **4** is a status of its own too: this system is none of those the tool can ask for its settings
+  folder (Windows, macOS and Linux), so it cannot run here. `kb_lint.py`, and a query that names no
+  instance, never ask for that folder and do not stop there.
 
 ## First run
 
@@ -234,6 +238,6 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   the write but leave the real index without it. A hook can tell by the name in `GIT_INDEX_FILE`: git
   calls the repository's own index `index` (or `index.lock` under `-a` and `-i`), so treat any other name
   as such a commit, which also covers an index the user set.
-- **No POSIX support.** The repository's CI runs this plugin's smoke test on Windows, Ubuntu and macOS, but only on a push to a branch named `cross-platform/**`, never on `main`; off Windows it expects that test to fail.
+- **No POSIX support.** No release covers macOS or Linux. The repository's CI runs this plugin's smoke test on Windows, Ubuntu and macOS, but only on a push to a branch named `cross-platform/**`, never on `main`. It expects the test to pass on all three, which says that nothing moved, not that the plugin works there.
 
 MIT licensed — see `LICENSE`.
