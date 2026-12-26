@@ -302,9 +302,9 @@ its channel. None of these plugins is close to 1.0.
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
   committed set of expected results, that program's own tests, the sets, tests of the files that
   `init`, `--as-of` and the smoke test of `aor-kb` write, and tests of how `aor-kb` takes `--config`,
-  reads its list of work folders, treats a link inside a knowledge base and finds its settings
-  folder. One of the last that cannot run on every system names its systems and is skipped, by name, on
-  the others.
+  reads its list of work folders and its registry of workspaces, treats a link inside a knowledge base
+  and finds its settings folder. One of the last that cannot run on every system names its systems and is
+  skipped, by name, on the others.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,

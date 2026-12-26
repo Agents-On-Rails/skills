@@ -19,6 +19,7 @@
    where one that begins with `~` and a backslash stops it too. So does a line that holds a NUL, and on
    Windows one that holds two folders. A folder whose name ends in a blank is blocked once a command has added
    it: a no-break space on every system, an ordinary space on macOS and Linux only, since Windows drops it.
+   Blanks that a hand left behind a line hide no folder, and a comment line with a folder on its end stays one.
    The command that adds a folder refuses one that a line cannot hold, writes nothing when a line of the
    list stops the tool, and does not call a folder protected that the list does not block afterwards.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
@@ -40,6 +41,13 @@
    again when it is reached in another spelling, and one that lies in another is refused in any spelling.
    That is tested on a Mac, and on Windows, where the comparison of names a Mac has is played; one control
    runs on Linux, and three run on every system, two of which play a disk that gives its folders no numbers.
+   Where a folder is refused, or the registry stops the tool, because one folder stands there under two
+   names, the message names the registry file and the way out: tested on a Mac and on Windows in the same
+   way, and on every system that a folder inside a registered one is refused in other words, that a
+   registered folder which is not there is named with the file, and that a byte order mark in front of the
+   registry changes nothing. A work folder that holds the root of an instance is refused, on every system.
+   Off Windows a root that is no full path is left out of that: tested on macOS and Linux with the shipped
+   template, and played on Windows, where one more test holds that such a root is compared there as before.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -56,8 +64,8 @@ skipped, and the run keeps its name. A run ends with exit 0 only when no test fa
 and was not skipped, and every skipped test was declared in that way. So a skip that nobody declared fails
 the run on every system, and so does a run in which every test was skipped, or none started.
 
-Standard library only, no network; the tools need strictyaml, and the tests of staged files and one of the
-registry need git.
+Standard library only, no network; the tools need strictyaml, and the tests of staged files and eight of the
+thirteen of the registry need git.
 """
 import argparse
 import functools
@@ -494,7 +502,7 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked"], self.answers(self.elsewhere, how="the rules off Windows"))
 
-    @only_on("win32", "the test above asks the same of the other systems, with lines that are no full path there")
+    @only_on("win32", "a test for the other systems asks the same with lines that are no full path there")
     def test_on_windows_a_line_that_is_no_full_path_stops_the_tool(self):
         for line in ("office", "C:office", "/office", "%USERPROFILE%/office", '"%s"' % (self.folder / "office")):
             with self.subTest(line):
@@ -1571,7 +1579,8 @@ class TheExitStatus(unittest.TestCase):
 
 def main():
     global ROOT
-    ap = argparse.ArgumentParser(description="test what aor-kb does with --config, the list of work folders and links")
+    ap = argparse.ArgumentParser(description="test what aor-kb does with --config, the list of work "
+                                             "folders, the registry of workspaces, links and its settings folder")
     ap.add_argument("--root", type=Path, default=ROOT,
                     help="the repository to look in (default: the one this file is in)")
     args, tests = ap.parse_known_args()

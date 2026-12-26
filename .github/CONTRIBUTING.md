@@ -64,9 +64,9 @@ Read step 4 before you run it.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
   checks, which compare each plugin's smoke test with a committed set of expected results, test the
   files that `init`, `--as-of` and the smoke test of `aor-kb` write, and test how `aor-kb` takes
-  `--config`, reads its list of work folders, treats a link inside a knowledge base and finds its
-  settings folder; a test that cannot run on every system names its systems. A change to gate
-  behaviour needs a fixture
+  `--config`, reads its list of work folders and its registry of workspaces, treats a link inside a
+  knowledge base and finds its settings folder; a test that cannot run on every system names its
+  systems. A change to gate behaviour needs a fixture
   case that goes red without it, including a positive control: a check that cannot fail is worse
   than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
