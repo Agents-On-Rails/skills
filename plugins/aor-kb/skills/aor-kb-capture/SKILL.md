@@ -66,6 +66,10 @@ in plain language — the operator sees only "this folder" + "work KB / personal
   for the *other* KB. Offer a **guided upgrade**: *"this folder is set to <KB>; does it feed **both**?"* →
   if yes, ``register-workspace --choice both --operator-confirm``; if no, cancel. (A `-> personal` upgrade is
   auto-refused by the tool for a work-signalled folder — never a quiet widen.)
+  - If that is **refused because the folder is registered under another name** (`one folder under two names`:
+    the folder or one above it was renamed, in capitals only, say), relay the message, which names the
+    registry file and the old name. The operator takes the lines out of that file; **you never edit it**.
+    Then run the same command again.
 
 ## Flow (conversational-primary — the user may just describe the claim)
 

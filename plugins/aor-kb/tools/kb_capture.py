@@ -453,6 +453,11 @@ def cmd_register(args):
     # read-back BEFORE appending (CODE-001): reject a nesting conflict loudly here rather
     # than letting the next capture die at load with a disconnected overlap HALT.
     clash = kb_boundary.overlapping_registration(cwd, kb_boundary.load_registry())
+    if clash and kb_boundary.one_folder(cwd, clash):
+        # "every line": the last of several lines about a folder counts, so one left behind would come back
+        die(f"register REFUSED: {cwd} overlaps the registered workspace {clash} -- they are one folder under "
+            f"two names, and the registry has the old one. Take every line that names {clash} out of "
+            f"{kb_boundary.registry_path()}, then register again (SEC-002 §6)")
     if clash:
         die(f"register REFUSED: {cwd} overlaps the registered workspace {clash} -- "
             "workspaces must be flat, non-nested (SEC-002 §6)")

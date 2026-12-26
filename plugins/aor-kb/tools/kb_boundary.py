@@ -853,15 +853,23 @@ def _overlap(a: Path, b: Path):
             or _same_folder_on_disk(a, b, numbered=True) or _same_folder_on_disk(b, a, numbered=True))
 
 
+def one_folder(a: Path, b: Path):
+    """True when two paths lead to one folder on the disk, whatever the two are called: each is the
+    other or lies in it, by the folder's number (_same_folder_on_disk). A folder that lies in another
+    is not the same as that one."""
+    return _same_folder_on_disk(a, b, numbered=True) and _same_folder_on_disk(b, a, numbered=True)
+
+
 def load_registry():
     """Parse the machine-local workspaces.jsonl -> {resolved_path: choice}
     (last-record-wins). Fail-closed on a bad choice, a missing dir, or any two
     registered folders that nest, by name or on the disk (_overlap); skip an
-    unparseable line loudly (§6)."""
+    unparseable line loudly (§6). A byte order mark in front of the first line is no part of it. A stop
+    over a missing dir or an overlap names this file, because only an edit of it by hand ends either."""
     rp = registry_path()
     records = {}
     if rp.is_file():
-        for lineno, ln in enumerate(rp.read_text(encoding="utf-8").splitlines(), 1):
+        for lineno, ln in enumerate(rp.read_text(encoding="utf-8-sig").splitlines(), 1):
             ln = ln.strip()
             if not ln:
                 continue
@@ -881,13 +889,18 @@ def load_registry():
     items = list(records.items())
     for p, _ in items:
         if not Path(p).is_dir():
-            die(f"registry load HALT: not a directory -- {p} (SEC-002 §6)")
+            die(f"registry load HALT: not a directory -- {p}, which {rp} names. If only its disk is not there "
+                "now, connect it and try again; if the folder is gone for good, take every line that names it "
+                "out of that file (SEC-002 §6)")
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
             a, b = Path(items[i][0]), Path(items[j][0])
             if a != b and _overlap(a, b):
+                if one_folder(a, b):
+                    die(f"registry load HALT: overlapping {a} {b} -- they are one folder under two names. Take "
+                        f"every line that names the old one out of {rp} (SEC-002 §6)")
                 die(f"registry load HALT: overlapping {a} {b} -- registered workspaces "
-                    "must be flat, non-nested (SEC-002 §6)")
+                    f"must be flat, non-nested. Take every line that names one of them out of {rp} (SEC-002 §6)")
     return records
 
 
