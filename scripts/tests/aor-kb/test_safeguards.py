@@ -196,6 +196,18 @@ for place in places:
     print(found["choice"] if found else "not registered")
 """
 
+# Declares the place a work folder, in this process, so that a part of it can be played. "A list that takes no
+# line": the call that writes the line writes nothing.
+REGISTER_A_WORK_FOLDER = IMPORT_BOUNDARY + """
+import kb_capture
+if how == "the rules off Windows":
+    sys.platform = "linux"
+elif how == "a list that takes no line":
+    kb_boundary.append_workpath = lambda folder: None
+sys.argv = ["kb_capture.py", "register-work-path", "--path", places[0], "--operator-confirm"]
+sys.exit(kb_capture.main())
+"""
+
 REFRESH_THE_INDEX = """
 import sys
 from pathlib import Path
@@ -478,11 +490,30 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.list(str(self.elsewhere))
         self.assertEqual(["blocked"], self.answers(self.elsewhere, how="the rules off Windows"))
 
-    @only_on("win32", "elsewhere such a line stops the tool")
-    def test_on_windows_a_line_that_is_no_full_path_is_taken_as_before(self):
-        (self.folder / "office").mkdir()    # Python 3.9 leaves the name of a folder that is not there relative
-        self.list("office")
-        self.assertEqual(["blocked", "not blocked"], self.answers(self.folder / "office", self.elsewhere))
+    @only_on("win32", "the test above asks the same of the other systems, with lines that are no full path there")
+    def test_on_windows_a_line_that_is_no_full_path_stops_the_tool(self):
+        for line in ("office", "C:office", "/office", "%USERPROFILE%/office", '"%s"' % (self.folder / "office")):
+            with self.subTest(line):
+                self.list(str(self.elsewhere), line)
+                outcome = self.ask(self.elsewhere)
+                self.assertStopsAtLine(2, outcome)
+                self.assertIn(line, outcome[2])
+
+    @only_on("win32", "elsewhere a colon can stand in the name of a folder, so such a line is a full path there")
+    def test_on_windows_two_folders_on_one_line_stop_the_tool(self):
+        first, second = self.folder / "first", self.folder / "second"
+        self.list(str(self.elsewhere), "%s%s" % (first, second))
+        outcome = self.ask(first, second)
+        self.assertStopsAtLine(2, outcome)
+        self.assertIn("one folder on each line", outcome[2])
+        self.assertEqual(1, len(outcome[2].splitlines()), outcome[2])
+
+    def test_a_line_that_holds_a_nul_stops_the_tool(self):
+        self.list(str(self.elsewhere), "%s\0x" % (self.folder / "office"))
+        outcome = self.ask(self.folder / "office")
+        self.assertStopsAtLine(2, outcome)
+        self.assertIn("\\x00", outcome[2])
+        self.assertEqual(1, len(outcome[2].splitlines()), outcome[2])
 
     @only_on("win32", "the prefix in front of a full path that this test is about is Windows' own")
     def test_a_folder_written_with_the_long_path_prefix_is_blocked_too(self):
@@ -556,6 +587,85 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                                            "--operator-confirm")
         self.assertEqual(0, status, output + errors)
         return (self.folder / "settings" / SETTINGS["KB_WORKPATHS"]).read_bytes()
+
+    def test_a_folder_whose_name_ends_in_a_no_break_space_is_blocked_once_it_is_added(self):
+        folder = self.folder / "work\u00a0"
+        after = self.add(folder)
+        self.assertIn(folder.name, names(self.folder), "this disk keeps another name, so the test cannot show "
+                                                       "what it is for")
+        self.assertEqual(["blocked", "blocked"], self.answers(folder, folder / "below"), after)
+
+    @only_on(("darwin", "linux"), "Windows drops a space at the end of a name, so no folder there has such a name")
+    def test_a_folder_whose_name_ends_in_a_space_is_blocked_once_it_is_added(self):
+        folder = self.folder / "work "
+        after = self.add(folder)
+        self.assertIn(folder.name, names(self.folder), "this disk keeps another name, so the test cannot show "
+                                                       "what it is for")
+        self.assertEqual(["blocked", "blocked"], self.answers(folder, folder / "below"), after)
+
+    def test_a_folder_that_no_line_can_hold_is_refused_and_the_list_stays_as_it_is(self):
+        """Such a folder would be listed, and a reader of the list would look for another one or for none."""
+        self.list(str(self.elsewhere))
+        listed = self.folder / "settings" / SETTINGS["KB_WORKPATHS"]
+        before = listed.read_bytes()
+        cases = [("a line separator", "work\u2028below", "\\u2028"),
+                 ("half of a pair, which UTF-8 cannot write", "work\udcff", "\\udcff")]
+        if sys.platform != "win32":     # Windows allows no line feed in a name
+            cases.append(("a line feed", "work\nbelow", "\\n"))
+        for label, name, escaped in cases:
+            with self.subTest(label):
+                folder = self.folder / name
+                try:
+                    folder.mkdir()
+                except OSError:         # a Mac's disk takes only names that UTF-8 can write
+                    self.assertEqual(("darwin", "work\udcff"), (this_system(), name))
+                    continue
+                status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder,
+                                                   "--operator-confirm")
+                self.assertEqual(2, status, output + errors)
+                self.assertEqual(1, len(errors.splitlines()), errors)
+                self.assertIn("register-work-path REFUSED", errors)
+                self.assertIn(escaped, errors)
+                self.assertEqual(before, listed.read_bytes())
+
+    def test_blanks_behind_a_line_do_not_hide_the_folder_and_a_comment_with_a_folder_on_its_end_stays_one(self):
+        """The folders are not there: Windows finds one that is there in spite of a blank behind its name, and
+        the line would then count although nobody took the blank off."""
+        for blanks in ("  ", "\t", "\u00a0"):
+            with self.subTest("a full path", blanks=ascii(blanks)):
+                self.list(str(self.elsewhere) + blanks)
+                self.assertEqual(["blocked", "blocked"], self.answers(self.elsewhere, self.elsewhere / "below"))
+        with self.subTest("a folder under the home folder"):
+            self.list("~/aor-kb-made-up-folder/not-there\u00a0")
+            self.assertEqual(["blocked"], self.answers(self.home / "aor-kb-made-up-folder" / "not-there"))
+        with self.subTest("the home folder"):
+            self.list("~\u00a0")
+            self.assertEqual(["blocked"], self.answers(self.home))
+        with self.subTest("a comment line"):
+            self.list("# made up" + str(self.elsewhere))
+            self.assertEqual(["not blocked"], self.answers(self.elsewhere))
+
+    def test_a_folder_is_not_added_to_a_list_with_a_line_that_stops_the_tool(self):
+        self.list(str(self.elsewhere), "~somebody/x")
+        listed = self.folder / "settings" / SETTINGS["KB_WORKPATHS"]
+        before = listed.read_bytes()
+        folder = self.folder / "added"
+        folder.mkdir()
+        self.assertStopsAtLine(2, self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder,
+                                            "--operator-confirm"))
+        self.assertEqual(before, listed.read_bytes())
+
+    def test_a_folder_that_the_list_does_not_block_afterwards_is_not_said_to_be_protected(self):
+        self.list(str(self.elsewhere))
+        folder = self.folder / "added"
+        folder.mkdir()
+        status, output, errors = self.python(self.folder, "-c", REGISTER_A_WORK_FOLDER, self.tools, self.folder,
+                                             "a list that takes no line", folder)
+        self.assertEqual(2, status, output + errors)
+        self.assertEqual(1, len(errors.splitlines()), errors)
+        self.assertIn(str(self.folder / "settings" / SETTINGS["KB_WORKPATHS"]), errors)
+        self.assertIn("not protected", errors)
+        self.assertNotIn("structurally refused", output + errors)
 
     def test_a_folder_added_behind_a_last_line_without_a_line_end_leaves_both_blocked(self):
         first, second = self.folder / "first", self.folder / "second"
@@ -948,6 +1058,55 @@ class WhenAFolderIsRegistered(InAFolderOfItsOwn):
         self.assertEqual([{"path": str(target), "choice": "work", "ts": "2020-01-01"}],
                          [json.loads(line) for line in registry.splitlines()])
 
+    def roots(self, work, personal):
+        self.setting("KB_MANIFEST", "".join(
+            '%s:\n  root: "%s"\n  remote_owner: made-up\n  identity: made.up@example.invalid\n' % (name, root)
+            for name, root in (("work", work), ("personal", personal))))
+
+    def assertTooBroad(self, instance, outcome):
+        status, output, errors = outcome
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("contains the '%s' KB root" % instance, errors)
+        self.assertIn("too broad", errors)
+        self.assertFalse(self.written("KB_WORKPATHS"), "a list of work folders was written")
+
+    @only_on(("darwin", "linux"), "on Windows the template's root is a full path, to a folder elsewhere")
+    def test_a_work_folder_is_registered_from_itself_beside_the_roots_of_the_template(self):
+        self.setting("KB_MANIFEST", (ROOT / "plugins" / "aor-kb" / "instances.yml.example").read_bytes().decode("utf-8"))
+        folder = self.folder / "office"
+        folder.mkdir()
+        status, output, errors = self.tool(folder, "kb_capture.py", "register-work-path", "--path", ".",
+                                           "--operator-confirm")
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual([str(folder)], (self.folder / "settings" / SETTINGS["KB_WORKPATHS"])
+                         .read_bytes().decode("utf-8").splitlines())
+
+    @only_on("win32", "it plays on Windows what the test above asks of the other systems")
+    def test_a_root_that_is_no_full_path_is_left_out_by_the_rules_off_windows(self):
+        folder = self.folder / "office"
+        (folder / "made-up").mkdir(parents=True)    # Python 3.9 leaves the name of a folder that is not there relative
+        self.roots("made-up", (self.folder / "personal").as_posix())
+        status, output, errors = self.python(folder, "-c", REGISTER_A_WORK_FOLDER, self.tools, self.folder,
+                                             "the rules off Windows", ".")
+        self.assertEqual(0, status, output + errors)
+        self.assertTrue(self.written("KB_WORKPATHS"), "no list of work folders was written")
+
+    def test_a_folder_that_holds_a_knowledge_base_is_refused_also_beside_a_root_that_is_no_full_path(self):
+        """Started outside the folder: from inside, the root that is no full path could bring the refusal."""
+        folder = self.folder / "office"
+        (folder / "personal").mkdir(parents=True)
+        self.roots("made-up", (folder / "personal").as_posix())
+        self.assertTooBroad("personal", self.tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder,
+                                                  "--operator-confirm"))
+
+    @only_on("win32", "elsewhere such a root names no folder, and is left out")
+    def test_on_windows_a_root_that_is_no_full_path_is_compared_under_the_current_folder(self):
+        folder = self.folder / "office"
+        (folder / "made-up").mkdir(parents=True)    # Python 3.9 leaves the name of a folder that is not there relative
+        self.roots("made-up", (self.folder / "personal").as_posix())
+        self.assertTooBroad("work", self.tool(folder, "kb_capture.py", "register-work-path", "--path", ".",
+                                              "--operator-confirm"))
+
 
 # Registers the current folder, or asks whether a note may be saved from it, both in this process, so that a
 # disk of another kind can be played. "A disk that ignores capitals" is played on Windows, where the disk does
@@ -987,8 +1146,9 @@ print("allowed")
 
 class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
     """Which registered folder a folder belongs to, and which may stand in the registry side by side, asked by
-    name and by the folder on the disk. In the first four tests proj/Client is registered and proj is then
-    renamed to Proj: one folder, whose registered name differs from the one on the disk in capitals only."""
+    name and by the folder on the disk. In the tests that call renamed, proj is renamed to Proj once
+    proj/Client is there: one folder, whose registered name differs from the one on the disk in capitals
+    only."""
 
     IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one folder, as a Mac's commonly does "
                         "and Windows' does; on Linux these are commonly two folders")
@@ -1017,6 +1177,9 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
     def registry(self, *records):
         lines = [json.dumps({"path": str(folder), "choice": choice, "ts": "2020-01-01"}) for folder, choice in records]
         self.setting("KB_WORKSPACES", "".join(line + "\n" for line in lines))
+
+    def registry_file(self):
+        return self.folder / "settings" / SETTINGS["KB_WORKSPACES"]
 
     def renamed(self):
         """Rename proj, which holds Client, to Proj. Returns Client by the name it now has on the disk."""
@@ -1055,6 +1218,54 @@ class TheRegistryOfWorkspaces(InAFolderOfItsOwn):
     def test_a_work_save_from_a_work_folder_in_other_capitals_goes_through(self):
         self.assertGoesThrough(self.register(self.folder / "proj" / "Client", "work", self.HOW))
         self.assertGoesThrough(self.save(self.renamed(), "work", how=self.HOW), "allowed")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_folder_registered_in_other_capitals_is_refused_with_the_way_out_which_works(self):
+        client = self.folder / "proj" / "Client"
+        self.assertGoesThrough(self.register(client, "work", self.HOW))
+        self.assertGoesThrough(self.register(client, "personal", self.HOW))
+        here = self.renamed()
+        outcome = self.register(here, "both", self.HOW)
+        for words in ("overlaps the registered workspace", str(client), str(self.registry_file()), "one folder",
+                      "every line"):
+            self.assertRefused(outcome, words)
+        self.setting("KB_WORKSPACES", "")       # every line named the old name
+        self.assertGoesThrough(self.register(here, "both", self.HOW), "-> both")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_registry_that_holds_one_folder_under_two_names_stops_the_tool_with_the_way_out(self):
+        client = self.folder / "proj" / "Client"
+        client.mkdir(parents=True)
+        here = self.renamed()
+        self.registry((client, "work"), (here, "work"))
+        outcome = self.save(here, "work", how=self.HOW)
+        for words in ("registry load HALT: overlapping", str(self.registry_file()), "one folder", "every line"):
+            self.assertRefused(outcome, words)
+
+    def test_a_folder_inside_a_registered_one_is_refused_as_nested_and_not_as_the_same_folder(self):
+        above = self.folder / "office"
+        self.assertGoesThrough(self.register(above, "work"))
+        outcome = self.register(above / "below", "work")
+        self.assertRefused(outcome, "overlaps the registered workspace %s" % above)
+        self.assertRefused(outcome, "flat, non-nested")
+        self.assertNotIn("one folder", outcome[2])
+
+    def test_a_registered_folder_that_is_not_there_stops_the_tool_with_the_name_of_the_file(self):
+        here = self.folder / "office"
+        here.mkdir()
+        gone = self.folder / "gone"
+        self.registry((here, "work"), (gone, "work"))
+        outcome = self.save(here, "work")
+        for words in ("registry load HALT: not a directory", str(gone), str(self.registry_file())):
+            self.assertRefused(outcome, words)
+
+    def test_a_first_line_of_the_registry_behind_a_byte_order_mark_counts_like_any_other(self):
+        folder = self.folder / "office"
+        folder.mkdir()
+        self.setting("KB_WORKSPACES", "\ufeff" + json.dumps({"path": str(folder), "choice": "work", "ts": "2020-01-01"})
+                     + "\n")
+        status, output, errors = self.python(self.folder, "-c", CHOICES, self.tools, self.folder, "", folder)
+        self.assertEqual((0, ["work"]), (status, output.splitlines()), output + errors)
 
     def test_a_registered_folder_can_be_given_another_choice_and_the_one_beside_it_a_choice_of_its_own(self):
         folder, beside = self.folder / "office", self.folder / "beside"
