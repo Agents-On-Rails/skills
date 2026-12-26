@@ -180,7 +180,9 @@ so if the user has not seen the image, say which file it came from.
    `--capabilities` prints this vocabulary, with the verification dates, gotchas and
    untested items read from the manifest.
 
-4. **Tell the user it is ready to paste** with Ctrl+V (Cmd+V on a Mac), in one short line.
+4. **After exit 0 with a line that begins "Copied.", and only then, tell the user it is ready to
+   paste** with Ctrl+V (Cmd+V on a Mac), in one short line. `--print` ends with 0 too and copies
+   nothing. After exit 4 nothing was copied: tell the user what step 3 says for that case instead.
 
 ## Things that will bite
 
