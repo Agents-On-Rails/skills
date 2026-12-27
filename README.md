@@ -323,14 +323,20 @@ its channel. None of these plugins is close to 1.0.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows and Ubuntu, and
   `.github/workflows/plugin-checks-mac.yml` runs them on macOS. Both start on a push to `main` or to a
   branch named `cross-platform/**`, on a plugin's release tag, for a pull request to `main`, and once a
-  week. A run leaves out what is already green for the same commit, but the weekly one leaves out
-  nothing. On Windows they expect the smoke tests to pass, and off Windows they expect that of `aor-kb`
-  to fail and that of `aor-comm` to pass: a green job on any system, Windows included, says that nothing
-  moved, not that a plugin works.
+  week. In a public repository GitHub switches a workflow file's weekly start off after 60 days without
+  activity, and its pages do not say whether the file's other starts then go on; so when a push starts no
+  checks, look at the Actions page first and switch the file on again there. A run leaves out what is
+  already green for the same commit, but the weekly one leaves out nothing. On Windows they expect the
+  smoke tests to pass, and off Windows they expect that of `aor-kb` to fail and that of `aor-comm` to
+  pass: a green job on any system, Windows included, says that nothing moved, not that a plugin works.
 - GitHub often has no free Mac, and then counts the run as failed. Two last jobs of the Mac file say
-  what a red run means: **no test is red** is red when a test is, or when the run's plan broke or was not
-  carried out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on
-  an Apple chip for that commit. A release waits for both.
+  what a red run means: **no test is red** is red when a job had a machine and did not end green (a red
+  test, or a step that broke before the tests, or time that ran out), when a job got no machine now and
+  was not green when it last had one for the same commit, and when the run's plan broke or was not carried
+  out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on an Apple
+  chip for that commit, and in the weekly run, in that run alone. Either is also red when GitHub's answer
+  could not be read. A release waits for both. Both green does not mean that every Mac and Python of the
+  list was tested: the log of **no test is red** names each job that got no machine.
 - `.github/workflows/plugin-install.yml` starts on the same occasions and installs both plugins with Claude
   Code on Windows, Ubuntu and macOS, where nobody has signed in; `scripts/tests/install_check.py` then
   compares the installed files with the commit they must come from. For a pull request it installs from

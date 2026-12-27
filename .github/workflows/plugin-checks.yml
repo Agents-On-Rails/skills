@@ -10,8 +10,9 @@ name: plugin-checks
 # --as-of and the smoke test of aor-kb write, or, on Windows, one of the tests of what aor-kb does with
 # --config, the list of work folders and links.
 #
-# This file holds the machines with Windows and Linux, plugin-checks-mac.yml those with macOS. GitHub has
-# so far found a machine for every job of this file, so its colour speaks of the tests alone.
+# This file holds the machines with Windows and Linux, plugin-checks-mac.yml those with macOS. Up to
+# 26 December 2026 every Windows and Linux job in this repository had got a machine. As long as that holds,
+# red here means a red test, or a step that broke before it.
 #
 # Which jobs there are stands in scripts/tests/jobs.json. The job "plan" leaves out each one that is
 # already green for this commit in another run of this file, and names that run; scripts/tests/ci_jobs.py
@@ -114,7 +115,9 @@ jobs:
             macOS) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
             *)     python -B scripts/tests/aor-comm/test_md2teams.py ;;
           esac
-      # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli.
+      # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli. On Windows one
+      # test of test_winclip is skipped too, because it writes the real clipboard and runs only when it is
+      # asked for, which no workflow does.
       - name: The tests of aor-comm's command line, images, rendering and Windows clipboard format
         if: ${{ !cancelled() }}
         working-directory: scripts/tests/aor-comm

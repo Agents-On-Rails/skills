@@ -27,9 +27,12 @@ loaded" and the `gate` job fails. Read the other layers' output; ignore that one
 
 That line is the only red by design. The plugin checks need no secret and run on your pull request, on the
 merge of your branch into `main`: on Windows and Ubuntu in `plugin-checks`, on macOS in
-`plugin-checks-mac`. A red `plugin-checks` means a red test, or a step that broke before it. GitHub
-often has no free Mac, so in `plugin-checks-mac` look at two jobs: **no test is red** speaks of the tests,
-and **macOS 15 and 26 each green once** is also red when no machine came, which is not your fault either.
+`plugin-checks-mac`. For a first pull request GitHub may wait for a maintainer's yes before it runs
+anything, and it runs nothing while your branch has a conflict with `main`. A red `plugin-checks` means
+a red test, or a step that broke before it. GitHub often has no free Mac, so in `plugin-checks-mac` look
+at two jobs: **no test is red** is red for a red test or a broken step and not for a machine that never
+came, and **macOS 15 and 26 each green once** is also red when no machine came, which is not your fault
+either.
 `plugin-install`, which installs both plugins from that merge with Claude Code, has no such job: there a
 Mac job that was cancelled before its first step is one that no machine came for.
 
@@ -74,9 +77,11 @@ Read step 4 before you run it.
   `aor-comm`'s tool, test the files that `init`, `--as-of` and the smoke test of `aor-kb` write, and
   test, on Windows only, how `aor-kb` takes `--config`, reads its list of work folders and treats a
   folder link inside a knowledge base; and the install check, which installs both plugins with Claude
-  Code and compares the files. A new machine or Python for the plugin checks is one line in `jobs.json`
-  and a set in each plugin's `expected.ini`. A change to gate behaviour needs a fixture case that goes
-  red without it, including a positive control: a check that cannot fail is worse than no check.
+  Code and compares the files. A new Python for the plugin checks is one line in `jobs.json` and a set
+  in each plugin's `expected.ini`; a new machine also needs its entry in `MACHINES` in
+  `test_run_smoke.py`, and one in `SYSTEMS` in `run_smoke.py` when its name begins with a new word.
+  A change to gate behaviour needs a fixture case that goes red without it, including a positive control: a
+  check that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 

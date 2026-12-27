@@ -4,15 +4,18 @@ name: plugin-checks-mac
 # then ends the waiting job itself, and the run counts as failed although no test was red. Two last jobs
 # tell the two apart:
 #
-#   "no test is red"                     red means a red test, or a plan that broke or was not carried out.
-#                                        A job that had no machine now, and was not green when it last had
-#                                        one for this commit, counts as red too.
+#   "no test is red"                     red means that a job had a machine and did not end green (a red
+#                                        test, or a step that broke before the tests, or time that ran
+#                                        out), that a job had no machine now and was not green when it last
+#                                        had one for this commit, or that the plan broke or was not carried
+#                                        out.
 #   "macOS 15 and 26 each green once"    red means that for one of the two no job has yet been green on an
-#                                        Apple chip for this commit; when the first is green, that is
-#                                        because no machine came.
+#                                        Apple chip for this commit; in the weekly run, in that run alone.
+#                                        When the first is green, that is because no machine came.
 #
-# A job that was still waiting when a person cancelled the run would probably look to both like one that
-# GitHub ended; nobody has tried it.
+# Either is also red when GitHub's answer could not be read; its log then says so. A job that was still
+# waiting when a person cancelled the run would probably look to both like one that GitHub ended; nobody has
+# tried it.
 #
 # A release waits for both to be green. "Re-run failed jobs" asks for the missing machines again.
 #
@@ -100,8 +103,9 @@ jobs:
       matrix:
         # Each machine is named by its version, never by a -latest name, because a set belongs to the
         # image it was measured on. The order is that of the list: the Intel machines first, because
-        # GitHub has had one each time so far, then one Python each of macos-15 and macos-26, because a
-        # release waits for these two.
+        # macos-26-intel got a machine each of the four times it was tried, all on one day in December
+        # 2026 (macos-15-intel had not been tried); then one Python each of macos-15 and macos-26,
+        # because a release waits for these two.
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     name: ${{ matrix.os }} py${{ matrix.python }}
     runs-on: ${{ matrix.os }}
@@ -129,7 +133,9 @@ jobs:
             macOS) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
             *)     python -B scripts/tests/aor-comm/test_md2teams.py ;;
           esac
-      # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli.
+      # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli. On Windows one
+      # test of test_winclip is skipped too, because it writes the real clipboard and runs only when it is
+      # asked for, which no workflow does.
       - name: The tests of aor-comm's command line, images, rendering and Windows clipboard format
         if: ${{ !cancelled() }}
         working-directory: scripts/tests/aor-comm
