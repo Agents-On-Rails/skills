@@ -2,7 +2,7 @@ name: plugin-checks
 
 # Holds the smoke test in each plugin's own folder, as it stands in the tree that is checked, against
 # the committed set of what it is expected to do on this machine and Python
-# (scripts/tests/<plugin>/expected.ini). Both plugins are released for Windows only. On Windows both
+# (scripts/tests/<plugin>/expected.ini). aor-kb is released for Windows only. On Windows both
 # smoke tests are expected to pass; off Windows that of aor-kb is expected to fail and that of aor-comm
 # to pass. A green job says that nothing moved, not that a plugin works there. A job is red when any
 # part of a set is not what came, and also when a test fails, be it one of the runner's own tests,

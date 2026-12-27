@@ -73,8 +73,8 @@ Read step 4 before you run it.
 
 ## Platform
 
-The skills are Windows-only. The gate and its helpers run on Windows and Linux x64 and throw
-elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
+`aor-kb` is Windows-only; `aor-comm` copies on Windows and macOS, and on Linux it leaves an HTML
+file. The gate and its helpers run on Windows and Linux x64 and throw elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
 gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
 `main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; on Windows
 they expect the plugins' smoke tests to pass, and off Windows that of `aor-kb` to fail and that of
