@@ -136,6 +136,8 @@ OWN = CLAIM % ("The knowledge base's own claim.", "id: c-ownn, ")
 OWN_WITHOUT_ID = CLAIM % ("A second claim of its own.", "")
 FOREIGN = CLAIM % ("A claim from somewhere else.", "id: c-forn, ")
 FOREIGN_WITHOUT_ID = CLAIM % ("A claim from somewhere else.", "")
+SECOND = CLAIM % ("A second claim of its own.", "id: c-secd, ")
+SUPERSEDING = CLAIM % ("A claim that follows another.", "id: c-ownn, supersedes: c-forn, ")
 
 # The start of every script below that imports kb_boundary.
 IMPORT_BOUNDARY = """
@@ -941,25 +943,15 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
         status, output, errors = self.tool(base, "kb_query.py")
         self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
 
-    @only_on("win32", STAGED_THROUGH_A_LINK)
-    def test_a_commit_hook_does_not_pass_a_foreign_file_and_passes_an_own_one(self):
-        with self.subTest("only a foreign file is staged"):
-            base, _ = self.joined()
-            self.git(base, "init", "-q", "-b", "main")
-            self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic")
-            self.git(base, "commit", "-q", "-m", "made up")
-            self.staged(base, "kb/joined/foreign.md")
-            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
-            self.assertNotEqual(0, status, output + errors)
-        with self.subTest("only an own file is staged"):
-            base = self.knowledge_base("without-a-link")
-            self.git(base, "init", "-q", "-b", "main")
-            self.git(base, "add", ".kb-lint.yml", "kb/index.md")
-            self.git(base, "commit", "-q", "-m", "made up")
-            self.staged(base, "kb/topic/claim.md")
-            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
-            self.assertEqual(0, status, output + errors)
-            self.assertRegex(output, r"(?m)^OK: 1 files ")
+    def test_a_commit_hook_passes_an_own_file(self):
+        base = self.knowledge_base("without-a-link")
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "add", ".kb-lint.yml", "kb/index.md")
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.staged(base, "kb/topic/claim.md")
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+        self.assertEqual(0, status, output + errors)
+        self.assertRegex(output, r"(?m)^OK: 1 files ")
 
     @only_on("win32", "elsewhere the system hands a started tool the real folder and never the link, so the test would show nothing")
     def test_a_knowledge_base_opened_through_a_link_to_its_whole_folder_serves_its_claim(self):
@@ -1025,27 +1017,235 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic/claim.md", *files)
         self.git(base, "commit", "-q", "-m", "made up")
 
-    def assertSaysNothingUntrue(self, outcome):
-        status, output, errors = outcome
-        self.assertEqual(0, status, output + errors)
-        said = [line for line in errors.splitlines() if "kb/joined/foreign.md" in line]
-        self.assertEqual([], [line for line in said if "not read" in line.lower()])
-        self.assertEqual(1, len([line for line in said if "left out when the claims folder was walked" in line]), errors)
+    def hook(self, status, base, command, name, foreign=None):
+        """Call the tool as a commit hook does and ask for the exit status. Whatever the command, the file
+        `foreign` is as it was, no traceback is printed, and one line of standard error names the file `name`
+        and says that it was not read. Returns both streams, and one text with both for a message."""
+        before = foreign.read_bytes() if foreign else None
+        got, output, errors = self.tool(base, "kb_lint.py", command, "--changed", "--hook")
+        both = "%s, standard output:\n%sstandard error:\n%s" % (command, output, errors)
+        if foreign:
+            self.assertEqual(before, foreign.read_bytes(), both)
+        self.assertNotIn("Traceback", errors, both)
+        said = [line for line in errors.splitlines() if name in line]
+        self.assertEqual(1, len(said), both)
+        self.assertRegex(said[0], "(?i)not read", both)
+        self.assertEqual(status, got, both)
+        return output, errors, both
 
-    @only_on("win32", LINKED_FOLDER)
-    def test_fix_says_nothing_untrue_of_a_foreign_file_that_was_committed_earlier(self):
-        base, _ = self.joined()
-        self.committed(base, "kb/joined/foreign.md")
-        self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
-        self.staged(base, "kb/topic/second.md")
-        self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "fix", "--changed", "--hook"))
+    def refused(self, base, command, name, foreign, why):
+        """The same, and the commit is refused in one line that says why and how to leave the file out."""
+        _, errors, both = self.hook(1, base, command, name, foreign)
+        refusal = [line for line in errors.splitlines() if "REFUSING" in line]
+        self.assertEqual(1, len(refusal), both)
+        self.assertIn(why, refusal[0], both)
+        self.assertIn("git reset --", refusal[0], both)
 
-    @only_on("win32", LINKED_FOLDER)
-    def test_stats_says_nothing_untrue_of_a_staged_foreign_file(self):
-        base, _ = self.joined()
+    def foreign_staged(self):
+        base, foreign = self.joined()
         self.committed(base)
         self.staged(base, "kb/joined/foreign.md")
-        self.assertSaysNothingUntrue(self.tool(base, "kb_lint.py", "stats", "--changed", "--hook"))
+        return base, foreign
+
+    def foreign_committed(self, name, text):
+        """The foreign file was committed earlier, and the own file `name` is staged with this text."""
+        base, foreign = self.joined()
+        self.committed(base, "kb/joined/foreign.md")
+        self.write(base / name, text)
+        self.staged(base, name)
+        return base, foreign
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_check_refuses_a_commit_that_holds_a_foreign_file(self):
+        base, foreign = self.foreign_staged()
+        self.refused(base, "check", "kb/joined/foreign.md", foreign, "a link takes out")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_fix_refuses_a_commit_that_holds_a_foreign_file(self):
+        base, foreign = self.foreign_staged()
+        self.refused(base, "fix", "kb/joined/foreign.md", foreign, "a link takes out")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_stats_does_not_count_a_staged_foreign_file(self):
+        base, foreign = self.foreign_staged()
+        output, _, both = self.hook(0, base, "stats", "kb/joined/foreign.md", foreign)
+        self.assertNotRegex(output, r"claims: [1-9]", both)
+        self.assertNotIn("A claim from somewhere else", output, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_strip_does_not_print_a_staged_foreign_file(self):
+        base, foreign = self.foreign_staged()
+        output, _, both = self.hook(0, base, "strip", "kb/joined/foreign.md", foreign)
+        self.assertNotIn("A claim from somewhere else", output, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_check_does_not_find_a_claim_in_a_foreign_file_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/claim.md", SUPERSEDING)
+        output, errors, both = self.hook(1, base, "check", "kb/joined/foreign.md", foreign)
+        self.assertIn("not found in corpus", output, both)
+        self.assertNotIn("REFUSING", errors, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_fix_does_not_follow_a_link_between_claims_into_a_foreign_file_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/claim.md", SUPERSEDING)
+        output, _, both = self.hook(1, base, "fix", "kb/joined/foreign.md", foreign)
+        self.assertNotIn("wrote: kb/joined/foreign.md", output, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_stats_counts_the_own_claim_alone_beside_a_foreign_file_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/claim.md", SUPERSEDING)
+        output, _, both = self.hook(0, base, "stats", "kb/joined/foreign.md", foreign)
+        self.assertRegex(output, r"(?m)^files: 1  claims: 1 ", both)
+        self.assertNotIn("A claim from somewhere else", output, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_strip_prints_the_own_claim_alone_beside_a_foreign_file_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/claim.md", SUPERSEDING)
+        output, _, both = self.hook(0, base, "strip", "kb/joined/foreign.md", foreign)
+        self.assertIn("A claim that follows another", output, both)
+        self.assertNotIn("A claim from somewhere else", output, both)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_commit_of_an_own_file_and_a_foreign_one_is_refused_before_anything_is_written(self):
+        base, foreign = self.joined()
+        self.committed(base)
+        own = self.write(base / "kb" / "topic" / "second.md", OWN_WITHOUT_ID)
+        both = ["kb/joined/foreign.md", "kb/topic/second.md"]
+        self.git(base, "add", *both)
+        self.assertEqual(both, self.git(base, "diff", "--cached", "--name-only").splitlines())
+        for command in ("check", "fix"):
+            with self.subTest(command):
+                self.refused(base, command, "kb/joined/foreign.md", foreign, "a link takes out")
+                self.assertEqual(OWN_WITHOUT_ID.encode("utf-8"), own.read_bytes())
+
+    def test_an_own_staged_file_that_is_gone_from_the_disk_is_still_checked(self):
+        for name, gone in (("its folder is there", "kb/topic/second.md"), ("its folder is gone", "kb/apart/second.md")):
+            with self.subTest(name):
+                base = self.knowledge_base(name.replace(" ", "-"))
+                self.committed(base)
+                own = self.write(base / gone, SECOND)
+                self.staged(base, gone)
+                own.unlink()
+                if own.parent != base / "kb" / "topic":
+                    own.parent.rmdir()
+                status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+                self.assertEqual((0, ""), (status, errors), output + errors)
+                self.assertRegex(output, r"(?m)^OK: 1 files ")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_check_passes_an_own_file_beside_a_foreign_one_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/second.md", SECOND)
+        output, _, both = self.hook(0, base, "check", "kb/joined/foreign.md", foreign)
+        self.assertRegex(output, r"(?m)^OK: 1 files ", both)
+
+    def leave_it_out_as_the_refusal_says(self, base, foreign):
+        """A commit with the foreign file is refused; taken out in the way the refusal names, the file is as it
+        was, and the next commit passes. Git no longer holds the file then, so no line names it."""
+        self.refused(base, "check", "kb/joined/foreign.md", foreign, "a link takes out")
+        before = foreign.read_bytes()
+        self.git(base, "reset", "--", "kb/joined/foreign.md")
+        self.assertEqual(before, foreign.read_bytes())
+        self.write(base / "kb" / "topic" / "second.md", SECOND)
+        self.staged(base, "kb/topic/second.md")
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+        self.assertEqual((0, ""), (status, errors), output + errors)
+        self.assertEqual(before, foreign.read_bytes())
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_foreign_file_can_be_left_out_of_the_commit_as_the_refusal_says(self):
+        self.leave_it_out_as_the_refusal_says(*self.foreign_staged())
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_foreign_file_edited_since_it_was_staged_can_be_left_out_as_the_refusal_says(self):
+        base, foreign = self.foreign_staged()
+        self.write(foreign, FOREIGN + "\nEdited since.\n")
+        self.leave_it_out_as_the_refusal_says(base, foreign)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_staged_file_behind_a_link_that_leads_nowhere_is_refused(self):
+        base, foreign = self.foreign_staged()
+        away = self.folder / "moved-away"
+        foreign.parent.rename(away)
+        self.addCleanup(away.rename, foreign.parent)        # before the link is removed, which looks at the folder
+        for command in ("check", "fix"):
+            with self.subTest(command):
+                self.refused(base, command, "kb/joined/foreign.md", away / foreign.name, "could not be found out")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_fix_gives_an_own_claim_its_id_beside_a_foreign_file_that_was_committed_earlier(self):
+        base, foreign = self.foreign_committed("kb/topic/second.md", OWN_WITHOUT_ID)
+        _, _, both = self.hook(0, base, "fix", "kb/joined/foreign.md", foreign)
+        self.assertRegex((base / "kb" / "topic" / "second.md").read_bytes().decode("utf-8"),
+                         r"\{id: c-[0-9a-z]{4}, ", both)
+
+    def linked_committed(self, name, text):
+        """The link kb/topic/linked.md was committed earlier, and the own file `name` is staged with this text."""
+        base, foreign = self.with_a_linked_file()
+        self.committed(base, "kb/topic/linked.md")
+        self.write(base / name, text)
+        self.staged(base, name)
+        return base, foreign
+
+    def with_a_link_that_leads_nowhere(self):
+        """A knowledge base in which kb/topic/linked.md is a link to a file that is not there."""
+        base = self.knowledge_base()
+        link = base / "kb" / "topic" / "linked.md"
+        os.symlink(self.folder / "somewhere-else" / "not-there.md", link)
+        self.addCleanup(os.unlink, link)
+        return base
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_check_refuses_a_commit_that_holds_a_link_to_a_single_file(self):
+        base, foreign = self.with_a_linked_file()
+        self.committed(base)
+        self.staged(base, "kb/topic/linked.md")
+        self.refused(base, "check", "kb/topic/linked.md", foreign, "a link takes out")
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_fix_refuses_a_commit_that_holds_a_link_to_a_single_file(self):
+        base, foreign = self.with_a_linked_file()
+        self.committed(base)
+        self.staged(base, "kb/topic/linked.md")
+        self.refused(base, "fix", "kb/topic/linked.md", foreign, "a link takes out")
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_check_passes_an_own_file_beside_a_link_to_a_single_file_that_was_committed_earlier(self):
+        base, foreign = self.linked_committed("kb/topic/second.md", SECOND)
+        output, _, both = self.hook(0, base, "check", "kb/topic/linked.md", foreign)
+        self.assertRegex(output, r"(?m)^OK: 1 files ", both)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_fix_does_not_write_through_a_link_to_a_single_file_that_was_committed_earlier(self):
+        base, foreign = self.linked_committed("kb/topic/claim.md", SUPERSEDING)
+        self.hook(1, base, "fix", "kb/topic/linked.md", foreign)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_check_does_not_pass_beside_a_link_that_leads_nowhere_and_was_committed_earlier(self):
+        base = self.with_a_link_that_leads_nowhere()
+        self.committed(base, "kb/topic/linked.md")
+        self.write(base / "kb" / "topic" / "second.md", SECOND)
+        self.staged(base, "kb/topic/second.md")
+        _, errors, both = self.hook(1, base, "check", "kb/topic/linked.md")
+        self.assertIn("not whole", errors, both)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_an_own_file_that_a_link_out_has_replaced_is_refused(self):
+        base = self.knowledge_base()
+        self.committed(base)
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN)
+        (base / "kb" / "topic" / "claim.md").unlink()
+        self.file_link(base / "kb" / "topic" / "claim.md", foreign)
+        self.staged(base, "kb/topic/claim.md")
+        self.refused(base, "check", "kb/topic/claim.md", foreign, "a link takes out")
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_staged_link_to_a_single_file_that_leads_nowhere_is_refused(self):
+        base = self.with_a_link_that_leads_nowhere()
+        self.committed(base)
+        self.staged(base, "kb/topic/linked.md")
+        for command in ("check", "fix"):
+            with self.subTest(command):
+                self.refused(base, command, "kb/topic/linked.md", None, "could not be found out")
 
 
 class TheSettingsFolder(InAFolderOfItsOwn):
