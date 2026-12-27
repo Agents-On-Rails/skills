@@ -6,14 +6,15 @@ prepares the clipboard only — it never sends a message, uploads a file or atta
 
 | Skill | What it does |
 |---|---|
-| `aor-format-teams-message` | Turns Markdown into the formatting Teams actually keeps — headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images — and writes it to the clipboard as `CF_HTML`. Refuses, naming the construct, rather than silently dropping anything Teams cannot render. |
+| `aor-format-teams-message` | Turns Markdown into the formatting Teams actually keeps, as tried from Windows — headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images — and writes it to the clipboard, on Windows as `CF_HTML`; on Linux it leaves an HTML file instead. Refuses, naming the construct, rather than silently dropping anything Teams cannot render. |
 
 ## Requirements
 
-- **Verified on Windows only.** There the clipboard is written as `CF_HTML` through the Win32 API
-  via `ctypes`. On macOS the message is copied through `osascript`, which macOS brings. On Linux
-  nothing is copied, and the message is left as an HTML file to copy from by hand. Nobody has
-  confirmed a paste into Teams from either, so neither is supported yet.
+- **Windows:** copies; a paste into Teams is confirmed in Teams web in Edge and the Teams desktop
+  app, on Windows 11. **macOS:** copies through `osascript`, which macOS brings; **paste not yet
+  confirmed on this system.** Copying was checked on macOS 15 and 26, other versions are not
+  checked. **Linux:** nothing is copied; the message is left as an HTML file to copy from by hand,
+  and that way into Teams has not been tried.
 - **Python 3.9 or later**, on `PATH` as `python3` or `python` on macOS and Linux, and as `python`
   or `py -3` on Windows.
 - **No third-party dependencies.** Standard library only, so there is no `requirements.txt` and
@@ -45,8 +46,8 @@ python <plugin-root>/skills/aor-format-teams-message/md2teams.py --capabilities
 
 ## Refusal rather than silent loss
 
-A construct Teams cannot render is **refused by name**, at a non-zero exit, with nothing copied.
-The alternative — dropping it quietly — puts a message on the clipboard that looks finished and
+A construct Teams cannot render, as tried from Windows, is **refused by name**, at a non-zero
+exit, with nothing copied. The alternative — dropping it quietly — puts a message on the clipboard that looks finished and
 is not, and the person pasting it has no way to tell. A refusal is recoverable; a silent
 downgrade discovered after sending is not.
 
@@ -65,9 +66,9 @@ green does not show that the tool can copy on this machine, or that a paste into
 
 ## Not in this preview
 
-- **No sending.** The clipboard is the whole surface. Nothing is posted, uploaded or attached.
-- **No support off Windows yet.** What the tool does on macOS and Linux is under "Requirements";
-  no paste into Teams has been confirmed there.
+- **No sending.** The clipboard, or the HTML file left where nothing is copied, is the whole
+  surface. Nothing is posted, uploaded or attached.
+- **No confirmed paste off Windows.** See "Requirements".
 - **One client family verified.** Teams web in Edge and Teams desktop on Windows 11; other
   browsers are unprobed rather than known-broken.
 

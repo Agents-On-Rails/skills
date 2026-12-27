@@ -2,7 +2,7 @@
 name: aor-format-teams-message
 description: Draft a rich, nicely formatted Microsoft Teams message and put it on the clipboard ready to paste with a single Ctrl+V. Teams supports far more formatting than it appears to - headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images all survive a paste. Use whenever the user asks to draft, write, format or prepare a Teams message, chat update, status post or announcement; asks to "format this for Teams"; asks to put a screenshot, diagram, chart or image into a Teams message; or asks to copy something to the clipboard for pasting into Teams. It prepares the clipboard only - it never sends a message, uploads a file or attaches anything.
 license: MIT
-compatibility: "Verified on Windows only: writes CF_HTML to the Win32 clipboard through ctypes. On macOS it copies through osascript; on Linux it copies nothing and leaves an HTML file to copy from by hand; no paste into Teams is confirmed from either. Needs Python 3.9 or later, standard library only. The vocabulary was verified against Teams web in Edge and Teams desktop on Windows 11 (verified_client in capabilities.json); other Chromium browsers were not probed."
+compatibility: "Copies on Windows (CF_HTML through ctypes) and on macOS (through osascript); on Linux it copies nothing and leaves an HTML file to copy from by hand. A paste into Teams is confirmed from Windows only; from macOS it is not yet confirmed. Needs Python 3.9 or later, standard library only. The vocabulary was verified against Teams web in Edge and Teams desktop on Windows 11 (verified_client in capabilities.json); other Chromium browsers were not probed."
 ---
 
 # Format a Teams message
@@ -12,9 +12,9 @@ where it could not, step 3 says what to do.
 
 ## The formatting you actually have
 
-This vocabulary is **verified by live round trip** (clipboard → paste → send → read back
-the rendered message), not taken from documentation. Microsoft publishes no allowlist for
-this surface, and the tables that do exist describe the Graph/bot API, which behaves
+This vocabulary is **verified by live round trip**, as tried from Windows (clipboard → paste →
+send → read back the rendered message), not taken from documentation. Microsoft publishes no
+allowlist for this surface, and the tables that do exist describe the Graph/bot API, which behaves
 differently — it rejects tables and horizontal rules that the compose box accepts.
 
 | Write this | Get this |
@@ -36,11 +36,12 @@ Also allowed inline: `<u> <strong> <b> <i> <em> <s> <strike> <code> <br> <span>`
 Emoji, arrows (`→ ⇒`), dashes (`—`) and Danish characters pass through exactly — write the
 literal character, never an HTML entity.
 
-**Everything else is refused, by name.** `<div>`, any other raw tag, `h4`–`h6`, `![alt](src)`
-Markdown image syntax, an `<img>` with an `http(s)` source, and any `span` style beyond
-`color`/`background-color` cause a non-zero exit listing exactly what and where. Nothing
-reaches the clipboard until the draft is expressible — a silently downgraded message would
-only be discovered after it was pasted into a real conversation.
+**Everything else is refused, by name.** What is allowed follows what Teams kept, as tried from
+Windows. `<div>`, any other raw tag, `h4`–`h6`, `![alt](src)` Markdown image syntax, an `<img>`
+with an `http(s)` source, and any `span` style beyond `color`/`background-color` cause a non-zero
+exit listing exactly what and where. Nothing reaches the clipboard until the draft is expressible —
+a silently downgraded message would only be discovered after it was pasted into a real
+conversation.
 
 ## Wrapping a long line
 
