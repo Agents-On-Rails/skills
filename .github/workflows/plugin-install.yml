@@ -1,0 +1,46 @@
+name: plugin-install
+
+# Installs aor-comm from GitHub with Claude Code, on a machine where nobody has signed in, and holds what
+# came against the commit it must come from: scripts/tests/install_check.py says what is asked, and in
+# which order. Red means that one of its lines is RED, or that a step before it failed. GitHub also shows
+# a run as failed when a job finds no machine.
+#
+# It starts only by a push to the one branch named below. What it installs is not that branch but the
+# branch or tag in REF, and COMMIT is the whole commit REF must stand at: change the two together.
+
+on:
+  push:
+    branches: ['trial/plugin-install']
+
+permissions:
+  contents: read
+
+env:
+  REF: cross-platform/aor-comm-mac-release
+  COMMIT: 'c4bc81def1a1e318660f9db3837f4ad02635443b'
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first has an Intel processor, the second Apple's.
+        os: [macos-26-intel, macos-26]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history, because the check asks git for COMMIT and for the tag of an older release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Install the plugin from GitHub and look at what came
+        run: python -B scripts/tests/install_check.py
