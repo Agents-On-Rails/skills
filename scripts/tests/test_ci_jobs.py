@@ -324,7 +324,7 @@ class TheCommittedList(unittest.TestCase):
         jobs = json.loads((PROGRAM.parent / "jobs.json").read_text(encoding="utf-8"))
         for file in sorted({one["file"] for one in jobs}):
             text = (ROOT / ".github" / "workflows" / file).read_text(encoding="utf-8")
-            for asked in (r"/actions/workflows/([^/]+)/runs\?", r"ci_jobs\.py\"? plan --file (\S+)"):
+            for asked in (r"/actions/workflows/([^/]+)/runs\?", r"ci_jobs\.py\"? plan \$all --file (\S+)"):
                 with self.subTest(file, asked=asked):
                     self.assertEqual([file], re.findall(asked, text))
             with self.subTest(file, asked="the name of a test job"):

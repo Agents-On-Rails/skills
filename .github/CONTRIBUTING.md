@@ -25,6 +25,12 @@ literal layer needs a private identifier list that reaches CI as an organisation
 withholds organisation secrets from fork-based pull requests — so on a fork it reports "denylist not
 loaded" and the `gate` job fails. Read the other layers' output; ignore that one line.
 
+That line is the only red by design. The plugin checks need no secret and run on your pull request, on the
+merge of your branch into `main`: on Windows and Ubuntu in `plugin-checks`, on macOS in
+`plugin-checks-mac`. A red `plugin-checks` means a red test, or a step that broke before it. GitHub
+often has no free Mac, so in `plugin-checks-mac` look at two jobs: **no test is red** speaks of the tests,
+and **macOS 15 and 26 each green once** is also red when no machine came, which is not your fault either.
+
 **The merge button is never used.** A maintainer reviews the diff, fetches your branch, merges it on
 `main` through the local git hooks — which run the full gate, literal layer included — and pushes.
 Your commits keep their authorship. This is the only path by which anything reaches `main`, and it
@@ -62,12 +68,12 @@ Read step 4 before you run it.
   Any change to a plugin must raise that plugin's `version` in its `plugin.json`; the gate enforces
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
-  checks, which compare each plugin's smoke test with a committed set of expected results, test what
-  `aor-comm`'s tool does on each system, test the files that `init`, `--as-of` and the smoke test of
-  `aor-kb` write, and test, on Windows only, how `aor-kb` takes `--config`, reads its list of work
-  folders and treats a folder link inside a knowledge base. A change to gate behaviour needs a fixture
-  case that goes red without it, including a positive control: a check that cannot fail is worse than
-  no check.
+  checks, which compare each plugin's smoke test with a committed set of expected results, test
+  `aor-comm`'s tool, test the files that `init`, `--as-of` and the smoke test of `aor-kb` write, and
+  test, on Windows only, how `aor-kb` takes `--config`, reads its list of work folders and treats a
+  folder link inside a knowledge base. A new machine or Python is one line in `jobs.json` and a set in
+  each plugin's `expected.ini`. A change to gate behaviour needs a fixture case that goes red without
+  it, including a positive control: a check that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 
@@ -75,10 +81,11 @@ Read step 4 before you run it.
 
 `aor-kb` is Windows-only; `aor-comm` copies on Windows and macOS, and on Linux it leaves an HTML
 file. The gate and its helpers run on Windows and Linux x64 and throw elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
-gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
-`main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; on Windows
-they expect the plugins' smoke tests to pass, and off Windows that of `aor-kb` to fail and that of
-`aor-comm` to pass, so a green job on any system, Windows included, is no proof that a plugin works.
+gate's fixture suite on Windows and Linux. On a push to `main` or to a branch named
+`cross-platform/**`, on a plugin's release tag, for a pull request to `main` and once a week, CI also
+runs the plugin checks on Windows, Ubuntu and macOS; on Windows they expect the plugins' smoke tests to
+pass, and off Windows that of `aor-kb` to fail and that of `aor-comm` to pass, so a green job on any
+system, Windows included, is no proof that a plugin works.
 
 ## Licence
 

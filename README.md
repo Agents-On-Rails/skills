@@ -313,17 +313,24 @@ its channel. None of these plugins is close to 1.0.
   `v0.1.0-preview` keeps the original layout and the documents that described it.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
-  committed set of expected results, that program's own tests, the sets, the tests of what
-  `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
-  of `aor-kb` write, and tests, which run on Windows only, of how `aor-kb` takes `--config`, reads its
-  list of work folders and treats a folder link inside a knowledge base.
+  committed set of expected results, that program's own tests, the sets, the tests of `aor-comm`'s
+  tool, tests of the files that `init`, `--as-of` and the smoke test of `aor-kb` write, and tests, which
+  run on Windows only, of how `aor-kb` takes `--config`, reads its list of work folders and treats a
+  folder link inside a knowledge base. `jobs.json` there lists the machines and Pythons they run on, and
+  `ci_jobs.py` says which of them a run still has to start.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
-- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
-  `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
-  branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
-  pass, and off Windows they expect that of `aor-kb` to fail and that of `aor-comm` to pass: a green
-  job on any system, Windows included, says that nothing moved, not that a plugin works.
+- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows and Ubuntu, and
+  `.github/workflows/plugin-checks-mac.yml` runs them on macOS. Both start on a push to `main` or to a
+  branch named `cross-platform/**`, on a plugin's release tag, for a pull request to `main`, and once a
+  week. A run leaves out what is already green for the same commit, but the weekly one leaves out
+  nothing. On Windows they expect the smoke tests to pass, and off Windows they expect that of `aor-kb`
+  to fail and that of `aor-comm` to pass: a green job on any system, Windows included, says that nothing
+  moved, not that a plugin works.
+- GitHub often has no free Mac, and then counts the run as failed. Two last jobs of the Mac file say
+  what a red run means: **no test is red** is red when a test is, or when the run's plan broke or was not
+  carried out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on
+  an Apple chip for that commit. A release waits for both.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
@@ -393,7 +400,7 @@ contains a listed identifier is reported only as a count, and the name is withhe
 **Maintaining requires Windows or Linux.** The scanner fetcher and the gate both resolve a pinned
 binary for Windows x64 or Linux x64 and throw on anything else, so the gate cannot run on macOS, and
 CI runs it on neither macOS nor any arm64 host. (The plugin checks, which do not use the gate, do run
-on arm64 macOS machines, on `cross-platform/**` branches.) The platform test looks at the operating
+on arm64 macOS machines.) The platform test looks at the operating
 system only and never at the architecture, so on an arm64 machine the fetch takes the x64 branch,
 downloads the x64 binary and **passes both hash checks** — the pins are on the x64 artefact. Whether it
 then runs is up to your emulation layer. Untested here; treat arm64 as unsupported rather than as

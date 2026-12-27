@@ -22,7 +22,16 @@ name: plugin-checks-mac
 
 on:
   push:
-    branches: ['cross-platform/**']
+    branches: [main, 'cross-platform/**']
+    # A release of a plugin, for example aor-comm--v0.1.5.
+    tags: ['aor-*--v*']
+  # This tests the merge of the branch into main, which is a commit of its own, so nothing is left out.
+  pull_request:
+    branches: [main]
+  # Once a week, with nothing left out, because machines, Pythons and libraries change by themselves.
+  # An hour after plugin-checks.yml.
+  schedule:
+    - cron: '23 5 * * 1'
 
 permissions:
   contents: read
@@ -68,7 +77,9 @@ jobs:
           for run in $runs; do
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100" > "jobs/$run.json"
           done
-          python -B "$GITHUB_WORKSPACE/scripts/tests/ci_jobs.py" plan --file plugin-checks-mac.yml --sha "$GITHUB_SHA" --runs runs.json --jobs jobs --output "$GITHUB_OUTPUT"
+          all=
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then all=--all; fi
+          python -B "$GITHUB_WORKSPACE/scripts/tests/ci_jobs.py" plan $all --file plugin-checks-mac.yml --sha "$GITHUB_SHA" --runs runs.json --jobs jobs --output "$GITHUB_OUTPUT"
 
   smoke:
     needs: plan
