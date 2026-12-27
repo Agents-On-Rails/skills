@@ -58,7 +58,7 @@ def _incompressible_png(min_bytes: int) -> bytes:
         side *= 2
 
 # Characters SKILL.md advertises as passing through exactly. NOT representable in
-# cp1252 -- which is the locale encoding on the Windows box this skill targets.
+# cp1252 -- which is the locale encoding of many Windows machines.
 NON_CP1252 = "⚠→⇒"  # warning sign, right arrow, double right arrow
 CP1252_SAFE = "—æøå"  # em dash, Danish ae/oe/aa
 # Undefined in cp1252, so decoding it as cp1252 yields a lone surrogate under
@@ -72,9 +72,9 @@ def _run(*args: str, stdin: bytes | None = None, encoding: str = "cp1252") -> su
     PYTHONIOENCODING pins stdin/stdout/stderr; PYTHONUTF8=0 is needed as well,
     because if the parent was started with -X utf8 the child inherits UTF-8 mode
     and masks the very thing under test. Together they make these tests
-    deterministic and machine-independent rather than dependent on this box's
-    locale -- the defect reproduces on a clean env here, but pinning means the
-    tests stay valid if UTF-8 mode ever becomes the interpreter default.
+    deterministic and machine-independent rather than dependent on the locale of
+    the machine they run on, and they stay valid where UTF-8 mode is the
+    interpreter's default.
     """
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = encoding
@@ -141,7 +141,7 @@ class TestOutputEncoding(_DraftCase):
     def test_cp1252_safe_characters_are_emitted_as_utf8(self) -> None:
         """Danish and the em dash were never part of the bug -- but the fix
         changes the stream they are written to, so pin that it made them UTF-8
-        rather than leaving them cp1252. These are what this operator writes.
+        rather than leaving them cp1252.
         """
         self._write(f"# Overskrift\n\n{CP1252_SAFE}\n")
         proc = _run(str(self.draft), "--print")
@@ -385,14 +385,13 @@ class TestImageBindingIsAnArgvBoundary(_DraftCase):
         self.assertNotIn(b"Traceback", proc.stderr)
 
     def test_a_large_bound_file_is_accepted_and_the_note_fires(self) -> None:
-        """Replaces the over-the-cap refusal test, deleted with the cap on 2026-07-30.
+        """There is no size cap, and a large image does not pass in silence.
 
-        Two properties in one run, because they are the same behaviour change: a
-        payload past the old cap now SUCCEEDS on the argv path (which had its own
-        size guard, so the removal had to reach it), and going past the largest
-        end-to-end verified payload produces a NOTE rather than silence. The note
-        is the whole reason the removal is safe to ship -- 'observe issues in the
-        real world' needs something capable of producing an observation.
+        Two properties in one run. A large file given with --image SUCCEEDS: the
+        test asserts the image in the output, because the absence of a refusal would
+        also be true of a test pointed at the wrong thing. And above the largest
+        size that was tried end to end a NOTE appears, so that a problem with a
+        larger image can be traced to its size.
         """
         from teamsfmt.images import VERIFIED_IMAGE_BYTES  # noqa: PLC0415
 

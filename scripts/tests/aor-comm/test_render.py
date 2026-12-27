@@ -213,7 +213,7 @@ class TestWrappedListItems(unittest.TestCase):
         self.assertEqual(html, "<ul><li>a</li></ul><p>not in the list</p>")
 
     def test_another_block_construct_under_a_list_item_still_starts_its_own_block(self) -> None:
-        """The fourth case, absent from the three-way split the fix was specified as.
+        """A line under a list item is not always a continuation of that item.
 
         A heading, rule, quote or fence written directly under a list item -- no
         blank line -- must still be that block. Treating every non-marker line as a
@@ -433,7 +433,7 @@ class TestHighlightPinsBothColours(unittest.TestCase):
         self.assertIn("color: #242424", html)
 
     def test_the_style_comes_from_one_definition(self) -> None:
-        """Two copies of one style string is how this lane's docs drifted before."""
+        """What is rendered carries the text of HIGHLIGHT_STYLE, so the two cannot drift apart."""
         from teamsfmt.render import HIGHLIGHT_STYLE  # noqa: PLC0415
 
         self.assertIn(HIGHLIGHT_STYLE, render("==urgent=="))

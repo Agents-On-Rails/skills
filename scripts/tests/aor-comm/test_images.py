@@ -111,12 +111,13 @@ class TestTypeIsTakenFromTheBytes(unittest.TestCase):
 
 
 class TestSizeIsNotCapped(unittest.TestCase):
-    """The 2 MB policy cap was removed on 2026-07-30 (operator decision).
+    """There is no size cap; the "old cap" in the names below was one of 2 MB.
 
-    These replace three refusal tests. They exist because removing a limit is only
-    verifiable by ABSENCE otherwise -- "no exception was raised" is equally true of a
-    working change and of a test pointed at the wrong thing. So assert the positive:
-    a large image goes all the way through and comes out intact.
+    That a limit is not there shows only by ABSENCE otherwise -- that no exception was
+    raised is equally true of working code and of a test pointed at the wrong thing.
+    So assert the positive: a large image goes all the way through and comes out
+    whole. (That a note appears above the largest size that was tried is tested in
+    test_cli.)
     """
 
     @staticmethod
