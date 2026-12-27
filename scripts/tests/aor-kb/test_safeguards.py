@@ -26,13 +26,14 @@
    The command that adds a folder refuses one that a line cannot hold, writes nothing when a line of the
    list stops the tool, and does not call a folder protected that the list does not block afterwards.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
-   tool says that it was not read. No test here holds that for --as-of or for --changed --hook, where such
-   a file is still read. With --changed --hook, as a commit hook calls it, a line that names the file says
-   instead that it may still have been read. When the tool cannot find out where a file leads,
-   "kb_lint.py check" does not pass. A linked folder inside the claims folder is tested on Windows only:
-   elsewhere the tools' walk of the claims folder does not go into one, so nothing there would find the
-   file behind it. A link to a single file is tested on macOS and Linux only. What a commit hook does with
-   a staged link on macOS and Linux is not tested.
+   tool says that it was not read. No test here holds that for --as-of, where such a file is still read.
+   With --changed --hook, as a commit hook calls it, the same holds, and "check" and "fix" refuse a commit
+   that holds such a file, say how to leave it out, and write nothing. One that was committed earlier does
+   not refuse a commit by itself. When the tool cannot find out where a file leads, "kb_lint.py check" does
+   not pass. A linked folder inside the claims folder is tested on Windows only: elsewhere the tools' walk
+   of the claims folder does not go into one, so nothing there would find the file behind it. A link to a
+   single file is tested on macOS and Linux only. There, what a commit hook does with a staged link is
+   tested for a link to a single file, and not for one to a folder.
 4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
    or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
    system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for
@@ -1009,8 +1010,10 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
 
 
 class TheCommitHook(InAFolderOfItsOwn):
-    """What the tool says of a foreign file when a commit hook calls it. There it may read the file, so it
-    must not say that it did not."""
+    """What the tool does with a foreign file when a commit hook calls it. It leaves the file out and says
+    so in one line. "check" and "fix" refuse a commit that holds one; one that was committed earlier is no
+    reason to refuse. The foreign file is staged through a linked folder on Windows, and is a link to a
+    single file on macOS and Linux."""
 
     def committed(self, base, *files):
         self.git(base, "init", "-q", "-b", "main")

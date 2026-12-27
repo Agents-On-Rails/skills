@@ -224,7 +224,9 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   command's (`fix … | tee` reports the `tee`). That fix judges the commit from the
   index and writes only files whose working tree equals their staged copy. If a file it must write has
   unstaged changes, it writes nothing there, exits 1 and names the file; stage or stash that file, then
-  commit again. As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
+  commit again. Both `check` and `fix` under `--changed --hook` also refuse a commit that holds a file
+  which a link takes out of the knowledge base, name the file, and say how to leave it out of the commit.
+  As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
   fixable finding. To clear it, run `kb-lint fix --changed --hook`, stage exactly the files it names, and
   commit again; a plain `kb-lint fix` has no working-tree rule and can write into a file that holds
   someone else's unstaged edits. **A hook can widen a commit.** The fix writes into
