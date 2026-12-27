@@ -426,7 +426,8 @@ class TheCommittedSets(unittest.TestCase):
     PLUGINS = ("aor-kb", "aor-comm")
     # The system of each machine the workflows use, written down here a second time on purpose.
     MACHINES = {"windows-2025-vs2026": "win32", "ubuntu-24.04": "linux", "ubuntu-26.04": "linux",
-                "macos-15": "darwin", "macos-26": "darwin"}
+                "macos-15": "darwin", "macos-26": "darwin", "macos-15-intel": "darwin",
+                "macos-26-intel": "darwin", "xcode-27": "darwin"}
 
     def setUp(self):
         # Loaded here and not at the top, so that a runner that ends the process fails a test. No bytecode

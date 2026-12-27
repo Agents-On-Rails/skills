@@ -37,7 +37,7 @@ WRONG_SYSTEM = 17       # the machine's name does not fit the system this runs o
 LIBRARY_MISSING = 18    # a library the plugin needs cannot be imported
 SETS_UNREADABLE = 19    # expected.ini is missing or is not written as it must be
 
-SYSTEMS = {"windows": "win32", "ubuntu": "linux", "macos": "darwin"}
+SYSTEMS = {"windows": "win32", "ubuntu": "linux", "macos": "darwin", "xcode": "darwin"}
 PARTS = ("failed", "passed", "not run")
 KEYS = PARTS + ("exit status", "summary line", "image", "source")
 SUMMARIES = ("GREEN", "RED", "none")
