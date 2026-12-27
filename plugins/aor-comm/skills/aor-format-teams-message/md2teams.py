@@ -10,8 +10,8 @@
 Exit codes:
     0  clipboard set (or --print/--capabilities succeeded)
     1  refused or failed: the draft uses something Teams cannot render, a file or an --image
-       binding cannot be used, or the clipboard could not be written or failed its check; the
-       tool says which
+       binding cannot be used, the clipboard could not be written, or the CF_HTML the tool
+       built failed its self-check; the tool says which
     2  usage error
     4  the draft is fine, but nothing was copied: this tool cannot copy on this system, or
        the copy failed on macOS. The message was left as an HTML file to copy from by hand,
@@ -64,8 +64,8 @@ _COPIES_ON = ("win32", "darwin")
 _ON_WINDOWS = ("win32", "cygwin", "msys")
 
 # "Nothing was copied here" has a status of its own. Before it had one, a caller could not tell
-# "this cannot run here" from 1, "your draft was refused" -- and at 1 an agent is told to fix
-# the Markdown and run again, which mends nothing when the system is the reason.
+# "this cannot run here" from 1, "refused or failed" -- and at 1 an agent whose draft was refused
+# is told to fix the Markdown and run again, which mends nothing when the system is the reason.
 _NOTHING_COPIED = 4
 
 _NOT_COPIED_HERE = "NOT COPIED -- this tool cannot copy on this system ({system})"
@@ -504,7 +504,7 @@ def _copy_on_windows(fragment: str, images: list) -> int:
     # teamsfmt/winclip.py loads user32 and kernel32 when it is imported, through a class that
     # Python has on Windows only. Imported at the top, it made every call of this tool crash
     # off Windows -- --help, --capabilities and --print too, which need no clipboard -- and
-    # the crash ended with exit status 1, the status that means "your draft was refused".
+    # the crash ended with exit status 1, the status that a refused draft has as well.
     from teamsfmt.winclip import (
         CF_UNICODETEXT,
         ClipboardError,

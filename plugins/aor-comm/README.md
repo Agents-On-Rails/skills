@@ -24,13 +24,14 @@ sends a message, uploads a file or attaches anything.
 
 ## Using it
 
-Write Markdown and run one command. If it says "Copied.", paste:
+Write Markdown and run this command. If it says "Copied.", paste into Teams.
 
 ```
 python <plugin-root>/skills/aor-format-teams-message/md2teams.py <file.md>
 ```
 
-On macOS and Linux write `python3` where these commands say `python`.
+On macOS and Linux write `python3` where these commands say `python`, if that is the name your
+Python has.
 
 The vocabulary it targets is **verified by live round trip** — clipboard, paste, send, then read
 the rendered message back — rather than taken from documentation. Microsoft publishes no allowlist

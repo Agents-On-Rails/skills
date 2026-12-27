@@ -11,8 +11,8 @@ disk by a copy.
 The clipboard is not read back here. The script itself throws where the system refuses the
 data, and osascript then ends with a status other than 0, which is raised as this module's
 error. The error holds that status and what osascript wrote to standard error, so that the
-tool can say why a copy failed and not only that it did. It also says whether the program was
-started at all, because the script empties the clipboard before it writes.
+tool can say why a copy failed and not only that it did. It also says whether the program is
+known to have been started, because the script empties the clipboard before it writes.
 """
 
 from __future__ import annotations
