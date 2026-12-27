@@ -317,7 +317,7 @@ its channel. None of these plugins is close to 1.0.
   tool, tests of the files that `init`, `--as-of` and the smoke test of `aor-kb` write, and tests, which
   run on Windows only, of how `aor-kb` takes `--config`, reads its list of work folders and treats a
   folder link inside a knowledge base. `jobs.json` there lists the machines and Pythons they run on, and
-  `ci_jobs.py` says which of them a run still has to start.
+  `ci_jobs.py` says which of them a run still has to start; `install_check.py` is described below.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows and Ubuntu, and
@@ -331,6 +331,10 @@ its channel. None of these plugins is close to 1.0.
   what a red run means: **no test is red** is red when a test is, or when the run's plan broke or was not
   carried out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on
   an Apple chip for that commit. A release waits for both.
+- `.github/workflows/plugin-install.yml` starts on the same occasions and installs both plugins with Claude
+  Code on Windows, Ubuntu and macOS, where nobody has signed in; `scripts/tests/install_check.py` then
+  compares the installed files with the commit they must come from. For a pull request it installs from
+  the checkout and not from GitHub, which shows less.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 

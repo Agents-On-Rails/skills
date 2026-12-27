@@ -30,6 +30,8 @@ merge of your branch into `main`: on Windows and Ubuntu in `plugin-checks`, on m
 `plugin-checks-mac`. A red `plugin-checks` means a red test, or a step that broke before it. GitHub
 often has no free Mac, so in `plugin-checks-mac` look at two jobs: **no test is red** speaks of the tests,
 and **macOS 15 and 26 each green once** is also red when no machine came, which is not your fault either.
+`plugin-install`, which installs both plugins from that merge with Claude Code, has no such job: there a
+Mac job that was cancelled before its first step is one that no machine came for.
 
 **The merge button is never used.** A maintainer reviews the diff, fetches your branch, merges it on
 `main` through the local git hooks — which run the full gate, literal layer included — and pushes.
@@ -71,9 +73,10 @@ Read step 4 before you run it.
   checks, which compare each plugin's smoke test with a committed set of expected results, test
   `aor-comm`'s tool, test the files that `init`, `--as-of` and the smoke test of `aor-kb` write, and
   test, on Windows only, how `aor-kb` takes `--config`, reads its list of work folders and treats a
-  folder link inside a knowledge base. A new machine or Python is one line in `jobs.json` and a set in
-  each plugin's `expected.ini`. A change to gate behaviour needs a fixture case that goes red without
-  it, including a positive control: a check that cannot fail is worse than no check.
+  folder link inside a knowledge base; and the install check, which installs both plugins with Claude
+  Code and compares the files. A new machine or Python for the plugin checks is one line in `jobs.json`
+  and a set in each plugin's `expected.ini`. A change to gate behaviour needs a fixture case that goes
+  red without it, including a positive control: a check that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 

@@ -88,7 +88,8 @@ jobs:
     strategy:
       fail-fast: false
       # GitHub runs at most five macOS jobs at a time, and ends one that has waited too long for a machine.
-      # With five at a time here, a job's wait begins when its turn comes.
+      # With five at a time here, a job's wait begins when its turn comes, unless another run, such as one
+      # of plugin-install, asks for Macs at the same time.
       max-parallel: 5
       matrix:
         # Each machine is named by its version, never by a -latest name, because a set belongs to the
