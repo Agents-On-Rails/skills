@@ -3,11 +3,12 @@
 
     python scripts/tests/test_ci_jobs.py
 
-Standard library only, no network. TheCommittedList reads the committed jobs.json. Every other test writes
-made-up answers of GitHub into a temporary folder, starts the program beside this file as a workflow does,
-and reads its exit status and what it printed.
+Standard library only, no network. TheCommittedList reads the committed jobs.json and the workflow
+files it names. Every other test writes made-up answers of GitHub into a temporary folder, starts the
+program beside this file as a workflow does, and reads its exit status and what it printed.
 """
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -318,6 +319,16 @@ class TheCommittedList(unittest.TestCase):
                 self.assertEqual(YES, done.returncode, said)
                 self.assertIn("jobs=" + json.dumps([{"os": one["os"], "python": one["python"]}
                                                     for one in jobs if one["file"] == file]), said.splitlines())
+
+    def test_each_workflow_file_asks_for_its_own_jobs_and_names_them_as_the_program_does(self):
+        jobs = json.loads((PROGRAM.parent / "jobs.json").read_text(encoding="utf-8"))
+        for file in sorted({one["file"] for one in jobs}):
+            text = (ROOT / ".github" / "workflows" / file).read_text(encoding="utf-8")
+            for asked in (r"/actions/workflows/([^/]+)/runs\?", r"ci_jobs\.py\"? plan --file (\S+)"):
+                with self.subTest(file, asked=asked):
+                    self.assertEqual([file], re.findall(asked, text))
+            with self.subTest(file, asked="the name of a test job"):
+                self.assertEqual(1, text.count("\n    name: ${{ matrix.os }} py${{ matrix.python }}\n"))
 
 
 if __name__ == "__main__":

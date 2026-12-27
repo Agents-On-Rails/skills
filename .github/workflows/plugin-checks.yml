@@ -8,10 +8,14 @@ name: plugin-checks
 # part of a set is not what came, and also when a test fails, be it one of the runner's own tests,
 # one of the tests of aor-comm's tool, one of the tests of the files that init,
 # --as-of and the smoke test of aor-kb write, or, on Windows, one of the tests of what aor-kb does with
-# --config, the list of work folders and links. GitHub also shows the run as failed when a job finds no
-# machine, so the run's colour alone does not say that a set differed.
+# --config, the list of work folders and links.
 #
-# There is no concurrency group on purpose: a newer push must not cancel a red run somebody has to read.
+# This file holds the machines with Windows and Linux, plugin-checks-mac.yml those with macOS. GitHub has
+# so far found a machine for every job of this file, so its colour speaks of the tests alone.
+#
+# Which jobs there are stands in scripts/tests/jobs.json. The job "plan" leaves out each one that is
+# already green for this commit in another run of this file, and names that run; scripts/tests/ci_jobs.py
+# says how it decides. So a second run of one commit asks only for what is missing.
 
 on:
   push:
@@ -20,30 +24,60 @@ on:
 permissions:
   contents: read
 
+# The runs of one commit go one after the other, so that each can see what the one before it showed.
+# Another commit has another group, and nothing is cancelled: a newer push must not cancel a red run
+# somebody has to read. "queue: max" lets a third run wait too, where it would else take the place of the
+# one that waits already.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      left_out: ${{ steps.plan.outputs.left_out }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: The tests of the program that plans
+        run: python -B scripts/tests/test_ci_jobs.py
+      - name: Which jobs still have to run for this commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir jobs
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/plugin-checks.yml/runs?head_sha=$GITHUB_SHA&per_page=100" > runs.json
+          runs=$(python -c "import json; print(*[run['id'] for page in json.load(open('runs.json', encoding='utf-8')) for run in page['workflow_runs']])")
+          for run in $runs; do
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100" > "jobs/$run.json"
+          done
+          python -B "$GITHUB_WORKSPACE/scripts/tests/ci_jobs.py" plan --file plugin-checks.yml --sha "$GITHUB_SHA" --runs runs.json --jobs jobs --output "$GITHUB_OUTPUT"
+
   smoke:
+    needs: plan
+    # An empty matrix would be an error, so a run with nothing left to do starts no test job.
+    if: needs.plan.outputs.jobs != '[]'
     strategy:
       fail-fast: false
       matrix:
         # Each machine is named by its version, never by a -latest name, because a set belongs to the
         # image it was measured on. Python 3.9 is on ubuntu-24.04 because setup-python offers no 3.9
         # for ubuntu-26.04.
-        include:
-          - { os: windows-2025-vs2026, python: '3.9' }
-          - { os: windows-2025-vs2026, python: '3.10' }
-          - { os: windows-2025-vs2026, python: '3.11' }
-          - { os: windows-2025-vs2026, python: '3.12' }
-          - { os: windows-2025-vs2026, python: '3.15' }
-          - { os: ubuntu-24.04, python: '3.9' }
-          - { os: ubuntu-26.04, python: '3.10' }
-          - { os: ubuntu-26.04, python: '3.11' }
-          - { os: ubuntu-26.04, python: '3.12' }
-          - { os: ubuntu-26.04, python: '3.15' }
-          - { os: macos-15, python: '3.9' }
-          - { os: macos-15, python: '3.10' }
-          - { os: macos-15, python: '3.11' }
-          - { os: macos-15, python: '3.12' }
-          - { os: macos-15, python: '3.15' }
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     name: ${{ matrix.os }} py${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -66,9 +100,9 @@ jobs:
       - name: The tests of what aor-comm does on each system
         if: ${{ !cancelled() }}
         run: |
-          case "${{ matrix.os }}" in
-            macos-*) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
-            *)       python -B scripts/tests/aor-comm/test_md2teams.py ;;
+          case "$RUNNER_OS" in
+            macOS) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
+            *)     python -B scripts/tests/aor-comm/test_md2teams.py ;;
           esac
       # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli.
       - name: The tests of aor-comm's command line, images, rendering and Windows clipboard format
