@@ -3,7 +3,7 @@
 
     python scripts/tests/ci_jobs.py plan --file plugin-checks.yml --sha <commit> --runs runs.json --jobs <folder>
     python scripts/tests/ci_jobs.py plan --file plugin-checks.yml --all
-    python scripts/tests/ci_jobs.py red  --plan-result success --planned '<list>' --run-jobs jobs.json
+    python scripts/tests/ci_jobs.py red  --plan-result success --planned '<list>' --last-red '<list>' --run-jobs jobs.json
     python scripts/tests/ci_jobs.py seen --left-out '<list>' --run-jobs jobs.json
 
 scripts/tests/jobs.json lists the jobs: the workflow file each belongs to, its machine and its Python.
@@ -12,21 +12,33 @@ plan  prints the jobs of one workflow file that still have to run for one commit
       its newest result that came from a machine, over all runs of that file for that commit, is
       `success`; each job left out is named with the run that has it. Runs that a pull request started do
       not count, because they tested the merge and not the commit. --all leaves out nothing.
-      With --output the two lists are also written there as `jobs=...` and `left_out=...`.
+      Beside the jobs to run and those left out it hands on a third list, last_red: each job to run whose
+      newest result from a machine, over the same runs, was not green, with the run that has it. With --all
+      this list is empty unless the runs are given too.
+      With --output the three lists are also written there as `jobs=...`, `left_out=...` and `last_red=...`.
 red   asks whether a red run means a red test. It is red when the plan did not end well, when a planned job
       is missing or has not ended, and when a test job that had a machine did not end in success. It stays
-      green for a job that GitHub gave no machine.
+      green for a job without a machine, unless that job stands in last_red: then its newest result from a
+      machine is still a red one, and the line names the run. A job that had a machine in this run is judged
+      by this run alone.
 seen  asks whether macOS 15 and macOS 26 were each seen green on an Apple chip, in this run or in a run that
       the plan named.
+
+last_red and left_out are what plan knew when it ran, and "Re-run failed jobs" does not run plan again. So for
+a commit with several runs the newest run is the one to read.
 
 This program never asks the network. It reads what GitHub answered to
 `gh api --paginate --slurp ".../actions/workflows/<file>/runs?head_sha=<commit>&per_page=100"` and to
 `gh api --paginate --slurp ".../actions/runs/<run>/jobs?filter=all&per_page=100"`; for plan the second kind
 lies in one folder, one <run>.json for each run. filter=all brings the jobs of every attempt.
 
-A job without a machine is one that GitHub ended itself after a wait: `cancelled`, with no name of a runner
-and no step. Any other mixture counts as red. Exit 0 is yes, exit 1 is no, and exit 3 means that something
-could not be read, which is never taken for "all green". Standard library only, for Python 3.9 and later.
+A job without a machine is `cancelled`, with no name of a runner and no step: GitHub ended it after a wait. One
+that was still waiting when a person cancelled the run would probably look the same; nobody has tried it. Any
+other mixture counts as red.
+
+Exit statuses. plan: 0 when it handed the lists on. red: 0 when no job is red, 1 when one is or the plan did
+not end well. seen: 0 when both were seen green, 1 when one was not. Each of the three: 3 when something could
+not be read, which is never taken for "all green". Standard library only, for Python 3.9 and later.
 """
 import argparse
 import json
@@ -134,9 +146,9 @@ def newest(jobs):
 def plan(args):
     jobs = jobs_of(args.list, args.file)
     results = {}
-    if not args.all:
+    if args.runs or args.jobs or not args.all:
         if not (args.sha and args.runs and args.jobs):
-            raise Unreadable("plan needs --sha, --runs and --jobs, or --all")
+            raise Unreadable("plan needs --sha, --runs and --jobs together, or --all without --runs and --jobs")
         for run in pages(args.runs, "workflow_runs", ("id", "event", "head_sha")):
             if run["head_sha"] != args.sha:
                 print("not counted: run %s, of another commit" % run["id"])
@@ -145,17 +157,19 @@ def plan(args):
             else:
                 for name, found in test_jobs(Path(args.jobs) / ("%s.json" % run["id"])).items():
                     results.setdefault(name, []).extend(dict(job, run=run["id"]) for job in found)
-    to_run, left_out = [], []
+    to_run, left_out, last_red = [], [], []
     for job in jobs:
         last = newest(results.get(name_of(job), []))
-        if last and kind(last) == "green":
+        if last and kind(last) == "green" and not args.all:
             left_out.append({"os": job["os"], "python": job["python"], "run": last["run"]})
             print("left out: %s, green in run %s" % (name_of(job), last["run"]))
         else:
             to_run.append({"os": job["os"], "python": job["python"]})
+            if last and kind(last) != "green":
+                last_red.append({"os": job["os"], "python": job["python"], "run": last["run"]})
             print("to run:   %s%s" % (name_of(job), ", %s in run %s" % (last["conclusion"], last["run"]) if last else ""))
     print("%d to run, %d left out, %d in all" % (len(to_run), len(left_out), len(jobs)))
-    lines = "jobs=%s\nleft_out=%s\n" % (json.dumps(to_run), json.dumps(left_out))
+    lines = "jobs=%s\nleft_out=%s\nlast_red=%s\n" % tuple(json.dumps(one) for one in (to_run, left_out, last_red))
     print(lines, end="")
     if args.output:
         with open(args.output, "a", encoding="utf-8", newline="\n") as out:
@@ -168,6 +182,8 @@ def red(args):
         print("RED: the job that plans ended with '%s', so nothing says which tests had to run" % args.plan_result)
         return RED
     planned = [name_of(job) for job in list_of(parsed(args.planned, "--planned"), ("os", "python"), "--planned")]
+    last_red = list_of(parsed(args.last_red, "--last-red"), ("os", "python", "run"), "--last-red")
+    red_in = {name_of(job): job["run"] for job in last_red}
     came = test_jobs(args.run_jobs)
     bad = 0
     for name in planned + sorted(set(came) - set(planned)):
@@ -179,8 +195,10 @@ def red(args):
             says = "RED: has not ended"
         elif last:
             says = "ok: green" if kind(last) == "green" else "RED: had a machine, or half of one, and ended with '%s'" % last["conclusion"]
+        elif name in red_in:
+            says = "RED: it had no machine here, and when it last had one, in run %s, it was not green" % red_in[name]
         else:
-            says = "ok: no test is red here, because GitHub gave no machine"
+            says = "ok: no test is red here, because it had no machine: GitHub ended the wait, or perhaps a person cancelled the run"
         bad += says.startswith("RED")
         print("%-28s %s" % (name, says))
     print("RED: %d of these jobs" % bad if bad else "no test is red; %d jobs planned" % len(planned))
@@ -211,11 +229,12 @@ def main():
     one.add_argument("--sha", help="the commit")
     one.add_argument("--runs", help="GitHub's answer: the runs of that file for that commit")
     one.add_argument("--jobs", help="a folder with GitHub's answer for each of those runs, <run>.json")
-    one.add_argument("--all", action="store_true", help="leave out nothing")
-    one.add_argument("--output", help="a file to add the two lists to, as GITHUB_OUTPUT wants them")
-    one = subs.add_parser("red", help="exit 1 when a test is red, or the plan broke or was not carried out")
+    one.add_argument("--all", action="store_true", help="leave out nothing; with the answers it still names what was red")
+    one.add_argument("--output", help="a file to add the three lists to, as GITHUB_OUTPUT wants them")
+    one = subs.add_parser("red", help="exit 1 when a job is red, or the plan broke or was not carried out")
     one.add_argument("--plan-result", required=True, help="how the job that plans ended")
     one.add_argument("--planned", required=True, help="the list `jobs` that plan gave")
+    one.add_argument("--last-red", required=True, help="the list `last_red` that plan gave")
     one.add_argument("--run-jobs", required=True, help="GitHub's answer: the jobs of this run")
     one = subs.add_parser("seen", help="exit 1 unless macOS 15 and 26 each have a green job")
     one.add_argument("--left-out", required=True, help="the list `left_out` that plan gave")

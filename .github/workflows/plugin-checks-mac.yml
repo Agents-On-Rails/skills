@@ -5,9 +5,14 @@ name: plugin-checks-mac
 # tell the two apart:
 #
 #   "no test is red"                     red means a red test, or a plan that broke or was not carried out.
+#                                        A job that had no machine now, and was not green when it last had
+#                                        one for this commit, counts as red too.
 #   "macOS 15 and 26 each green once"    red means that for one of the two no job has yet been green on an
 #                                        Apple chip for this commit; when the first is green, that is
 #                                        because no machine came.
+#
+# A job that was still waiting when a person cancelled the run would probably look to both like one that
+# GitHub ended; nobody has tried it.
 #
 # A release waits for both to be green. "Re-run failed jobs" asks for the missing machines again.
 #
@@ -55,6 +60,7 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       left_out: ${{ steps.plan.outputs.left_out }}
+      last_red: ${{ steps.plan.outputs.last_red }}
     defaults:
       run:
         shell: bash
@@ -164,9 +170,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLAN_RESULT: ${{ needs.plan.result }}
           PLANNED: ${{ needs.plan.outputs.jobs }}
+          LAST_RED: ${{ needs.plan.outputs.last_red }}
         run: |
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/jobs.json"
-          python -B scripts/tests/ci_jobs.py red --plan-result "$PLAN_RESULT" --planned "$PLANNED" --run-jobs "$RUNNER_TEMP/jobs.json"
+          python -B scripts/tests/ci_jobs.py red --plan-result "$PLAN_RESULT" --planned "$PLANNED" --last-red "$LAST_RED" --run-jobs "$RUNNER_TEMP/jobs.json"
 
   both-seen:
     name: macOS 15 and 26 each green once

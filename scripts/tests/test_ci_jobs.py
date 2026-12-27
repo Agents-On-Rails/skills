@@ -68,8 +68,6 @@ class CiJobsTest(unittest.TestCase):
         for word in words:
             self.assertIn(word, self.said)
 
-
-class Plan(CiJobsTest):
     def run_of(self, number, *jobs, event="push", sha=SHA):
         self.runs[number] = {"id": number, "event": event, "head_sha": sha}
         self.write("%d.json" % number, pages("jobs", list(jobs)))
@@ -79,11 +77,14 @@ class Plan(CiJobsTest):
         self.start("plan", "--file", FILE, "--sha", SHA, "--runs", str(self.root / "runs.json"),
                    "--jobs", str(self.root), "--output", str(self.root / output), *more)
 
-    def planned(self, jobs, left_out):
+
+class Plan(CiJobsTest):
+    def planned(self, jobs, left_out, last_red=()):
         """What was handed on, read as a workflow reads it."""
         self.expect(YES)
         lines = (self.root / "output.txt").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(["jobs=" + json.dumps(jobs), "left_out=" + json.dumps(left_out)], lines, self.said)
+        self.assertEqual(["jobs=" + json.dumps(jobs), "left_out=" + json.dumps(left_out),
+                          "last_red=" + json.dumps(list(last_red))], lines, self.said)
 
     def test_no_run_before_this_one(self):
         self.plan()
@@ -104,6 +105,38 @@ class Plan(CiJobsTest):
         self.run_of(7, job("macos-15 py3.9"), job("macos-26 py3.9"))
         self.plan("--all")
         self.planned([A, B], [])
+
+    def test_all_still_names_what_was_red(self):
+        self.run_of(7, job("macos-15 py3.9", "failure"), job("macos-26 py3.9"))
+        self.run_of(8, without_machine("macos-15 py3.9", at="11:00"))
+        self.plan("--all")
+        self.planned([A, B], [], [dict(A, run=7)])
+
+    def test_all_without_the_answers(self):
+        self.start("plan", "--file", FILE, "--all", "--output", str(self.root / "output.txt"))
+        self.planned([A, B], [])
+
+    def test_all_with_half_of_the_answers_or_with_one_that_cannot_be_read(self):
+        self.write("runs.json", "{")
+        runs, jobs = ("--runs", str(self.root / "runs.json")), ("--jobs", str(self.root))
+        for name, answers in (("no --jobs", ("--sha", SHA, *runs)), ("no --runs", ("--sha", SHA, *jobs)),
+                              ("no --sha", (*runs, *jobs)), ("runs that are no JSON", ("--sha", SHA, *runs, *jobs))):
+            with self.subTest(name):
+                self.start("plan", "--file", FILE, "--all", *answers, "--output", str(self.root / "output.txt"))
+                self.expect(UNREADABLE, "cannot be read")
+                self.assertFalse((self.root / "output.txt").exists(), "something was handed on")
+
+    def test_a_red_job_that_then_got_no_machine_is_handed_on_as_red(self):
+        self.run_of(7, job("macos-15 py3.9", "failure", at="10:00"), job("macos-26 py3.9", at="10:00"))
+        self.run_of(8, without_machine("macos-15 py3.9", at="11:00"))
+        self.plan()
+        self.planned([A], [dict(B, run=7)], [dict(A, run=7)])
+
+    def test_a_red_job_that_was_green_later_is_not_handed_on_as_red(self):
+        self.run_of(7, job("macos-15 py3.9", "failure", at="10:00"))
+        self.run_of(8, job("macos-15 py3.9", at="11:00"))
+        self.plan()
+        self.planned([B], [dict(A, run=8)])
 
     def test_a_job_that_is_not_green_runs_again(self):
         for name, one in (("a red test", job("macos-15 py3.9", "failure")),
@@ -199,9 +232,10 @@ class Plan(CiJobsTest):
 
 
 class Red(CiJobsTest):
-    def red(self, *jobs, planned=(A, B), result="success"):
+    def red(self, *jobs, planned=(A, B), last_red=(), result="success"):
         self.write("run.json", pages("jobs", list(jobs)))
         self.start("red", "--plan-result", result, "--planned", planned if isinstance(planned, str) else json.dumps(planned),
+                   "--last-red", last_red if isinstance(last_red, str) else json.dumps(last_red),
                    "--run-jobs", str(self.root / "run.json"))
 
     def test_both_green(self):
@@ -210,7 +244,29 @@ class Red(CiJobsTest):
 
     def test_a_job_without_a_machine_is_not_red(self):
         self.red(job("macos-15 py3.9"), without_machine("macos-26 py3.9"))
-        self.expect(YES, "GitHub gave no machine")
+        self.expect(YES, "macos-26 py3.9", "it had no machine")
+
+    def test_a_red_test_of_an_earlier_run_is_not_forgotten_when_this_run_gets_no_machine(self):
+        """From the answers to the earlier run, through what plan hands on, to what red says."""
+        self.run_of(7, job("macos-15 py3.9"), job("macos-26 py3.9", "failure"))
+        self.plan()
+        self.expect(YES)
+        lines = (self.root / "output.txt").read_text(encoding="utf-8").splitlines()
+        handed = dict(line.split("=", 1) for line in lines)
+        self.assertIn("last_red", handed, self.said)
+        self.red(without_machine("macos-26 py3.9"), planned=handed["jobs"], last_red=handed["last_red"])
+        self.expect(NO, "in run 7", "RED: 1 of these jobs")
+
+    def test_a_job_that_had_a_machine_is_judged_by_this_run_alone(self):
+        self.red(job("macos-15 py3.9"), job("macos-26 py3.9"), last_red=[dict(B, run=7)])
+        self.expect(YES, "no test is red")
+        self.red(job("macos-15 py3.9"), job("macos-26 py3.9", "timed_out"), last_red=[dict(B, run=7)])
+        self.expect(NO, "ended with 'timed_out'")
+        self.assertNotIn("run 7", self.said)
+
+    def test_the_last_red_result_of_one_job_says_nothing_of_another(self):
+        self.red(job("macos-15 py3.9"), without_machine("macos-26 py3.9"), last_red=[dict(A, run=7)])
+        self.expect(YES, "no test is red")
 
     def test_an_empty_plan_is_green(self):
         self.red(job("plan"), planned=[])
@@ -262,9 +318,20 @@ class Red(CiJobsTest):
             with self.subTest(planned):
                 self.red(job("macos-15 py3.9"), planned=planned)
                 self.expect(UNREADABLE, "--planned")
+        for last_red in ("", "[", "{}", json.dumps([A])):
+            with self.subTest(last_red=last_red):
+                self.red(job("macos-15 py3.9"), planned=[A], last_red=last_red)
+                self.expect(UNREADABLE, "--last-red")
         self.write("run.json", "")
-        self.start("red", "--plan-result", "success", "--planned", "[]", "--run-jobs", str(self.root / "run.json"))
+        self.start("red", "--plan-result", "success", "--planned", "[]", "--last-red", "[]",
+                   "--run-jobs", str(self.root / "run.json"))
         self.expect(UNREADABLE, "run.json")
+
+    def test_it_does_not_start_without_the_list_of_what_was_red(self):
+        self.write("run.json", pages("jobs", []))
+        self.start("red", "--plan-result", "success", "--planned", "[]", "--run-jobs", str(self.root / "run.json"))
+        self.assertNotIn(self.status, (YES, NO), self.said)
+        self.assertIn("--last-red", self.said)
 
 
 class Seen(CiJobsTest):
