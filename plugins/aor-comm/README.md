@@ -1,8 +1,10 @@
 # aor-comm
 
 Preview `0.x`. Communication skills for agents. Today there is one: it drafts a rich Microsoft
-Teams message and puts it on the Windows clipboard ready to paste with a single `Ctrl+V`. It
-prepares the clipboard only — it never sends a message, uploads a file or attaches anything.
+Teams message and puts it on the clipboard. On Windows it is ready to paste with a single `Ctrl+V`;
+on macOS it copies too, but nobody has tried pasting into Teams from there yet; on Linux it leaves
+an HTML file to copy from by hand. It prepares the clipboard or that file, nothing more — it never
+sends a message, uploads a file or attaches anything.
 
 | Skill | What it does |
 |---|---|
