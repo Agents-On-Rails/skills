@@ -2,13 +2,13 @@
 
 Preview `0.x`. Communication skills for agents. Today there is one: it drafts a rich Microsoft
 Teams message and puts it on the clipboard. On Windows it is ready to paste with a single `Ctrl+V`;
-on macOS it copies too, but nobody has tried pasting into Teams from there yet; on Linux it leaves
+on macOS it copies too, but a paste into Teams from there is not yet confirmed; on Linux it leaves
 an HTML file to copy from by hand. It prepares the clipboard or that file, nothing more — it never
 sends a message, uploads a file or attaches anything.
 
 | Skill | What it does |
 |---|---|
-| `aor-format-teams-message` | Turns Markdown into the formatting Teams actually keeps, as tried from Windows — headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images — and writes it to the clipboard, on Windows as `CF_HTML`; on Linux it leaves an HTML file instead. Refuses, naming the construct, rather than silently dropping anything Teams cannot render. |
+| `aor-format-teams-message` | Turns Markdown into the formatting Teams actually keeps, as tried from Windows — headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images — and writes it to the clipboard, on Windows as `CF_HTML`; on Linux it leaves an HTML file instead. Refuses, naming the construct, rather than silently dropping what Teams, as tried from Windows, cannot render. |
 
 ## Requirements
 

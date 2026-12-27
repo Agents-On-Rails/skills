@@ -14,7 +14,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
-| `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, but nobody has tried pasting into Teams from there yet; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste not yet confirmed on this system); on Linux it leaves an HTML file |
+| `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, but a paste into Teams from there is not yet confirmed; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste not yet confirmed on this system); on Linux it leaves an HTML file |
 | `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
 
 ## Before you install
@@ -160,8 +160,9 @@ Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/ski
   `claude plugin marketplace update aor`, then `claude plugin update aor-comm@aor`, then restart.
   Marketplaces you add yourself do not auto-update unless you enable it for them.
 - **To pin** — add the marketplace at a tag before installing:
-  `claude plugin marketplace add Agents-On-Rails/skills@aor-comm--v0.1.0`, then
+  `claude plugin marketplace add Agents-On-Rails/skills@aor-comm--v0.1.5`, then
   `claude plugin install aor-comm@aor`. A marketplace pins to a branch or a tag, never to a commit.
+  On macOS pin `aor-comm` to 0.1.5 or later: earlier versions do not work there.
 - **Confirm it worked** — restart, then `claude plugin list`. You should see `aor-comm@aor` with
   status `✔ enabled` and the version you expect. A running session keeps resolving the copy it
   started with, so the restart is not optional and `plugin list` in a new terminal says nothing
@@ -188,7 +189,7 @@ copilot plugin install aor-kb@aor
   `copilot plugin update aor-comm@aor` refreshes to it whether or not the version has changed. For
   Copilot the tracked branch is the release line and the version string is informational.
 - **To pin** — `copilot plugin marketplace add Agents-On-Rails/skills#aor-comm--v0.1.0` is accepted
-  and the ref is recorded in the profile settings. Its effect on a subsequent install has not been
+  and the ref is recorded in the profile settings (on macOS name `aor-comm--v0.1.5` or later). Its effect on a subsequent install has not been
   confirmed here, so treat Copilot as an unpinned channel unless you have verified otherwise
   yourself.
 - **Confirm it worked** — run `copilot skill list`. It runs in its own process and reads the
@@ -230,8 +231,8 @@ its tool beside its own `SKILL.md`, which is why it installs cleanly this way.
   `--agent`, it defaults to `github-copilot`. `--dir` overrides both.
 - **Updates** — `gh skill update --all` refreshes installed skills; `--dry-run` reports what would
   change without touching anything.
-- **To pin** — `--pin aor-comm--v0.1.0`, or name it as
-  `aor-format-teams-message@aor-comm--v0.1.0`. A pin takes a tag or a commit SHA, and a pinned
+- **To pin** — `--pin aor-comm--v0.1.5`, or name it as
+  `aor-format-teams-message@aor-comm--v0.1.5`. A pin takes a tag or a commit SHA, and a pinned
   install is left alone by `gh skill update` until `--unpin`.
 - **Unpinned resolution is repository-wide, and that will surprise you.** `gh skill install --help`
   states the order as "latest tagged release in the repository, else default branch HEAD". Measured
