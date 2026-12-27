@@ -3,9 +3,12 @@ name: plugin-checks-macos26
 # The same checks as plugin-checks.yml, on macOS 26. GitHub often has no free machine of this kind, so
 # these jobs may wait long or never start. They are in a file of their own, so their result belongs to
 # another run: a failure here turns no job of plugin-checks red. These jobs ask for Apple-chip machines
-# too. For each of the first five pushes (2026-12-23 and 24) some macOS 26 job got a machine while a
-# macos-15 job of plugin-checks waited that GitHub later dropped; whether the two kinds of job draw on
-# the same machines is not shown. A job here still goes red when a set does not hold.
+# too. In each of the first four pushes to `cross-platform/checks` (2026-12-23 and 24) a macOS 26 job
+# got a machine while a macos-15 job of plugin-checks from the same push still waited, which GitHub
+# later dropped; whether the two kinds of job draw on the same machines is not shown. A job here still
+# goes red when a set does not hold, and also when a test fails, be it one of the runner's own tests,
+# one of the tests of what aor-comm does on each system, or one of the tests of the files that init,
+# --as-of and the smoke test of aor-kb write.
 #
 # macos-26 is the image on Apple's chip, as macos-15 is, so that a difference between the two is about
 # macOS and not about the processor. No concurrency group: a newer push must not cancel a red run.
@@ -45,7 +48,7 @@ jobs:
           python -m pip list --disable-pip-version-check
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
-      # The next three run even when a step before them was red, so that one run shows each result.
+      # The next five run even when a step before them was red, so that one run shows each result.
       # On macOS the first of them sets the clipboard of the machine it runs on, and reads it back.
       - name: The tests of what aor-comm does on each system
         if: ${{ !cancelled() }}
@@ -54,6 +57,13 @@ jobs:
             macos-*) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
             *)       python -B scripts/tests/aor-comm/test_md2teams.py ;;
           esac
+      - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
+        if: ${{ !cancelled() }}
+        run: python -B scripts/tests/aor-kb/test_writes.py
+      # Off Windows every test of the next step is skipped, by name: green there, it shows nothing.
+      - name: The tests of what aor-kb does with --config, the list of work folders and links
+        if: ${{ !cancelled() }}
+        run: python -B scripts/tests/aor-kb/test_safeguards.py
       - name: aor-kb against its expected set
         if: ${{ !cancelled() }}
         run: python scripts/tests/run_smoke.py aor-kb ${{ matrix.os }}

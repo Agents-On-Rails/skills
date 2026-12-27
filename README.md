@@ -15,7 +15,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
 | `aor-comm` | 0.1.4 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard ready to paste | Python 3.9 or later. Verified on Windows; what it does on macOS and Linux is under "Before you install" |
-| `aor-kb` | 0.1.8 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
+| `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
 
 ## Before you install
 
@@ -74,8 +74,8 @@ raises on any other platform rather than falling back to an environment variable
 given an explicit path never reaches that guard and may import elsewhere; that is an accident of
 where the check sits, not a supported configuration.) The publish-safety gate and its helpers in
 `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in `scripts/tests/`
-also start on macOS. Off Windows they expect the smoke test of `aor-kb` to fail and that of
-`aor-comm` to pass, and on Windows with Python 3.9 they expect `aor-kb`'s to fail.
+also start on macOS. On Windows they expect both plugins' smoke tests to pass, and off Windows they
+expect that of `aor-kb` to fail and that of `aor-comm` to pass.
 
 ## Install
 
@@ -312,15 +312,17 @@ its channel. None of these plugins is close to 1.0.
   `v0.1.0-preview` keeps the original layout and the documents that described it.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
-  committed set of expected results, that program's own tests, the sets, and the tests of what
-  `aor-comm`'s tool does on each system.
+  committed set of expected results, that program's own tests, the sets, the tests of what
+  `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
+  of `aor-kb` write, and tests, which run on Windows only, of how `aor-kb` takes `--config`, reads its
+  list of work folders and treats a folder link inside a knowledge base.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15, and
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26. Both run only on a push to a
-  branch named `cross-platform/**`, so never on `main`. Off Windows they expect the smoke test of
-  `aor-kb` to fail and that of `aor-comm` to pass, and on Windows they expect the one of `aor-kb` to
-  fail on Python 3.9: a green job there says that nothing moved, not that a plugin works.
+  branch named `cross-platform/**`, so never on `main`. On Windows they expect the smoke tests to
+  pass, and off Windows they expect that of `aor-kb` to fail and that of `aor-comm` to pass: a green
+  job on any system, Windows included, says that nothing moved, not that a plugin works.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 

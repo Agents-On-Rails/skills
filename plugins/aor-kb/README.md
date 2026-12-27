@@ -234,6 +234,6 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   the write but leave the real index without it. A hook can tell by the name in `GIT_INDEX_FILE`: git
   calls the repository's own index `index` (or `index.lock` under `-a` and `-i`), so treat any other name
   as such a commit, which also covers an index the user set.
-- **No POSIX support**, and no cross-platform CI.
+- **No POSIX support.** The repository's CI runs this plugin's smoke test on Windows, Ubuntu and macOS, but only on a push to a branch named `cross-platform/**`, never on `main`; off Windows it expects that test to fail.
 
 MIT licensed — see `LICENSE`.

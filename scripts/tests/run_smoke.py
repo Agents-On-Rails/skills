@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Run a plugin's shipped smoke test and hold what came against the set expected for this job.
+"""Run the smoke test in a plugin's own folder and hold what came against the set expected for this job.
 
     python scripts/tests/run_smoke.py <plugin> <machine>
     python scripts/tests/run_smoke.py aor-kb ubuntu-26.04
 
 <machine> is the name the workflow gives in runs-on; the Python is the one that runs this file. The
 expected sets are in scripts/tests/<plugin>/expected.ini, one section for each machine and Python.
-The smoke test is run unchanged, as `python plugins/<plugin>/smoke-test.py` from the repository root.
+The smoke test is run as it stands in the tree that is checked, unchanged, with
+`python plugins/<plugin>/smoke-test.py` from the repository root.
 
 Exit 0 means that four things are equal to the set: which checks failed, which passed, which never
 ran, and how the smoke test ended (its exit status and its GREEN or RED line). It does not mean that
 the plugin works on this machine: off Windows the smoke test of aor-kb is expected to fail and that of
-aor-comm to pass, and aor-kb's is expected to fail on Windows as well when the Python is 3.9.
+aor-comm to pass. On Windows both are expected to pass.
 
 Standard library only, for Python 3.9 and later. It installs nothing and writes nothing.
 """

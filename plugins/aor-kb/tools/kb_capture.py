@@ -373,7 +373,7 @@ def cmd_init(args):
         if target.is_file():
             kept.append(name)
         else:
-            target.write_text(body, encoding="utf-8", newline="\n")
+            kb_lint.write_utf8(target, body)
             created.append(name)
 
     # Validate rather than assert: report success only about what is now on disk.
