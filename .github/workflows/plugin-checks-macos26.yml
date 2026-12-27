@@ -7,7 +7,7 @@ name: plugin-checks-macos26
 # got a machine while a macos-15 job of plugin-checks from the same push still waited, which GitHub
 # later dropped; whether the two kinds of job draw on the same machines is not shown. A job here still
 # goes red when a set does not hold, and also when a test fails, be it one of the runner's own tests,
-# one of the tests of what aor-comm does on each system, or one of the tests of the files that init,
+# one of the tests of aor-comm's tool, or one of the tests of the files that init,
 # --as-of and the smoke test of aor-kb write.
 #
 # macos-26 is the image on Apple's chip, as macos-15 is, so that a difference between the two is about
@@ -48,7 +48,7 @@ jobs:
           python -m pip list --disable-pip-version-check
       - name: The runner's own tests
         run: python -B scripts/tests/test_run_smoke.py
-      # The next five run even when a step before them was red, so that one run shows each result.
+      # The next six run even when a step before them was red, so that one run shows each result.
       # On macOS the first of them sets the clipboard of the machine it runs on, and reads it back.
       - name: The tests of what aor-comm does on each system
         if: ${{ !cancelled() }}
@@ -57,6 +57,11 @@ jobs:
             macos-*) python -B scripts/tests/aor-comm/test_md2teams.py --real-clipboard ;;
             *)       python -B scripts/tests/aor-comm/test_md2teams.py ;;
           esac
+      # Off Windows the nine tests of test_winclip are skipped, by name, and one of test_cli.
+      - name: The tests of aor-comm's command line, images, rendering and Windows clipboard format
+        if: ${{ !cancelled() }}
+        working-directory: scripts/tests/aor-comm
+        run: python -B -m unittest -v test_cli test_images test_render test_winclip
       - name: The tests of the files that init, --as-of and the smoke test of aor-kb write
         if: ${{ !cancelled() }}
         run: python -B scripts/tests/aor-kb/test_writes.py
