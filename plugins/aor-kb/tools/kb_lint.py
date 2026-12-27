@@ -11,13 +11,16 @@ working tree differs from its staged copy in hook mode, or a claim the editor wi
 live brace already holds another value for the key, one that is deprecated (a tombstone is never flipped),
 or one whose status: value is not on one line of its brace -- or a gating error it introduced into a file
 it followed a link into; under `check --changed --hook`, also any fixable finding still present; for
-`check`, also a file it left out because where the file leads could not be found out) - 2
-usage/config error - 3 a required dependency is not installed.
+`check`, also a file it left out because where the file leads could not be found out; under
+`check --changed --hook` and `fix --changed --hook`, also a staged file it left out, for that reason or
+because a link takes the file out of the knowledge base) - 2 usage/config error - 3 a required
+dependency is not installed.
 Subcommands: check (default) / fix / strip / stats.
 """
 
 import argparse
 import atexit
+import os
 import random
 import re
 import shutil
@@ -113,8 +116,8 @@ def load_config(path: Path):
     # refused here, once, for every consumer. A junction under the repository is invisible to a
     # textual rule; each consumer that resolves the folder refuses that case itself, and a walk
     # of the folder leaves out what the junction leads to where that lies outside the config's folder
-    # (leave_out_foreign). With --changed --hook the files come from git's index and not from a walk,
-    # and are not left out.
+    # (leave_out_foreign). With --changed --hook the files come from git's index and not from a walk;
+    # the same rule leaves them out.
     kb_path_raw = str(data.get("kb_path", "kb/"))
     kb_path = kb_path_raw.replace("\\", "/")
     if (kb_path.startswith("/") or Path(kb_path).is_absolute() or Path(kb_path).drive
@@ -824,10 +827,10 @@ def corpus_checks(all_claims, errs, cfg, pool=None):
 # ---------------------------------------------------------------- targets & report
 
 _NAMED_AS_NOT_READ = set()   # what leave_out_foreign has said in this run, so it says it once
-_PLACE_NOT_FOUND_OUT = set()   # those of them that may be the knowledge base's own (whole_or_1)
+_PLACE_NOT_FOUND_OUT = set()   # those of them that may be the knowledge base's own (whole_or_1, refuse_commit)
 
 
-def leave_out_foreign(cfg, files):
+def leave_out_foreign(cfg, files, from_index=False):
     """`files` without those that a link takes out of the knowledge base: the place as written lies
     inside the config's folder, and the place it leads to does not. Such a file is not this
     knowledge base's own, so it must not be served, listed or written as if it were. The border is
@@ -837,14 +840,15 @@ def leave_out_foreign(cfg, files):
 
     The resolving is strict. Without that, a path that cannot be followed comes back as far as it
     got, which can look as if it lay inside; here it is left out, because it cannot be shown to be.
+    What is resolved is the file. With `from_index` the files are named by git's index, which can hold
+    one that is gone from the disk: then it is the nearest part of the path that is there, the config's
+    folder at the latest. A link that leads nowhere is there, so a file behind it is left out.
 
     Each file left out is named once a run on stderr, also under --quiet, by its place in the
     knowledge base and without the place it leads to. The exit status is what it would be if the
-    file were not there, but for one case: `check` does not pass when it could not be found out where
-    a file leads (whole_or_1). A path that itself lies outside is kept: check_file refuses it.
-
-    With --changed --hook the line does not say that the file was not read: only the walk leaves it
-    out there, and the run may read it from git's index or through the link."""
+    file were not there, but for two cases: `check` does not pass when it could not be found out where
+    a file leads (whole_or_1), and with --changed --hook `check` and `fix` refuse a commit that holds a
+    file left out here (refuse_commit). A path that itself lies outside is kept: check_file refuses it."""
     root = cfg["dir"].resolve()
     kept = []
     for f in files:
@@ -853,8 +857,11 @@ def leave_out_foreign(cfg, files):
         except ValueError:
             kept.append(f)
             continue
+        there = f
+        while from_index and there != cfg["dir"] and not os.path.lexists(there):
+            there = there.parent
         try:
-            why = "" if f.resolve(strict=True).is_relative_to(root) else (
+            why = "" if there.resolve(strict=True).is_relative_to(root) else (
                 "a link takes it out of the knowledge base's folder")
         except (OSError, RuntimeError):   # RuntimeError: a loop of links, on some Pythons
             why = "where it leads could not be found out"
@@ -863,9 +870,7 @@ def leave_out_foreign(cfg, files):
             kept.append(f)
         elif name not in _NAMED_AS_NOT_READ:
             _NAMED_AS_NOT_READ.add(name)
-            said = ("was left out when the claims folder was walked; with --changed --hook it may still "
-                    "have been read" if cfg.get("hook") else "was NOT READ")
-            print(f"kb-lint: {name} {said} -- {why}", file=sys.stderr)
+            print(f"kb-lint: {name} was NOT READ -- {why}", file=sys.stderr)
     return kept
 
 
@@ -880,10 +885,31 @@ def whole_or_1(status):
     return status or 1
 
 
+def refuse_commit():
+    """For `check` and `fix` under --changed --hook, once the staged files are collected: True when one
+    of them was left out, with a line for each reason on stderr. The run did not read that file, so it
+    cannot say that the commit is sound. `git rm --cached` is not advised: it fails when the file was
+    edited after it was staged, and it takes a file that the last commit holds out of git."""
+    unknown = len(_PLACE_NOT_FOUND_OUT)
+    out = len(_NAMED_AS_NOT_READ) - unknown
+    if out:
+        print(f"kb-lint: REFUSING -- this commit holds {out} file(s), named above, that a link takes out of "
+              "the knowledge base's folder. They were not read, so this commit could not be judged. Leave each "
+              "out of it with \"git reset -- <file>\", which changes no file on the disk, and commit again. A "
+              "file of the knowledge base's own belongs in the place of the link.", file=sys.stderr)
+    if unknown:
+        print(f"kb-lint: REFUSING -- where {unknown} staged file(s), named above, lead could not be found out, "
+              "so this commit could not be judged. Such a file may be the knowledge base's own. Mend its path "
+              "or its link, or leave it out of this commit with \"git reset -- <file>\", and commit again.",
+              file=sys.stderr)
+    return bool(out or unknown)
+
+
 def collect_files(cfg, paths, changed=False, hook=False):
     if changed:
+        # T: git's letter for a tracked file that a link has replaced, or the other way round
         rc, out = run_git(cfg["dir"], "diff", "--cached", "--name-only", "-z",
-                          "--diff-filter=ACMR")
+                          "--diff-filter=ACMRT")
         if rc != 0:
             # REPORT, do not halt (#50). An empty list here means "lint nothing", which
             # a hook reads as "clean" -- so a git outage silently turns the check green.
@@ -910,9 +936,11 @@ def collect_files(cfg, paths, changed=False, hook=False):
         # In hook context a staged file is linted from the index whether or not the working
         # tree still holds it -- the commit carries it either way (A7 of the 2026-09-24 build
         # review). Interactively, a staged file deleted from disk is skipped, as before.
-        # A foreign file is left out interactively only: in hook context the commit carries it, and
-        # leaving it out could report "nothing to lint" and let the commit pass.
-        return _dedupe(files if hook else leave_out_foreign(cfg, [f for f in files if f.is_file()]))
+        # A foreign file is left out in both. In hook context the commit carries it, so main() then
+        # refuses the commit for `check` and `fix`: "nothing to lint" would let it pass.
+        if hook:
+            return _dedupe(leave_out_foreign(cfg, files, from_index=True))
+        return _dedupe(leave_out_foreign(cfg, [f for f in files if f.is_file()]))
     if not paths:
         paths = [cfg["dir"] / cfg["kb_path"]]
     files = []
@@ -1037,23 +1065,30 @@ class DiskView:
 
 
 class IndexView:
-    """The corpus as the commit will carry it (ruling R3: in hook context the corpus is the
-    index -- HEAD plus staged changes), for `check --changed --hook` and `fix --changed --hook`.
+    """The corpus as the commit will carry it, less the foreign files (ruling R3: in hook context the
+    corpus is the index -- HEAD plus staged changes), for `check --changed --hook` and
+    `fix --changed --hook`.
 
-    Every corpus file in the index is materialised once with `git checkout-index` into a
-    scratch tree removed at exit. A file whose working-tree copy git reports as differing from
+    Every file in the index is materialised once with `git checkout-index` into a scratch tree
+    removed at exit. Before any of them is read, leave_out_foreign leaves out those that a link
+    takes out of the knowledge base. It asks by their place in the knowledge base, not in the
+    scratch tree. The index holds such a file and an own one alike, so an own file is left out too
+    when a link out has taken its place, or its folder's, on the disk.
+
+    Of the others, a file whose working-tree copy git reports as differing from
     its staged copy (`git diff --name-only`, which applies git's own line-ending filters, so a
     tool's LF write is not mistaken for a change) is read from that staged copy; any other
-    indexed file is read from disk, which then holds the same content. Staged files included
+    is read from disk, which then holds the same content. Staged files included
     (A7 of the 2026-09-24 build review): they were read from the working tree, so a commit was
-    judged on content it does not carry. A file that is not in the index is not in this corpus.
+    judged on content it does not carry. A file that was left out, or is not in the index, is not in
+    this corpus.
 
     The write rule (operator ruling OR4): the fixer may write a file only when its working-tree
     copy matches its staged copy -- the only case in which an edit computed from what the
     commit carries lands on the same content. A file with unstaged edits, a file deleted from
-    the working tree, and a file with no staged copy at all (not in the index) are never
+    the working tree, and a file that is not in this corpus are never
     written; the fix run then fails naming the file. That last case cannot arise from the
-    corpus itself -- every link resolves into the index -- so it is the fail-closed answer to a
+    corpus itself -- every link between claims resolves into it -- so it is the fail-closed answer to a
     state nothing should produce."""
 
     def __init__(self, cfg, staged):
@@ -1072,8 +1107,10 @@ class IndexView:
         self.cfg = cfg
         self.dirty = {f for f in out.split("\0") if f}
         kb_tmp = tmp / cfg["kb_path"]
-        self.indexed = {f.relative_to(tmp).as_posix(): f.read_text(encoding="utf-8")
-                        for f in (sorted(kb_tmp.rglob("*.md")) if kb_tmp.is_dir() else [])}
+        held = [f.relative_to(tmp) for f in (sorted(kb_tmp.rglob("*.md")) if kb_tmp.is_dir() else [])]
+        own = leave_out_foreign(cfg, [cfg["dir"] / rel for rel in held], from_index=True)
+        self.indexed = {rel.as_posix(): (tmp / rel).read_text(encoding="utf-8")
+                        for rel in (f.relative_to(cfg["dir"]) for f in own)}
         self._verdict = {}
 
     def _rel(self, f):
@@ -1704,7 +1741,10 @@ def main():
                         help="staged kb/**.md only")
     common.add_argument("--hook", action="store_true",
                         help="caller is a git hook: an unreadable staged-file list is a "
-                             "failure, not an empty list (#51)")
+                             "failure, not an empty list (#51); with --changed, check and fix judge "
+                             "the commit from git's index and refuse one that holds a file which a "
+                             "link takes out of the knowledge base, or whose place could not be "
+                             "found out")
     common.add_argument("--quiet", action="store_true")
     sp.add_parser("check", parents=[common])
     p_fix = sp.add_parser("fix", parents=[common])
@@ -1724,7 +1764,6 @@ def main():
     if not cfg_path or not cfg_path.is_file():
         die("no .kb-lint.yml found (walk-up from target; or pass --config)")
     cfg = load_config(cfg_path)
-    cfg["hook"] = args.changed and args.hook   # leave_out_foreign's line depends on it
 
     if args.cmd == "fix" and args.materialize:
         die("--materialize is reserved for gate G1 (v0.2): defaults expansion is "
@@ -1732,6 +1771,8 @@ def main():
 
     files = collect_files(cfg, [Path(p).resolve() for p in args.paths], args.changed,
                           hook=args.hook)
+    if args.changed and args.hook and args.cmd in ("check", "fix") and refuse_commit():
+        return 1
     if not files:
         if not args.quiet:
             n = len(_NAMED_AS_NOT_READ)
@@ -1739,8 +1780,9 @@ def main():
                   + (f" - {n} file{'' if n == 1 else 's'} left out, named on standard error" if n else ""))
         return whole_or_1(0) if args.cmd == "check" else 0
     # where the corpus is read from: disk -- or, in hook context, the INDEX, staged files
-    # included, so a commit is judged on what it will contain (R3, A7), and the fix writes
-    # only files whose working tree equals their staged copy (OR4)
+    # included, so a commit is judged on what it will contain (R3, A7), less the foreign files
+    # that leave_out_foreign has named, and the fix writes only files whose working tree equals
+    # their staged copy (OR4)
     view = IndexView(cfg, files) if (args.changed and args.hook) else DiskView()
     if args.cmd == "check":
         errs, claims, nfiles = run_checks(cfg, files, overrides=view.overrides_for(files),
@@ -1748,7 +1790,7 @@ def main():
         if isinstance(view, IndexView):
             hook_hints(errs)
             gate_unfixed(errs)
-            return report(errs, claims, nfiles, quiet=args.quiet, fix_cmd=HOOK_FIX.strip("`"))
+            return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet, fix_cmd=HOOK_FIX.strip("`")))
         return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet))
     if args.cmd == "fix":
         return apply_fixes(cfg, files, do_format=args.format, quiet=args.quiet,
