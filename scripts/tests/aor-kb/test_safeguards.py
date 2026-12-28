@@ -98,8 +98,10 @@ DECLARED = []
 LINKED_FOLDER = ("the tools walk the claims folder with Python's rglob, which goes into a junction and not into a "
                  "symbolic link to a folder; off Windows nothing would find the file behind the link, with the "
                  "rule that leaves it out or without it")
-STAGED_THROUGH_A_LINK = ("a part of this test needs the linked folder kb/joined or stages a file through it, "
-                         "and off Windows the walk does not go into such a folder")
+STAGED_THROUGH_A_LINK = ("a part of this test stages a file through the linked folder kb/joined, which is a "
+                         "junction on Windows and a symbolic link elsewhere; with --changed the files come from "
+                         "git's index and not from a walk, and no test here asks what git does with a file "
+                         "behind a symbolic link to a folder")
 FILE_LINK = "Windows does not make a link to a single file without special rights"
 
 

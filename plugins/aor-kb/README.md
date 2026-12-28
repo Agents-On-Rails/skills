@@ -224,8 +224,16 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   command's (`fix … | tee` reports the `tee`). That fix judges the commit from the
   index and writes only files whose working tree equals their staged copy. If a file it must write has
   unstaged changes, it writes nothing there, exits 1 and names the file; stage or stash that file, then
-  commit again. Both `check` and `fix` under `--changed --hook` also refuse a commit that holds a file
-  which a link takes out of the knowledge base, name the file, and say how to leave it out of the commit.
+  commit again. Both `check` and `fix` under `--changed --hook` also refuse a commit that holds, among its
+  staged changes, a file which a link takes out of the knowledge base, or one whose place could not be found
+  out. They name the file and say how to leave it out of the commit. A file which a link takes out and that
+  was committed earlier is no reason to refuse. When a commit holds a claims file of your own, such a file is
+  left out and named, so its claims do not count: a claim of your own that supersedes one of them is an
+  error, and **one of your own with the same id is not noticed here**; a plain `kb-lint check` in another
+  clone reports it. If its link leads nowhere, `check --changed --hook` does not pass a commit of your own
+  claims until the link is mended or the file is taken out of git.
+  **A hook finds staged claims only when `.kb-lint.yml` lies at the top of the repository** and `kb_path` is
+  written without `./`. Otherwise, once it has found that config, it says "nothing to lint" and passes.
   As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
   fixable finding. To clear it, run `kb-lint fix --changed --hook`, stage exactly the files it names, and
   commit again; a plain `kb-lint fix` has no working-tree rule and can write into a file that holds
