@@ -2,7 +2,7 @@
 
 Preview `0.x`. Communication skills for agents. Today there is one: it drafts a rich Microsoft
 Teams message and puts it on the clipboard. On Windows it is ready to paste with a single `Ctrl+V`;
-on macOS it copies too, but a paste into Teams from there is not yet confirmed; on Linux it leaves
+on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves
 an HTML file to copy from by hand. It prepares the clipboard or that file, nothing more — it never
 sends a message, uploads a file or attaches anything.
 
@@ -13,10 +13,12 @@ sends a message, uploads a file or attaches anything.
 ## Requirements
 
 - **Windows:** copies; a paste into Teams is confirmed in Teams web in Edge and the Teams desktop
-  app, on Windows 11. **macOS:** copies through `osascript`, which macOS brings; **paste not yet
-  confirmed on this system.** Copying was checked on macOS 15 and 26, other versions are not
-  checked. **Linux:** nothing is copied; the message is left as an HTML file to copy from by hand,
-  and that way into Teams has not been tried.
+  app, on Windows 11. **macOS:** copies through `osascript`, which macOS brings; a paste
+  into Teams is confirmed in the Teams app on macOS 26, tried by one person, once: all 22 lines of
+  a test message kept their formatting. Not tried: Teams in a browser on a Mac. That the picture
+  also reaches the person you write to has not been seen yet. Copying was checked on macOS 15 and
+  26, other versions are not checked. **Linux:** nothing is copied; the message is left as an HTML
+  file to copy from by hand, and that way into Teams has not been tried.
 - **Python 3.9 or later**, on `PATH` as `python3` or `python` on macOS and Linux, and as `python`
   or `py -3` on Windows.
 - **No third-party dependencies.** Standard library only, so there is no `requirements.txt` and
@@ -39,7 +41,8 @@ for this surface, and the tables that do exist describe the Graph and bot APIs, 
 differently: they reject tables and horizontal rules that the compose box accepts. What was
 verified, and against which clients, is recorded in
 [`capabilities.json`](skills/aor-format-teams-message/capabilities.json); it was probed against
-Teams web in Edge and Teams desktop on Windows 11, and other Chromium browsers were not.
+Teams web in Edge and Teams desktop on Windows 11, and other Chromium browsers were not; one
+test message, pasted from a Mac, is recorded there too.
 
 Ask for what the tool knows it can do:
 
@@ -71,8 +74,9 @@ green does not show that the tool can copy on this machine, or that a paste into
 
 - **No sending.** The clipboard, or the HTML file left where nothing is copied, is the whole
   surface. Nothing is posted, uploaded or attached.
-- **No confirmed paste off Windows.** See "Requirements".
-- **One client family verified.** Teams web in Edge and Teams desktop on Windows 11; other
-  browsers are unprobed rather than known-broken.
+- **Off Windows a paste is confirmed in the Teams app on macOS 26 only.** See "Requirements".
+- **One client family verified in full.** Teams web in Edge and Teams desktop on Windows 11; in the
+  Teams app on macOS 26 one test message was pasted, once; other browsers are unprobed rather than
+  known-broken.
 
 MIT licensed — see `LICENSE`.

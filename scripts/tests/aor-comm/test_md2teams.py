@@ -180,7 +180,8 @@ MAY_BE_EMPTIED = ("The clipboard may have been emptied before the copying failed
                   "be gone.")
 ON_THIS_MACHINE = ("This seems to be a session over SSH, or a machine without a desktop. The file lies on this "
                    "machine. To get the message with its formatting, run this skill on the machine where Teams is "
-                   "open: on Windows and macOS it copies there. A paste into Teams is confirmed from Windows only.")
+                   "open: on Windows and macOS it copies there. A paste into Teams is confirmed from Windows, and "
+                   "from macOS 26 in the Teams app.")
 FOLDER_REFUSED = ("NOT COPIED -- this tool cannot copy on this system (linux), and no HTML file could be left: %s %s. "
                   "That path must be free, or be a folder of your own, before a file can be left there.")
 COPIED_OVER_SSH = ("This seems to be a session over SSH. The clipboard was set on the machine this ran on, and that may "
