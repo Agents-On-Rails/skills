@@ -2113,6 +2113,16 @@ class AFileTypedInAnotherSpelling(NamesInAKnowledgeBase):
         self.assertIn("kb/topic/claim.md", output)
         self.assertIn("kb/topic/other.md", output)
 
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_file_with_two_names_that_is_typed_in_other_capitals_is_the_one_whose_name_it_is(self):
+        """A hard link again. The file typed is claim.md, so what its claim collides with is other.md alone."""
+        base = self.knowledge_base()
+        os.link(str(base / "kb" / "topic" / "claim.md"), str(base / "kb" / "topic" / "other.md"))
+        status, output, errors = self.a_tool(base, "kb_lint.py", "check", "kb/topic/CLAIM.md")
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("already used at kb/topic/other.md", output)
+        self.assertNotIn("already used at kb/topic/claim.md", output)
+
 
 class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
     """A capture goes into the topic that is there, however its name was typed, and prints a name by which it can
@@ -2293,8 +2303,10 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         self.said_by_each_tool(base, "kb/Topic", "kb/topic")
 
     def test_a_knowledge_base_without_such_names_gets_no_word_of_them(self):
+        """Two of its names differ in more than their spelling, though some comparisons take them as one."""
         base = self.knowledge_base()
-        self.write(base / "kb" / "other.md", SECOND)
+        self.write(base / "kb" / "strasse.md", SECOND)
+        self.write(base / "kb" / "stra\u00dfe.md", THIRD)
         status, output, errors = self.tool(base, "kb_lint.py", "check")
         self.assertEqual((0, ""), (status, errors), output + errors)
 
@@ -2473,9 +2485,12 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
         return status, output + errors
 
     def test_a_real_commit_hook_judges_what_is_committed(self):
+        """The committed claim has an edit on the disk that takes the id of the one being committed. So a commit
+        goes through only when the hook reads that file's text from the index that git names to it."""
         for paths in ([], ["--", "kb/second.md"]):
             with self.subTest("git commit " + " ".join(paths)):
                 base = self.with_a_real_hook("with-paths" if paths else "without-paths")
+                self.write(base / "kb" / "topic" / "claim.md", SECOND)
                 self.write(base / "kb" / "second.md", UNSOUND)
                 self.git(base, "add", "kb/second.md")
                 before = self.git(base, "rev-parse", "HEAD")
