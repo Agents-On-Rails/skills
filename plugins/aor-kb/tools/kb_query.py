@@ -43,7 +43,8 @@ its claims are served and no line names it.
 Names: two files or folders whose names differ only in capitals, or in how an
 accent is written, are named on stderr with the request to merge them, also
 under --quiet. --as-of goes by the names git had: a topic file that cannot be
-written on this system is named there as not read, and the rest is served.
+written on this system is named there as not read, and the rest is served. So is
+one in a second spelling of the claims folder, where this disk keeps both apart.
 
 Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error, and with --as-of two files of that date that are one on this disk - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
 """

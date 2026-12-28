@@ -122,19 +122,25 @@ them out.
 - **A topic file ends in `.md`, in any capitals.** A file named `Notes.MD` is read like any other.
 - **A knowledge base that already holds two files, or two folders, whose names differ in that way only** gets a
   line on standard error that names both and asks you to merge them. `kb-lint check` and `fix`, a capture and a
-  query print it, once a run; under `--changed --hook` the names are those in git's index. Some disks take the
-  two names as one, so a clone there cannot hold both. Nothing is deleted or renamed for you, and the exit
-  status does not change. A capture whose topic fits both and is exactly neither exits 2 and writes nothing.
+  query print it, once a run; under `--changed --hook` the names are those in git's index, and `fix` also names
+  two that lie on the disk only. Some disks take the two names as one, so a clone there cannot hold both.
+  Nothing is deleted or renamed for you, and the exit status does not change. A capture whose topic fits both
+  and is exactly neither exits 2 and writes nothing.
 - **After you rename a folder in capitals only, let git have the new name too**, in two steps:
   `git mv kb/topic kb/other`, then `git mv kb/other kb/Topic`, and commit. A capture prints the name git has
-  for a file it knows, so capturing into such a file works before that. A new topic in that folder does not: the
-  commit of it ends in git's error `did not match any file(s) known to git`.
+  for a file it knows, so capturing into such a file works before that where the folder lies below the claims
+  folder. A new topic in a renamed folder does not: the commit of it ends in git's error
+  `did not match any file(s) known to git`.
 - **A file name that is not UTF-8** comes from an old system and cannot be typed on Windows. `check` and `fix`
   under `--changed --hook` refuse a commit that holds such a topic file at exit 2, and print the line that takes
-  it out of the commit. Any other staged file with such a name does not concern them.
+  what is staged of it out of the commit: a new file is then not in it, and of a file that the last commit holds,
+  that version stays in git. At the end of a merge the line leaves the other branch's version of the file out.
+  Such a file that was committed earlier and is not staged stops no commit by its name, and any other staged file
+  with such a name does not concern them.
 - **`--as-of` goes by the names git had on that date.** A topic file that cannot be written on this system, because
   of such a name or because Windows does not allow it, is named on standard error as not read, and the rest is
-  served. If two names of that date are one file on this disk, the query exits 2 and names both.
+  served. So is one in a second spelling of the claims folder itself, where this disk keeps the two apart. If two
+  names of that date are one file on this disk, the query exits 2 and names both.
 
 ## Upgrading from 0.1.7
 
@@ -256,7 +262,11 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   left out and named, so its claims do not count: a claim of your own that supersedes one of them is an
   error, and **one of your own with the same id is not noticed here**; a plain `kb-lint check` in another
   clone reports it. If its link leads nowhere, `check --changed --hook` does not pass a commit of your own
-  claims until the link is mended or the file is taken out of git.
+  claims until the link is mended or the file is taken out of git. **A link to a single file of your own that
+  was committed earlier** counts there as a text without claims, whatever the file holds. So where claims are
+  reached through such a link only, because their file lies beside the claims folder, the same two things hold:
+  a staged claim that supersedes one of them is an error, though a plain `kb-lint check` passes it, and one with
+  the same id is not noticed, though a plain check reports it wherever the disk has the link.
   **A hook finds staged claims only when `.kb-lint.yml` lies at the top of the repository** and `kb_path` is
   written without `./`. Otherwise, once it has found that config, it says "nothing to lint" and passes.
   As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
