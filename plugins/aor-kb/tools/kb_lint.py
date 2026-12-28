@@ -223,6 +223,13 @@ def in_order(name):
     return [part.lower() for part in name.split("/")], name
 
 
+def topic_files(folder: Path):
+    """Every topic file below a folder, in the one order. The ending is asked of each name here: a pattern given
+    to rglob would leave notes.MD out on macOS and Linux, and sorted paths come in another order there."""
+    return sorted((f for f in folder.rglob("*") if is_topic_file(f.name)),
+                  key=lambda f: in_order(f.relative_to(folder).as_posix()))
+
+
 def below(folder, name):
     """What follows `folder` in `name`, both relative and with `/`, or None where `name` does not lie in it. The
     folder may be written in other capitals there: git keeps the old name of a folder that was renamed in its
@@ -1127,7 +1134,7 @@ def collect_files(cfg, paths, changed=False, hook=False):
                   "the staged-file list is empty because git could not be read, NOT "
                   "because nothing is staged. Anything below covers zero files.",
                   file=sys.stderr)
-        files = [cfg["dir"] / f for f in out.split("\0") if below(cfg["kb_path"], f) and f.endswith(".md")]
+        files = [cfg["dir"] / f for f in out.split("\0") if below(cfg["kb_path"], f) and is_topic_file(f)]
         # In hook context a staged file is linted from the index whether or not the working
         # tree still holds it -- the commit carries it either way (A7 of the 2026-09-24 build
         # review). Interactively, a staged file deleted from disk is skipped, as before.
@@ -1144,7 +1151,7 @@ def collect_files(cfg, paths, changed=False, hook=False):
     for p in paths:
         p = Path(p)
         if p.is_dir():
-            walked = sorted(p.rglob("*.md"))
+            walked = topic_files(p)
             note_alike(f.relative_to(cfg["dir"]).as_posix() for f in walked if f.is_relative_to(cfg["dir"]))
             files.extend(leave_out_foreign(cfg, walked))
         elif p.is_file():
@@ -1345,7 +1352,7 @@ class IndexView:
         held, self.links = [], set()
         for entry in filter(None, out.split("\0")):
             (tag, mode, _blob, stage), name = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
-            if below(cfg["kb_path"], name) and name.endswith(".md") and (tag, stage) == ("H", "0") \
+            if below(cfg["kb_path"], name) and is_topic_file(name) and (tag, stage) == ("H", "0") \
                     and mode != "160000":     # another repository, which holds no text here
                 held.append(name)
                 if mode == "120000":
@@ -1971,7 +1978,7 @@ def index_topic_files(cfg):
     kb_root = cfg["dir"] / cfg["kb_path"]
     reserved = set(cfg["reserved"])
     out = []
-    for f in leave_out_foreign(cfg, sorted(kb_root.rglob("*.md"))):
+    for f in leave_out_foreign(cfg, topic_files(kb_root)):
         rel = f.relative_to(kb_root).as_posix()
         if f.name in reserved or any(p.startswith("_") for p in rel.split("/")):
             continue
@@ -2022,7 +2029,7 @@ def refresh_index(cfg):
     concepts = []
     for f, rel in index_topic_files(cfg):
         n = sum(1 for ln in f.read_text(encoding="utf-8").splitlines() if is_claim_line(ln))
-        concepts.append((rel[:-3], n))
+        concepts.append((without_ending(rel), n))
     body = ("\n".join(f"- {slug} ({n} claim{'' if n == 1 else 's'})" for slug, n in concepts)
             if concepts else "_(empty -- capture lands concepts here)_")
     write_utf8(index, fm + "\n# kb index\n\n" + body + "\n")
