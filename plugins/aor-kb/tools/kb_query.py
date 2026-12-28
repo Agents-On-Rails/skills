@@ -44,6 +44,7 @@ Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3
 """
 
 import argparse
+import os
 import shutil
 import sys
 import tempfile
@@ -235,13 +236,16 @@ def snapshot(cfg, cfg_path, asof, tmp):
 
     ls-tree names are repo-root-relative; the instance may live in a subdir
     (the test instances do), so the instance prefix is stripped on the way out.
+
+    The claims folder is found in whatever capitals git had it. Each text is read by its id, since not every
+    name can be handed to git. A topic file that cannot be written here is named on stderr, also under
+    --quiet, and left out; two names that would fall on one file here stop the run.
     """
     # #50: this path already HALTED on each empty result, so it was never fail-open --
     # but it blamed every failure on the same cause. The exit code lets each die() name
     # what actually happened, and a git outage no longer masquerades as "not under git"
     # or "no such commit". Behaviour is unchanged; only the diagnosis improves.
-    rc, out = kb_lint.run_git(cfg["dir"], "rev-parse", "--show-toplevel")
-    top = out.strip()
+    rc, top = kb_lint.git_path(cfg["dir"], "--show-toplevel")
     if rc != 0 or not top:
         die(f"--as-of needs the instance under git (git exited {rc} in {cfg['dir']})")
     rc, out = kb_lint.run_git(top, "rev-list", "-1", "--before", asof, "HEAD")
@@ -254,27 +258,57 @@ def snapshot(cfg, cfg_path, asof, tmp):
     root = Path(tmp)
     prefix = kb_lint.place(cfg["dir"]).relative_to(kb_lint.place(top)).as_posix()
     prefix = "" if prefix == "." else prefix + "/"
-    rc, out = kb_lint.run_git(top, "ls-tree", "-r", "--name-only", rev, "--",
-                              prefix + cfg["kb_path"] + "/")
+    kb = Path(cfg["kb_path"]).as_posix()
+    rc, out = kb_lint.run_git(top, "ls-tree", "-r", "-z", rev, names=True)
     if rc != 0:
         die(f"--as-of {asof}: git ls-tree exited {rc} at {rev[:12]} -- the tree could not "
             "be listed, which is NOT the same as it being absent")
-    names = out.splitlines()
-    if not names:
+    entries = [entry.split("\t", 1) for entry in out.split("\0") if entry]
+    entries = [(entry.split(" ")[2], "/".join(n.split("/")[prefix.count("/"):]))
+               for entry, n in entries if kb_lint.below(prefix + kb, n)]
+    if not entries:
         die(f"--as-of {asof}: no {cfg['kb_path']}/ tree at {rev[:12]}")
-    for n in names:
-        if n.endswith(".md"):
-            dest = root / n[len(prefix):]
+    topics = [(blob_id, n) for blob_id, n in entries if kb_lint.is_topic_file(n)]
+    kb_lint.note_alike(n for _blob_id, n in topics)
+
+    def not_read(n, why):
+        print(f"kb-lint: {kb_lint.shown(n)} was NOT READ -- {why}", file=sys.stderr)
+
+    written, inside = [], root.resolve()
+    for blob_id, n in topics:
+        dest, why = root / n, kb_lint.why_not_here(n)
+        if not why and not dest.resolve().is_relative_to(inside):
+            why = "it would lie outside the folder it is read from"
+        if why:
+            not_read(n, why)
+            continue
+        if os.path.lexists(dest):       # only the disk knows which names it takes as one
+            other = next((w for w in written if os.path.samefile(root / w, dest)), "another file")
+            die(f"--as-of {asof}: git held {kb_lint.told_apart([other, n])} then, two files that are one on "
+                "this disk. That date can be read on a system that tells capitals apart. Nothing was served.")
+        rc, blob = kb_lint.run_git(top, "cat-file", "blob", blob_id)
+        if rc != 0:
+            # Writing an empty file here would serve a SILENTLY EMPTY corpus at
+            # exit 0, which reads to a consumer as "the KB holds nothing on this".
+            die(f"--as-of {asof}: git cat-file exited {rc} for {kb_lint.shown(n)} at {rev[:12]} -- "
+                "refusing to snapshot a file whose contents could not be read")
+        try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            rc, blob = kb_lint.run_git(top, "show", f"{rev}:{n}")
-            if rc != 0:
-                # Writing an empty file here would serve a SILENTLY EMPTY corpus at
-                # exit 0, which reads to a consumer as "the KB holds nothing on this".
-                die(f"--as-of {asof}: git show exited {rc} for {n} at {rev[:12]} -- "
-                    "refusing to snapshot a file whose contents could not be read")
             kb_lint.write_utf8(dest, blob)
+        except FileNotFoundError:       # what Windows says of a path that is too long for it
+            not_read(n, "its path is too long here")
+            continue
+        if not dest.is_file():          # the name of a device, where Windows still takes it for one
+            not_read(n, "Windows cannot hold a file of this name")
+            continue
+        written.append(n)
+    if topics and not written:
+        (root / kb).mkdir(parents=True, exist_ok=True)     # there was one, though nothing of it is here
     shutil.copy(cfg_path, root / ".kb-lint.yml")
-    return kb_lint.load_config(root / ".kb-lint.yml")
+    snapped = kb_lint.load_config(root / ".kb-lint.yml")
+    if written and not (root / kb).exists():    # git had the folder in other capitals, which count on this disk
+        snapped["kb_path"] = "/".join(written[0].split("/")[:kb.count("/") + 1])
+    return snapped
 
 
 def csv_arg(value, allowed, what):

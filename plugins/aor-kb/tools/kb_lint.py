@@ -92,6 +92,15 @@ def without_ending(name):
     return name[:-len(".md")] if is_topic_file(name) else name
 
 
+def is_utf_8(name):
+    """Whether a name as run_git gives it was UTF-8 in git."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def shown(name):
     """A name as a message can show it: a byte that is not UTF-8 and a character that does not print are
     written out."""
@@ -237,6 +246,19 @@ def below(folder, name):
     head, parts = folder.split("/"), name.split("/")
     if len(parts) > len(head) and name_key("/".join(parts[:len(head)])) == name_key(folder):
         return "/".join(parts[len(head):])
+    return None
+
+
+WINDOWS_REFUSES = frozenset('<>:"|?*\\') | {chr(code) for code in range(32)}
+
+
+def why_not_here(name):
+    """Why a file of this name, relative and with `/`, cannot be written on this system, or None."""
+    if not is_utf_8(name):
+        return "its name is not UTF-8"
+    if sys.platform == "win32" and any(set(part) & WINDOWS_REFUSES or part != part.rstrip(" .")
+                                       for part in name.split("/")):
+        return "Windows cannot hold a file of this name"
     return None
 
 
@@ -1108,11 +1130,49 @@ def refuse_commit():
     return bool(out or unknown)
 
 
+_NOT_UTF_8 = []     # the staged topic files whose names are not UTF-8 (refuse_names)
+
+
+def refuse_names(cfg):
+    """For `check` and `fix` under --changed --hook: stop at exit 2 when the name of a staged topic file is not
+    UTF-8. No line of kb/index.md can hold it, and some disks cannot hold the file. The way out goes by the
+    index, because no command line on Windows can carry such a name: a pattern takes the place of each byte that
+    is no printable ASCII. It can fit another file too, and then that one is named."""
+    if not _NOT_UTF_8:
+        return
+    rc, out = run_git(cfg["dir"], "ls-files", "-z", names=True)
+    held = [name for name in out.split("\0") if name and name not in _NOT_UTF_8] if rc == 0 else []
+    lines, others = [], []
+    for name in _NOT_UTF_8:
+        typed, fits = "", b""
+        for byte in name.encode("utf-8", "surrogateescape"):
+            ch = chr(byte)
+            if not " " <= ch <= "~":
+                typed, fits = typed + "[^ -~]", fits + b"[^ -~]"
+            elif ch in "*?[":           # a pattern's own characters stand for themselves in brackets
+                typed, fits = typed + f"[{ch}]", fits + re.escape(ch).encode("ascii")
+            elif ch in '"$`\\!':        # and a shell's cannot be typed alike in every shell
+                typed, fits = typed + "?", fits + b"."
+            else:
+                typed, fits = typed + ch, fits + re.escape(ch).encode("ascii")
+        lines += [f"    {shown(name)}", f'    git rm --cached -- "{typed}"']
+        others += [one for one in held if re.fullmatch(fits, one.encode("utf-8", "surrogateescape"), re.DOTALL)]
+    say_on_stderr("REFUSING -- this commit holds topic files whose names are not UTF-8, so it",
+                  "could not be judged. Each is named here, and under it the line that takes it",
+                  "out of the commit, to be called in the folder that holds .kb-lint.yml:", *lines,
+                  "Each [^ -~] stands for one byte that cannot be typed. The file on the disk",
+                  "stays as it is: rename it there, add it under its new name, and commit again.")
+    if others:
+        say_on_stderr("These files fit such a line too and would be taken out with it. Add them",
+                      "again after it (git add):", *(f"    {shown(one)}" for one in dict.fromkeys(others)))
+    sys.exit(2)
+
+
 def collect_files(cfg, paths, changed=False, hook=False):
     if changed:
         # T: git's letter for a tracked file that a link has replaced, or the other way round
         rc, out = run_git(cfg["dir"], "diff", "--cached", "--name-only", "-z",
-                          "--diff-filter=ACMRT")
+                          "--diff-filter=ACMRT", names=True)
         if rc != 0:
             # REPORT, do not halt (#50). An empty list here means "lint nothing", which
             # a hook reads as "clean" -- so a git outage silently turns the check green.
@@ -1143,6 +1203,8 @@ def collect_files(cfg, paths, changed=False, hook=False):
         # In hook context the files keep the names git gives them, each once, and none is dropped because two
         # of them lead to one file on the disk: the commit carries a text for each name.
         if hook:
+            staged = (f.relative_to(cfg["dir"]).as_posix() for f in files)
+            _NOT_UTF_8.extend(name for name in staged if not is_utf_8(name))
             return leave_out_foreign(cfg, files, from_index=True)
         return _dedupe(leave_out_foreign(cfg, [f for f in files if f.is_file()]))
     if not paths:
@@ -1196,8 +1258,11 @@ def run_git(cwd, *args, names=False, given=None, env=None):
     """(returncode, stdout). The exit code is PART OF THE ANSWER (#50).
 
     `names`: the call asks git for names, with -z where git knows it. A name need not be UTF-8, and one that is
-    not comes back with its odd bytes kept apart (surrogateescape), and with its line ends as they are.
-    `given` is text for git's standard input, encoded in the same way; `env` is in place of the environment.
+    not comes back with its odd bytes kept apart (surrogateescape), and with its line ends as they are. Any
+    other answer must be UTF-8, and one that is not raises: what a file holds must not pass on changed, and the
+    identity and the remote feed a safeguard. Standard error is not decoded at all, since git prints names
+    there and no caller reads it.
+    `given` is text for git's standard input, encoded as a name is; `env` is in place of the environment.
 
     Returning stdout alone made "git succeeded and said nothing" and "git failed and so
     could say nothing" the same value, so every caller that tested only the text fell
@@ -1211,13 +1276,17 @@ def run_git(cwd, *args, names=False, given=None, env=None):
     An absent git binary still RAISES out of subprocess -- loud rather than fail-open,
     and left that way on purpose.
     """
-    if names or given is not None:
-        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, env=env,
-                           input=None if given is None else given.encode("utf-8", "surrogateescape"))
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, env=env,
+                       input=None if given is None else given.encode("utf-8", "surrogateescape"))
+    if names:
         return r.returncode, r.stdout.decode("utf-8", "surrogateescape")
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
-                       encoding="utf-8")
-    return r.returncode, r.stdout
+    return r.returncode, r.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def git_path(cwd, what):
+    """(returncode, path) of `git rev-parse <what>`, less the line end that git puts behind it."""
+    rc, out = run_git(cwd, "rev-parse", what, names=True)
+    return rc, re.sub(r"\r?\n\Z", "", out)
 
 
 _IN_GIT = {}    # {the config's folder: the names that git's index holds there}
@@ -1390,11 +1459,11 @@ class IndexView:
             return
         cwd, places = self.cfg["dir"], []
         for what in ("--show-toplevel", "--absolute-git-dir"):
-            rc, out = run_git(cwd, "rev-parse", what, names=True)
+            rc, path = git_path(cwd, what)
             if rc != 0:
                 die(f"REFUSING -- `git rev-parse` exited {rc} in {cwd}: the hook cannot tell which repository "
                     "it is in. Re-run once git is healthy.")
-            places.append(re.sub(r"\r?\n\Z", "", out))
+            places.append(path)
         top, git_dir = places
         env = dict(os.environ)
         for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
@@ -2090,8 +2159,10 @@ def main():
 def run(args, cfg):
     files = collect_files(cfg, [place(p) for p in args.paths], args.changed,
                           hook=args.hook)
-    if args.changed and args.hook and args.cmd in ("check", "fix") and refuse_commit():
-        return 1
+    if args.changed and args.hook and args.cmd in ("check", "fix"):
+        refuse_names(cfg)
+        if refuse_commit():
+            return 1
     if not files:
         if not args.quiet:
             n = len(_NAMED_AS_NOT_READ)
