@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 env:
-  REF: cross-platform/aor-comm-mac-release
-  COMMIT: 'c4bc81def1a1e318660f9db3837f4ad02635443b'
+  REF: aor-comm--v0.1.5
+  COMMIT: '16a20968043ac440b2640005821e2e222000017d'
 
 jobs:
   install:
