@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aor-comm smoke test -- does this install actually work on this machine?
+"""aor-comm smoke test -- does the tool start, render and refuse on this machine?
 
 Run it once after installing the plugin. It takes a second, writes nothing outside a
 temporary directory, and never touches your clipboard.
@@ -116,5 +116,6 @@ print()
 if failures:
     print("RED -- %d of 5 checks failed. This install is not ready to use." % failures)
 else:
-    print("GREEN -- 5 of 5. The plugin runs on this machine.")
+    print("GREEN -- 5 of 5. The tool starts, renders and refuses on this machine. Nothing was copied, "
+          "so this does not show that it can copy here.")
 sys.exit(1 if failures else 0)

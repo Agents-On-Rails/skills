@@ -94,7 +94,7 @@ def _resolve_named_src(name: str, ctx: _Ctx, where: str) -> tuple[str, ImageInfo
             f'{where}: this <img src="name:..."> does not name an image. A name is '
             f"1-64 characters of letters, digits, underscore and hyphen -- a path is "
             f"not a name, which is why a path cannot select a file here. Bind the "
-            f"file on the command line (--image shot=C:\\path\\to.png) and write "
+            f"file on the command line (--image shot=PATH) and write "
             f'<img src="name:shot">.'
         )
         return None

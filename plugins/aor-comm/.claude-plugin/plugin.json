@@ -1,7 +1,7 @@
 {
   "name": "aor-comm",
-  "version": "0.1.4",
-  "description": "Preview 0.x: communication skills for agents. Today one skill, aor-format-teams-message, which drafts a rich Microsoft Teams message and puts it on the Windows clipboard ready to paste.",
+  "version": "0.1.5",
+  "description": "Preview 0.x: communication skills for agents. Today one skill, aor-format-teams-message, which drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand.",
   "author": {
     "name": "Agents On Rails",
     "url": "https://github.com/Agents-On-Rails"
@@ -9,5 +9,5 @@
   "license": "MIT",
   "homepage": "https://github.com/Agents-On-Rails/skills",
   "repository": "https://github.com/Agents-On-Rails/skills",
-  "keywords": ["teams", "clipboard", "formatting", "windows"]
+  "keywords": ["teams", "clipboard", "formatting", "windows", "macos"]
 }

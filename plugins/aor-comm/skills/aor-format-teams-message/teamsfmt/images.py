@@ -246,7 +246,7 @@ def sanitize_data_uri(src: str, where: str) -> tuple[str, ImageInfo]:
             f"{where}: <img src> must be a data: URI or a name: reference. Either "
             f"read the image with your own tools and inline it as "
             f'"data:image/png;base64,...", or have its path bound on the command line '
-            f'(--image shot=C:\\path\\to.png) and write "name:shot". A path written '
+            f'(--image shot=PATH) and write "name:shot". A path written '
             f"in the draft is never read."
         )
 

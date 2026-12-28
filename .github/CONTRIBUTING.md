@@ -62,25 +62,26 @@ Read step 4 before you run it.
   Any change to a plugin must raise that plugin's `version` in its `plugin.json`; the gate enforces
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
-  checks, which compare each plugin's smoke test with a committed set of expected results, test the
-  files that `init`, `--as-of` and the smoke test of `aor-kb` write, and test how `aor-kb` takes
-  `--config`, reads its list of work folders and its registry of workspaces, treats a link inside a
-  knowledge base and finds its settings folder; a test that cannot run on every system names its
-  systems. A change to gate behaviour needs a fixture
-  case that goes red without it, including a positive control: a check that cannot fail is worse
-  than no check.
+  checks, which compare each plugin's smoke test with a committed set of expected results, test what
+  `aor-comm`'s tool does on each system, test the files that `init`, `--as-of` and the smoke test of
+  `aor-kb` write, and test how `aor-kb` takes `--config`, reads its list of work folders and its
+  registry of workspaces, treats a link inside a knowledge base and finds its settings folder; a test
+  that cannot run on every system names its systems. A change to gate behaviour needs a fixture case
+  that goes red without it, including a positive control: a check that cannot fail is worse than no
+  check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 
 ## Platform
 
-The skills are Windows-only. The gate and its helpers run on Windows and Linux x64 and throw
-elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
-gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not on
-`main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS; on Windows
-they expect the plugins' smoke tests to pass; off Windows they expect that of `aor-comm` to fail and
-that of `aor-kb` to pass, which is a prediction about this tree. So a green job on any system,
-Windows included, is no proof that a plugin works.
+`aor-kb` is released for Windows only; `aor-comm` copies on Windows and macOS, and on Linux it leaves
+an HTML file. The gate and its helpers run on Windows and Linux x64 and throw elsewhere, so a macOS
+contributor can edit and read but cannot run the gate locally. CI runs the gate's fixture suite on
+Windows and Linux. On a push to a branch named `cross-platform/**`, and not on `main` or for a pull
+request, CI also runs the plugin checks on Windows, Ubuntu and macOS. On all three they expect both
+plugins' smoke tests to pass; for `aor-kb` off Windows that is a prediction about this tree and no word
+on where it is released. So a green job on any system, Windows included, is no proof that a plugin
+works.
 
 ## Licence
 

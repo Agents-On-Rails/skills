@@ -61,7 +61,7 @@
       "attrs": ["style"],
       "style_properties": ["color", "background-color"],
       "note": "IMPORTANT: the colour VALUE is not preserved. Teams snaps it to its own palette -- rgb(196,49,75) came back as rgb(182,66,76), and rgb(255,241,0) as rgb(229,241,143). Treat colour as 'roughly this hue', never as exact branding.",
-      "highlight_style": "==highlight== emits background-color: #FFF1A8 AND color: #242424, from HIGHLIGHT_STYLE in teamsfmt/render.py. Converter policy, not a Teams fact. The background value is arbitrary and admitted so -- it was chosen without rationale and Teams snaps it anyway, which is exactly why it does not matter. The FOREGROUND is the load-bearing half and is not arbitrary: emitting a light background while leaving the text colour to the client means a dark theme inheriting white text renders white-on-pale-yellow at roughly 1.14:1 contrast -- an unreadable bar, invisible to the sender, which is the silent-degradation failure this tool exists to prevent. No dark-theme client has ever been probed here (verified_client records none), so pinning both properties removes the dependency instead of resting on an untested assumption. Operator decision 2026-07-30. If you change either value, change it HERE first and re-run the offline suite -- a test pins the emitted pair."
+      "highlight_style": "==highlight== emits background-color: #FFF1A8 AND color: #242424, from HIGHLIGHT_STYLE in teamsfmt/render.py. Converter policy, not a Teams fact. The background value is arbitrary and admitted so -- it was chosen without rationale and Teams snaps it anyway, which is exactly why it does not matter. The FOREGROUND is the load-bearing half and is not arbitrary: emitting a light background while leaving the text colour to the client means a dark theme inheriting white text renders white-on-pale-yellow at roughly 1.14:1 contrast -- an unreadable bar, invisible to the sender, which is the silent-degradation failure this tool exists to prevent. Pinning both properties leaves neither to the client's own default. Operator decision 2026-07-30. No dark-theme client has been probed here. One message seen in the dark theme was reported on 2026-12-27 ('macos_paste'): the highlight showed as dark olive yellow, so that client changes the background there, and the report does not give the colour of the text. Whether highlighted text is easy to read in the dark theme is therefore open. If you change either value, change it HERE first and re-run the offline suite -- a test pins the emitted pair."
     }
   },
 
@@ -77,7 +77,7 @@
     "img_external_url": "An <img> with an http(s) src makes Teams REJECT THE ENTIRE PASTE with the UI error 'Cannot paste this image. Try different source.' (desktop, 2026-07-29). Not stripped -- the whole message is blocked, and the tool cannot detect it, because nothing here observes Teams. Use a data: URI instead.",
     "img_markdown_syntax": "![alt](src) is refused so an image is always written as <img>. Until 2026-07-29 it silently rendered as a literal '!' plus a hyperlink to a path the recipient cannot open.",
     "img_unbound_name": "<img src=\"name:X\"> where no --image X=PATH was given on the command line is refused, not skipped. So is an --image binding the draft never references: a bound-but-unused image is a silently missing image, which is the failure this tool exists to prevent.",
-    "img_network_path": "--image NAME=PATH refuses a UNC or network path (\\\\host\\share\\x.png, //host/share/x.png, \\\\?\\UNC\\...), before anything opens it. On Windows the stat() call IS the SMB handshake that offers this machine's NTLM credentials to whoever answers, so catching an error afterwards would be too late to be a safeguard. Extended-length local paths (\\\\?\\C:\\...) stay usable. Operator decision 2026-07-29: close it structurally rather than rely on argv being host-gated.",
+    "img_network_path": "--image NAME=PATH refuses a UNC or network path (\\\\host\\share\\x.png, //host/share/x.png, \\\\?\\UNC\\...), before anything opens it. On Windows the stat() call IS the SMB handshake that offers this machine's NTLM credentials to whoever answers, so catching an error afterwards would be too late to be a safeguard. Extended-length local paths (\\\\?\\C:\\...) stay usable. Operator decision 2026-07-29: close it structurally rather than rely on argv being host-gated. This check is made on Windows only, there also where the Python is Cygwin's or MSYS's. On macOS and Linux a path that begins with two slashes is a local path, and is read.",
     "at_and_emoji": "A paste CANNOT create a real mention: <at> is stripped to inert plain text and <emoji> vanishes entirely, element and content (desktop, 2026-07-29). Mentions need an entity payload the clipboard does not carry."
   },
 
@@ -99,8 +99,50 @@
     "images_are_ingested_not_embedded": "Teams replaces a pasted data: URI with its own: src becomes a RE-ENCODED data:image/jpeg preview and the blob reference moves to target-src, inside a span with itemtype=http://schema.skype.com/AMSImage. What the recipient receives is Teams' copy, not your bytes -- so a PNG is not what arrives. Confirmed to survive an actual send: visible in Teams web from a separate session, 2026-07-29."
   },
 
+  "macos_paste": {
+    "what_this_is": "One paste of one test message into Teams on a Mac, as reported by the one person who ran it, once. It is narrower evidence than the live round trips described at the top of this file: the results rest on two screenshots of the sent message, not on its rendered HTML. By the rule in 'verified_on_means' it does not move verified_on, and verified_client stays as it is. The maintainers have not seen the message themselves.",
+    "reported_on": "2026-12-27",
+    "reported_on_means": "The date the result was reported. The report gives no date for the test itself.",
+    "system": "macOS 26, one version of it",
+    "client": "Teams app, version 26334.2006.5488.1498, dark theme",
+    "plugin_version": "an unreleased build for macOS, made on the way to 0.1.5 (commit 3bc06c5); its manifest still said 0.1.4. Not the released 0.1.4, which does not work on macOS.",
+    "plugin_version_note": "The code of 0.1.5 differs from that build in comments, docstrings and one sentence the tool prints when it cannot copy, which says from where a paste is confirmed.",
+    "how": "The tool reported the message as copied. It was pasted and sent, and everything arrived at the first try. A maintainer was told afterwards that this person had looked through the 22 lines in Teams. The results below were read by Claude from two screenshots of the sent message, which together show all 22 lines.",
+    "results": {
+      "heading 1 (line 1)": "kept; the largest of three sizes; not bold, while headings 2 and 3 are",
+      "heading 2 (line 2)": "kept; the middle size; bold",
+      "heading 3 (line 3)": "kept; the smallest size; bold",
+      "bold (line 4)": "kept",
+      "italic (line 5)": "kept",
+      "strikethrough (line 6)": "kept",
+      "underline (line 7)": "kept",
+      "highlight (line 8)": "kept; colour seen: dark olive yellow",
+      "inline code (line 9)": "kept",
+      "red text (line 10)": "kept; colour seen: orange-red",
+      "blue background (line 11)": "kept; colour seen: dark teal, with light text",
+      "link (line 12)": "kept in looks; not clicked",
+      "line break (line 13)": "kept",
+      "special letters (line 14)": "kept",
+      "nested bullets (line 15)": "kept; filled dot, open circle, small square; extra empty space above and below the list",
+      "nested numbers (line 16)": "kept; the inner steps show 'a.' and 'i.', the last item shows '2.'; extra empty space above and below the list",
+      "quote (line 17)": "kept; bar on the left, in a box",
+      "table (line 18)": "kept; headings bold",
+      "code block (line 19)": "kept; indent kept; line numbers added",
+      "horizontal rule (line 20)": "kept",
+      "picture (line 21)": "kept; red, green, blue, yellow",
+      "last line (line 22)": "kept"
+    },
+    "not_tried": [
+      "Teams in a browser on a Mac",
+      "the link: it was not clicked",
+      "the light theme",
+      "any other version of macOS",
+      "a receiver: the picture seen by somebody else, or on another device"
+    ]
+  },
+
   "reprobe": {
-    "where": "The harness, corpus, fragments and clipboard tools named below are maintainers' tooling in the private workspace this skill was developed in. They are not shipped with the skill or in the public repository; the procedure is recorded here so a maintainer can repeat it and so a reader knows how each entry above was established. Findings from a reprobe are recorded in the maintainers' archive first, then propagated here.",
+    "where": "The harness, corpus, fragments and clipboard tools named below are maintainers' tooling in the private workspace this skill was developed in. They are not shipped with the skill or in the public repository; the procedure is recorded here so a maintainer can repeat it and so a reader knows how each entry above but 'macos_paste' was established. Findings from a reprobe are recorded in the maintainers' archive first, then propagated here.",
     "when": "A paste that used to render correctly stops doing so; Teams or CKEditor ships a compose-box change; or an item under 'untested' needs closing.",
     "web": {
       "reaches": "Teams web (teams.microsoft.com/v2) in Edge. Scripted and repeatable; captures composed AND sent HTML.",
