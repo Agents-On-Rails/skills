@@ -60,9 +60,12 @@
    that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
    that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
    an accent. A commit hook judges the text git's index holds, for each name the index has: tested through a
-   real commit too, and for names that some disks cannot hold side by side, which stand in the index alone. The
-   ending .MD, the one order of files, and names that are not UTF-8 are tested on every system. What the tool
-   does with a link to a single file of the same knowledge base is tested on macOS and Linux only.
+   real commit too, for names that some disks cannot hold side by side, which stand in the index alone, for a
+   text that goes through one of git's filters, and for a file whose changes git was told not to look for. The
+   ending .MD, the one order of files, and names that are not UTF-8 are tested on every system, but for a file
+   that git has checked out under such a name, which is tested on Windows and Linux. What the tool does with a
+   link to a single file of the same knowledge base is tested on macOS and Linux only; that such a link and the
+   file it leads to are judged once is played on every system besides.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -114,6 +117,8 @@ STAGED_THROUGH_A_LINK = ("a part of this test stages a file through the linked f
                          "git's index and not from a walk, and no test here asks git to stage a file "
                          "behind a symbolic link to a folder")
 FILE_LINK = "Windows does not make a link to a single file without special rights"
+CHECKED_OUT = ("it needs a disk onto which git can put a file whose name is not UTF-8; a Mac's is expected to refuse "
+               "such a name")
 
 
 def this_system():
@@ -1899,6 +1904,21 @@ import kb_lint
 print(ascii(kb_lint.run_git(folder, *command)))
 """
 
+# The check as a commit hook calls it, where git cannot say which files it holds. Every other answer is git's own.
+CHECK_WITHOUT_LS_FILES = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import kb_lint
+ask = kb_lint.run_git
+kb_lint.run_git = lambda cwd, *args, **named: (128, "") if args[0] == "ls-files" else ask(cwd, *args, **named)
+sys.argv = ["kb_lint.py", "check", "--changed", "--hook"]
+sys.exit(kb_lint.main())
+"""
+
+# A filter under which git keeps a claim with another sign in front of it. Whoever reads the text as git keeps it
+# finds no claim there, and nothing to say against it.
+CLEAN, SMUDGE = 'sed "s/^- \\[/@ [/"', 'sed "s/^@ \\[/- [/"'
+
 UNSOUND = CLAIM.replace("[fact]", "[nokind]") % ("A claim of a kind there is none of.", "id: c-unsd, ")
 THIRD = CLAIM % ("A third claim of its own.", "id: c-thrd, ")
 NEAR = CLAIM % ("A claim from beside the claims folder.", "id: c-near, ")
@@ -2178,6 +2198,20 @@ class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
             self.assertIn("reconfirmed c-secd (fact) in kb/other.md ", output)
 
     @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_after_the_claims_folder_was_renamed_in_capitals_the_printed_names_can_be_committed(self):
+        """The index too is committed by the name that was printed for it, after "refreshed"."""
+        base = self.instance()
+        (base / "kb").rename(base / "for-a-moment")
+        (base / "for-a-moment").rename(base / "KB")
+        outcome = self.add(base, "topic/claim")
+        self.assertEqual(["kb/topic/claim.md"], self.captured(outcome))
+        printed = re.findall(r"(?m)^refreshed (\S+)$", outcome[1]) + ["kb/topic/claim.md"]
+        self.assertEqual(["kb/index.md", "kb/topic/claim.md"], printed)
+        self.git(base, "--literal-pathspecs", "add", "--", *printed)
+        self.git(base, "--literal-pathspecs", "commit", "-q", "-m", "made up", "--", *printed)
+        self.assertEqual("", self.git(base, "status", "--porcelain"))
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
     def test_a_change_to_a_linked_topic_that_was_renamed_in_capitals_is_seen(self):
         base = self.instance()
         other = self.write(base / "kb" / "other.md", SECOND)
@@ -2307,6 +2341,8 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         base = self.knowledge_base()
         self.write(base / "kb" / "strasse.md", SECOND)
         self.write(base / "kb" / "stra\u00dfe.md", THIRD)
+        self.assertEqual({"strasse.md", "stra\u00dfe.md"}, {name for name in names(base / "kb") if "stra" in name},
+                         "this disk takes the two names as one, so the test cannot show what it is for")
         status, output, errors = self.tool(base, "kb_lint.py", "check")
         self.assertEqual((0, ""), (status, errors), output + errors)
 
@@ -2364,6 +2400,19 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01")
         self.assertEqual((0, ["c-ownn", "c-secd"]), (status, sorted(served(output))), output + errors)
         self.assertNamesThePair(errors, "kb/Topic", "kb/topic")
+
+    @only_on("linux", TELLS_CAPITALS_APART)
+    def test_as_of_a_date_with_the_claims_folder_in_two_spellings_names_what_it_does_not_read(self):
+        base = self.repository()
+        self.into_the_index(base, {"KB/topic/other.md": SECOND, "KB/third.md": THIRD})
+        self.git(base, "commit", "-q", "-m", "made up")
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01", "--quiet")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+        for name in ("KB/topic/other.md", "KB/third.md"):
+            said = [line for line in errors.splitlines() if name in line]
+            self.assertEqual(1, len(said), errors)
+            self.assertRegex(said[0], "NOT READ -- .*KB.*kb")
+        self.assertNotIn("kb/topic/claim.md", errors)
 
 
 class WhatACommitHookJudges(NamesInAKnowledgeBase):
@@ -2468,6 +2517,203 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
         self.write(base / "kb" / "second.md", SECOND)
         self.git(base, "add", "kb/second.md")
         self.assertPasses(base, 1)
+
+    def test_a_staged_text_is_read_through_the_filters_git_has_for_the_file(self):
+        """Git keeps the claim in a form in which it is none. The filter can be a script in the repository, and git
+        can know of it from a .gitattributes that is not in git itself."""
+        for name, script, required, tracked in (("a-script", True, "false", True),
+                                                ("a-required-script", True, "true", True),
+                                                ("attributes-not-in-git", False, "false", False)):
+            for text, disk, passes in ((UNSOUND, SECOND, False), (SECOND, UNSOUND, True)):
+                with self.subTest("%s, %s" % (name, "sound" if passes else "unsound")):
+                    base = self.with_a_filter("%s-%s" % (name, passes), script, required, tracked)
+                    self.write(base / "kb" / "second.md", text)
+                    self.git(base, "add", "kb/second.md")
+                    self.assertIn("\n@ [", self.git(base, "cat-file", "blob", ":kb/second.md"))
+                    self.write(base / "kb" / "second.md", disk)
+                    if passes:
+                        self.assertPasses(base, 1)
+                        self.assertIn("OK: 1 files - 1 claims", self.hook(base)[1])
+                    else:
+                        self.assertRefusesTheUnsoundText(base)
+            with self.subTest("%s, a fix writes into the file" % name):
+                base = self.with_a_filter(name + "-fix", script, required, tracked)
+                self.write(base / "kb" / "second.md", OWN_WITHOUT_ID)
+                self.git(base, "add", "kb/second.md")
+                status, output, _, both = self.hook(base, "fix")
+                self.assertEqual(0, status, both)
+                self.assertIn("wrote: kb/second.md", output, both)
+                self.assertRegex((base / "kb" / "second.md").read_bytes().decode("utf-8"), r"\bid: c-\w{4}\b")
+
+    def test_a_staged_text_goes_by_the_attributes_in_the_index_where_the_disk_has_none(self):
+        """As `git add` does. The text is staged before .gitattributes goes from the disk."""
+        for text, disk, passes in ((UNSOUND, SECOND, False), (SECOND, UNSOUND, True)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.with_a_filter("sound" if passes else "unsound", False, "false", True)
+                self.write(base / "kb" / "second.md", text)
+                self.git(base, "add", "kb/second.md")
+                (base / ".gitattributes").unlink()
+                self.write(base / "kb" / "second.md", disk)
+                if passes:
+                    self.assertPasses(base, 1)
+                    self.assertIn("OK: 1 files - 1 claims", self.hook(base)[1])
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    def with_a_filter(self, name, script, required, tracked):
+        """A repository in which kb/second.md goes through a filter."""
+        base = self.repository(name)
+        self.write(base / "tools" / "smudge", "#!/bin/sh\nexec %s\n" % SMUDGE)
+        for key, value in (("clean", CLEAN), ("smudge", "sh ./tools/smudge" if script else SMUDGE), ("required", required)):
+            self.git(base, "config", "filter.signs." + key, value)
+        self.write(base / ".gitattributes", "kb/second.md filter=signs\n")
+        if tracked:
+            self.git(base, "add", ".gitattributes")
+            self.git(base, "commit", "-q", "-m", "made up")
+        return base
+
+    def test_a_staged_text_that_git_cannot_hand_over_stops_a_commit_hook(self):
+        base = self.with_a_filter("knowledge-base", True, "true", True)
+        self.write(base / "kb" / "second.md", SECOND)
+        self.git(base, "add", "kb/second.md")
+        self.write(base / "kb" / "second.md", SECOND + "\nMore.\n")
+        (base / "tools" / "smudge").unlink()
+        for command in ("check", "fix"):
+            status, output, errors, both = self.hook(base, command)
+            self.assertEqual((2, ""), (status, output), both)
+            self.assertIn("`git cat-file` exited 128", errors, both)
+            self.assertIn("Re-run once git is healthy", errors, both)
+
+    def test_a_staged_file_whose_name_holds_a_line_end_is_judged_by_its_own_text(self):
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                self.git(base, "config", "core.protectNTFS", "false")   # Windows' git takes no such name otherwise
+                self.into_the_index(base, {"kb/two\nlines.md": text, "kb/third.md": THIRD})
+                if passes:
+                    self.assertPasses(base, 2)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    def test_a_file_whose_changes_git_was_told_not_to_look_for_is_judged_by_its_staged_text(self):
+        for bit in ("--assume-unchanged", "--skip-worktree"):
+            for text, disk, passes in ((UNSOUND, SECOND, False), (SECOND, UNSOUND, True), (UNSOUND, None, False),
+                                       (SECOND, None, True)):
+                name = "%s-%s-%s" % (bit[2:], "sound" if passes else "unsound", "there" if disk else "gone")
+                with self.subTest(name):
+                    base = self.repository(name)
+                    second = self.write(base / "kb" / "second.md", text)
+                    self.git(base, "add", "kb/second.md")
+                    self.git(base, "update-index", bit, "kb/second.md")
+                    if disk:
+                        self.write(second, disk)
+                    else:
+                        second.unlink()
+                    self.assertEqual("", self.git(base, "diff", "--name-only"))
+                    if passes:
+                        self.assertPasses(base, 1)
+                    else:
+                        self.assertRefusesTheUnsoundText(base)
+        with self.subTest("a file committed earlier"):
+            base = self.repository()
+            self.git(base, "update-index", "--assume-unchanged", "kb/topic/claim.md")
+            self.write(base / "kb" / "topic" / "claim.md", SECOND)
+            self.write(base / "kb" / "second.md", SECOND)
+            self.git(base, "add", "kb/second.md")
+            self.assertPasses(base, 1)
+
+    def test_a_fix_writes_such_a_file_only_where_the_disk_holds_the_staged_text(self):
+        for bit in ("--assume-unchanged", "--skip-worktree"):
+            for state, writes in (("the same", True), ("edited", False), ("gone", False)):
+                with self.subTest("%s, %s" % (bit, state)):
+                    base = self.repository(bit[2:] + "-" + state.replace(" ", "-"))
+                    second = self.write(base / "kb" / "second.md", OWN_WITHOUT_ID)
+                    self.git(base, "add", "kb/second.md")
+                    self.git(base, "update-index", bit, "kb/second.md")
+                    if state == "edited":
+                        self.write(second, OWN_WITHOUT_ID + "\nMore.\n")
+                    if state == "gone":
+                        second.unlink()
+                    before = second.read_bytes() if second.exists() else None
+                    status, output, errors, both = self.hook(base, "fix")
+                    after = second.read_bytes() if second.exists() else None
+                    if writes:
+                        self.assertEqual(0, status, both)
+                        self.assertIn("wrote: kb/second.md", output, both)
+                        self.assertRegex(after.decode("utf-8"), r"\bid: c-\w{4}\b")
+                    else:
+                        self.assertEqual((1, before), (status, after), both)
+                        self.assertIn("REFUSED -- the fix must write kb/second.md", errors, both)
+
+    @only_on(("win32", "linux"), CHECKED_OUT)
+    def test_a_topic_whose_name_is_not_utf_8_does_not_stop_a_real_commit_where_git_has_checked_it_out(self):
+        """Git for Windows writes such a file under another name and calls it unchanged. The hook knows the file by
+        the name git has, and reads its text from the index: a claim that takes the id of the one in it is refused."""
+        base = self.with_a_real_hook("knowledge-base")
+        self.into_the_index(base, {NOT_UTF_8: THIRD})
+        self.git(base, "commit", "-q", "-m", "made up", "--no-verify")
+        self.git(base, "checkout", "--", "kb")
+        self.assertEqual(1, len([name for name in os.listdir(str(base / "kb")) if name.startswith("caf")]))
+        self.assertEqual("", self.git(base, "diff", "--name-only", "--", "kb"))
+        before = self.git(base, "rev-parse", "HEAD")
+        self.write(base / "kb" / "second.md", THIRD)
+        self.git(base, "add", "kb/second.md")
+        status, said = self.commit(base)
+        self.assertEqual((1, before), (status, self.git(base, "rev-parse", "HEAD")), said)
+        self.assertIn("id 'c-thrd' already used", said)
+        self.write(base / "kb" / "second.md", SECOND)
+        self.git(base, "add", "kb/second.md")
+        self.assertPasses(base, 1)
+        status, said = self.commit(base)
+        self.assertEqual(0, status, said)
+        self.assertIn("OK: 1 files", said)
+        self.assertEqual(SECOND, self.git(base, "show", "HEAD:kb/second.md"))
+
+    def test_a_staged_link_and_the_file_it_leads_to_are_judged_once(self):
+        """A stand-in that runs on every system: git holds kb/joined/claim.md as a link, and on the disk kb/joined
+        leads to kb/topic, so that the name leads to kb/topic/claim.md as the link itself would."""
+        def linked(name, *folders):
+            base = self.repository(name)
+            for folder in folders:
+                self.link(base / "kb" / folder, base / "kb" / "topic")
+                self.into_the_index(base, {"kb/%s/claim.md" % folder: "../topic/claim.md"}, mode=b"120000")
+            return base
+
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("the file is staged too, %s" % ("sound" if passes else "unsound")):
+                base = linked("both-%s" % passes, "joined")
+                self.write(base / "kb" / "topic" / "claim.md", text)
+                self.git(base, "add", "kb/topic/claim.md")
+                if passes:
+                    self.assertPasses(base, 1)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+                    self.assertEqual(1, self.hook(base)[1].count("nokind"))
+        with self.subTest("two links to one file"):
+            self.assertPasses(linked("two-links", "joined", "joined-too"), 1)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_staged_link_and_a_file_whose_folder_was_renamed_in_capitals_are_judged_once(self):
+        """The same stand-in. The link leads to the folder's name on the disk, and git has the other one."""
+        base = self.repository()
+        self.write(base / "kb" / "topic" / "claim.md", SECOND)
+        self.git(base, "add", "kb/topic/claim.md")
+        self.renamed(base, "kb/topic", "kb/Topic")
+        self.link(base / "kb" / "joined", base / "kb" / "Topic")
+        self.into_the_index(base, {"kb/joined/claim.md": "../Topic/claim.md"}, mode=b"120000")
+        self.assertPasses(base, 1)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_link_to_a_single_file_can_be_committed_together_with_that_file(self):
+        base = self.knowledge_base()
+        self.git(base, "init", "-q", "-b", "main")
+        for name in ("again.md", "linked.md"):
+            self.file_link(base / "kb" / "topic" / name, base / "kb" / "topic" / "claim.md")
+        self.git(base, "add", ".")
+        self.assertPasses(base, 2)
+        self.git(base, "rm", "-q", "--cached", "kb/topic/claim.md")
+        with self.subTest("the links alone"):
+            self.assertPasses(base, 2)
 
     def with_a_real_hook(self, name):
         """A repository whose own commit hook runs the check. README.md and readme.md were committed earlier."""
@@ -2587,6 +2833,23 @@ class NamesThatGitHands(NamesInAKnowledgeBase):
                 status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01", *topic)
                 self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
 
+    def test_as_of_serves_a_knowledge_base_whose_claims_lie_beside_its_config(self):
+        """kb_path is the config's own folder, which is the top of the repository or a folder in it."""
+        config = (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8")
+        for number, (kb_path, inside) in enumerate(((".", ""), ("./", ""), (".", "inside/"), ("./", "inside/"))):
+            with self.subTest("%s in %s" % (kb_path, inside or "the top")):
+                top = self.folder / ("repository-%d" % number)
+                base = top / inside
+                self.write(base / ".kb-lint.yml", config.replace("\nkb_path: kb/", '\nkb_path: "%s"' % kb_path))
+                self.write(base / "topic" / "claim.md", OWN)
+                if inside:
+                    self.write(top / "beside.md", SECOND)
+                self.git(top, "init", "-q", "-b", "main")
+                self.all_committed(top)
+                for asked in ([], ["--as-of", "2090-01-01"]):
+                    status, output, errors = self.tool(base, "kb_query.py", *asked)
+                    self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
     def test_as_of_names_a_file_whose_name_is_not_utf_8_and_serves_the_rest(self):
         base = self.repository()
         self.into_the_index(base, {NOT_UTF_8: SECOND, b"kb/caf\xe9.png": "no topic\n"})
@@ -2641,6 +2904,18 @@ class NamesThatGitHands(NamesInAKnowledgeBase):
         self.assertEqual(1, status, both)               # the link back is missing, so the claim there was found
         self.assertIn("missing reciprocal superseded-by: c-secd", output, both)
 
+    def follow_the_way_out(self, base, errors, instead=("", "")):
+        """Call the one line of git's that the hook printed, as it stands there, or with one part put in the place
+        of another."""
+        line = [line for line in errors.splitlines() if re.match(r"kb-lint: +git ", line)]
+        self.assertEqual(1, len(line), errors)
+        self.git(base, *shlex.split(line[0][line[0].index("git "):].replace(*instead))[1:])
+
+    def odd_entry(self, base):
+        """What git's index holds for the file whose name is not UTF-8: its mode and its text's id."""
+        return [entry for entry in self.git_given(base, b"", "ls-files", "-z", "-s").split(b"\0")
+                if entry.endswith(NOT_UTF_8)]
+
     def test_a_staged_topic_whose_name_is_not_utf_8_is_refused_with_a_way_out_that_works(self):
         base = self.repository()
         beside = "kb/%s au lait.md" % COMPOSED
@@ -2652,12 +2927,74 @@ class NamesThatGitHands(NamesInAKnowledgeBase):
                 self.assertEqual((2, ""), (status, output), both)
                 self.assertIn("kb/caf\\xe9.md", errors, both)
                 self.assertNotIn("au lait", errors, both)
-        line = [line for line in errors.splitlines() if "git rm --cached" in line]
-        self.assertEqual(1, len(line), errors)
-        self.git(base, *shlex.split(line[0][line[0].index("git rm"):])[1:])
+        self.follow_the_way_out(base, errors)
         self.assertIn(beside.encode("utf-8"), self.in_the_index(base))
         self.assertNotIn(NOT_UTF_8, self.in_the_index(base))
         self.assertPasses(base, 1)
+
+    def test_the_way_out_works_before_the_first_commit_and_for_a_file_that_the_last_commit_holds(self):
+        with self.subTest("before the first commit"):
+            base = self.knowledge_base("new")
+            self.git(base, "init", "-q", "-b", "main")
+            self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic/claim.md")
+            self.into_the_index(base, {NOT_UTF_8: SECOND})
+            status, _, errors, both = self.hook(base)
+            self.assertEqual(2, status, both)
+            self.follow_the_way_out(base, errors)
+            self.assertEqual([], self.odd_entry(base))
+            self.assertPasses(base, 2)
+        with self.subTest("the last commit holds the file"):
+            base = self.repository()
+            self.into_the_index(base, {NOT_UTF_8: SECOND})
+            self.git(base, "commit", "-q", "-m", "made up")
+            held = self.odd_entry(base)
+            self.into_the_index(base, {NOT_UTF_8: UNSOUND, "kb/third.md": THIRD})
+            self.assertNotEqual(held, self.odd_entry(base))
+            status, _, errors, both = self.hook(base)
+            self.assertEqual(2, status, both)
+            self.follow_the_way_out(base, errors)
+            self.assertEqual(held, self.odd_entry(base), "the commit would take the file out of git")
+            self.assertPasses(base, 1)
+            self.assertIn("the last commit holds", errors, both)
+            self.assertIn("At the end of a merge", errors, both)
+
+    @only_on(("win32", "linux"), CHECKED_OUT)
+    def test_the_way_out_works_for_a_file_that_was_edited_after_it_was_staged(self):
+        for earlier in (False, True):
+            with self.subTest("the last commit holds the file" if earlier else "a new file"):
+                base = self.repository("held" if earlier else "new")
+                if earlier:
+                    self.into_the_index(base, {NOT_UTF_8: SECOND + "\nAs it was.\n"})
+                    self.git(base, "commit", "-q", "-m", "made up")
+                held = self.odd_entry(base)
+                self.into_the_index(base, {NOT_UTF_8: SECOND})
+                self.git(base, "checkout-index", "-a")
+                file, = [base / "kb" / name for name in os.listdir(str(base / "kb")) if name.startswith("caf")]
+                self.write(file, SECOND + "\nMore.\n")
+                before = file.read_bytes()
+                status, _, errors, both = self.hook(base)
+                self.assertEqual(2, status, both)
+                self.follow_the_way_out(base, errors)
+                self.assertEqual((held, before), (self.odd_entry(base), file.read_bytes()))
+                self.assertEqual("", self.git(base, "diff", "--cached", "--name-only"))
+                file.rename(base / "kb" / "new-name.md")
+                self.git(base, "add", "kb/new-name.md")
+                if earlier:
+                    self.assertIn("with `rm --cached` in", errors, both)
+                    self.follow_the_way_out(base, errors, ("reset", "rm --cached"))
+                self.assertPasses(base, 1)
+                self.git(base, "commit", "-q", "-m", "made up")
+                self.assertEqual([b"kb/index.md", b"kb/new-name.md", b"kb/topic/claim.md"], self.in_the_index(base)[1:4])
+                self.assertEqual("", self.git(base, "status", "--porcelain"))
+
+    def test_the_way_out_says_so_when_it_cannot_be_found_out_which_other_files_it_takes_out(self):
+        base = self.repository()
+        self.into_the_index(base, {b"kb/x\xe9\xe9.md": SECOND, "kb/x\u00e9.md": THIRD})
+        status, output, errors = self.python(base, "-c", CHECK_WITHOUT_LS_FILES, self.tools)
+        self.assertEqual((2, ""), (status, output), errors)
+        said = [line for line in errors.splitlines() if "could not be found out" in line]
+        self.assertEqual(1, len(said), errors)
+        self.assertIn("`git ls-files` exited 128", said[0])
 
     def test_the_way_out_says_so_when_it_takes_out_another_file_too(self):
         """Both names have two bytes where the pattern takes any byte that is no printable ASCII."""

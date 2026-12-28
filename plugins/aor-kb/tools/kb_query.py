@@ -242,9 +242,10 @@ def snapshot(cfg, cfg_path, asof, tmp):
     ls-tree names are repo-root-relative; the instance may live in a subdir
     (the test instances do), so the instance prefix is stripped on the way out.
 
-    The claims folder is found in whatever capitals git had it. Each text is read by its id, since not every
-    name can be handed to git. A topic file that cannot be written here is named on stderr, also under
-    --quiet, and left out; two names that would fall on one file here stop the run.
+    The claims folder is found in whatever capitals git had it; kb_path can also be the config's own folder.
+    Each text is read by its id, since not every name can be handed to git. A topic file that cannot be written
+    here is named on stderr, also under --quiet, and left out, and so is one in a second spelling of the claims
+    folder that this disk keeps apart; two names that would fall on one file here stop the run.
     """
     # #50: this path already HALTED on each empty result, so it was never fail-open --
     # but it blamed every failure on the same cause. The exit code lets each die() name
@@ -264,13 +265,15 @@ def snapshot(cfg, cfg_path, asof, tmp):
     prefix = kb_lint.place(cfg["dir"]).relative_to(kb_lint.place(top)).as_posix()
     prefix = "" if prefix == "." else prefix + "/"
     kb = Path(cfg["kb_path"]).as_posix()
+    depth = 0 if kb == "." else kb.count("/") + 1       # "." is the config's own folder
+    tree = (prefix + kb if depth else prefix).rstrip("/")
     rc, out = kb_lint.run_git(top, "ls-tree", "-r", "-z", rev, names=True)
     if rc != 0:
         die(f"--as-of {asof}: git ls-tree exited {rc} at {rev[:12]} -- the tree could not "
             "be listed, which is NOT the same as it being absent")
     entries = [entry.split("\t", 1) for entry in out.split("\0") if entry]
     entries = [(entry.split(" ")[2], "/".join(n.split("/")[prefix.count("/"):]))
-               for entry, n in entries if kb_lint.below(prefix + kb, n)]
+               for entry, n in entries if not tree or kb_lint.below(tree, n)]
     if not entries:
         die(f"--as-of {asof}: no {cfg['kb_path']}/ tree at {rev[:12]}")
     topics = [(blob_id, n) for blob_id, n in entries if kb_lint.is_topic_file(n)]
@@ -312,7 +315,12 @@ def snapshot(cfg, cfg_path, asof, tmp):
     shutil.copy(cfg_path, root / ".kb-lint.yml")
     snapped = kb_lint.load_config(root / ".kb-lint.yml")
     if written and not (root / kb).exists():    # git had the folder in other capitals, which count on this disk
-        snapped["kb_path"] = "/".join(written[0].split("/")[:kb.count("/") + 1])
+        snapped["kb_path"] = "/".join(written[0].split("/")[:depth])
+    for n in written:       # git can have had it in two spellings, and the walk goes into one of them only
+        spelled = "/".join(n.split("/")[:depth])
+        if not os.path.samefile(root / spelled, root / snapped["kb_path"]):
+            not_read(n, f"git held the claims folder as {kb_lint.shown(spelled)} too, and here only "
+                        f"{kb_lint.shown(snapped['kb_path'])} is read")
     return snapped
 
 

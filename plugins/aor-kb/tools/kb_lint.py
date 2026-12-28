@@ -25,15 +25,13 @@ to merge them; the exit status does not change.
 """
 
 import argparse
-import atexit
 import os
 import random
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import unicodedata
+import uuid
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -82,8 +80,9 @@ EVIDENCE_KEYS = {"profile", "defaults", "review"}  # closed set of evidence: sub
 
 def name_key(name):
     """What two names have in common that a disk may take as one: part by part, the letters without regard to
-    capitals, and an accented letter however it is written. Not casefold(), which makes one of `ß` and `ss`,
-    two names on every disk. Known limit: a Greek final sigma stays another letter than the ordinary one."""
+    capitals, and an accented letter however it is written. Not casefold(), which makes one of `ß` and `ss`:
+    on Windows' disk, where it was tried, these are two names. Known limit: a Greek final sigma stays another
+    letter than the ordinary one."""
     return "/".join(unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).lower())
                     for part in name.split("/"))
 
@@ -1143,7 +1142,8 @@ def refuse_names(cfg):
     """For `check` and `fix` under --changed --hook: stop at exit 2 when the name of a staged topic file is not
     UTF-8. No line of kb/index.md can hold it, and some disks cannot hold the file. The way out goes by the
     index, because no command line on Windows can carry such a name: a pattern takes the place of each byte that
-    is no printable ASCII. It can fit another file too, and then that one is named."""
+    is no printable ASCII. It can fit another file too, and then that one is named. `git reset` and not
+    `git rm --cached`, for the two reasons refuse_commit() gives."""
     if not _NOT_UTF_8:
         return
     rc, out = run_git(cfg["dir"], "ls-files", "-z", names=True)
@@ -1161,16 +1161,27 @@ def refuse_names(cfg):
                 typed, fits = typed + "?", fits + b"."
             else:
                 typed, fits = typed + ch, fits + re.escape(ch).encode("ascii")
-        lines += [f"    {shown(name)}", f'    git rm --cached -- "{typed}"']
+        lines += [f"    {shown(name)}", f'    git reset -- "{typed}"']
         others += [one for one in held if re.fullmatch(fits, one.encode("utf-8", "surrogateescape"), re.DOTALL)]
     say_on_stderr("REFUSING -- this commit holds topic files whose names are not UTF-8, so it",
-                  "could not be judged. Each is named here, and under it the line that takes it",
-                  "out of the commit, to be called in the folder that holds .kb-lint.yml:", *lines,
-                  "Each [^ -~] stands for one byte that cannot be typed. The file on the disk",
-                  "stays as it is: rename it there, add it under its new name, and commit again.")
+                  "could not be judged. Each is named here, and under it the line that takes what",
+                  "is staged of it out of the commit, to be called in the folder that holds",
+                  ".kb-lint.yml:", *lines,
+                  "Each [^ -~] stands for one byte that cannot be typed. A new file is then not",
+                  "in the commit; of one that the last commit holds, that version stays in git.",
+                  "No file on the disk changes, but the staged text goes. If the file is on the",
+                  "disk and you want its text in git, rename it there and add it under its new",
+                  "name. If the last commit holds the file, take its old name out too, since git",
+                  "would hold its claims twice: call the line once more, with `rm --cached` in",
+                  "the place of `reset`. Then commit again without -a and without paths: with",
+                  "them git can stage the file again. At the end of a merge the line leaves the",
+                  "other branch's version of that file out of the commit.")
+    if rc != 0:
+        say_on_stderr(f"It could not be found out which other files fit such a line: `git ls-files` exited {rc}.")
     if others:
-        say_on_stderr("These files fit such a line too and would be taken out with it. Add them",
-                      "again after it (git add):", *(f"    {shown(one)}" for one in dict.fromkeys(others)))
+        say_on_stderr("These files fit such a line too: `reset` takes out what is staged of them, and",
+                      "`rm --cached` the files themselves. Add them again after it (git add):",
+                      *(f"    {shown(one)}" for one in dict.fromkeys(others)))
     sys.exit(2)
 
 
@@ -1260,7 +1271,12 @@ def _dedupe(files):
     return out
 
 
-def run_git(cwd, *args, names=False, given=None, env=None):
+def as_text(data):
+    """Bytes that must be UTF-8, with the line ends of a text; other bytes raise."""
+    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def run_git(cwd, *args, names=False, given=None, as_bytes=False):
     """(returncode, stdout). The exit code is PART OF THE ANSWER (#50).
 
     `names`: the call asks git for names, with -z where git knows it. A name need not be UTF-8, and one that is
@@ -1268,7 +1284,7 @@ def run_git(cwd, *args, names=False, given=None, env=None):
     other answer must be UTF-8, and one that is not raises: what a file holds must not pass on changed, and the
     identity and the remote feed a safeguard. Standard error is not decoded at all, since git prints names
     there and no caller reads it.
-    `given` is text for git's standard input, encoded as a name is; `env` is in place of the environment.
+    `given` is text for git's standard input, encoded as a name is. `as_bytes` gives the answer as it came.
 
     Returning stdout alone made "git succeeded and said nothing" and "git failed and so
     could say nothing" the same value, so every caller that tested only the text fell
@@ -1282,11 +1298,13 @@ def run_git(cwd, *args, names=False, given=None, env=None):
     An absent git binary still RAISES out of subprocess -- loud rather than fail-open,
     and left that way on purpose.
     """
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, env=env,
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
                        input=None if given is None else given.encode("utf-8", "surrogateescape"))
+    if as_bytes:
+        return r.returncode, r.stdout
     if names:
         return r.returncode, r.stdout.decode("utf-8", "surrogateescape")
-    return r.returncode, r.stdout.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return r.returncode, as_text(r.stdout)
 
 
 def git_path(cwd, what):
@@ -1399,10 +1417,12 @@ class IndexView:
 
     Of the others, a file whose working-tree copy git reports as differing from
     its staged copy (`git diff --name-only`, which applies git's own line-ending filters, so a
-    tool's LF write is not mistaken for a change) is read from that staged copy (_staged_texts); any other
-    is read from disk, which then holds the same content. A link that git holds as a link counts by the
-    text git has for it, which holds no claims; one that is itself staged is judged by the file it leads
-    to. Staged files included
+    tool's LF write is not mistaken for a change) is read from that staged copy (_staged_texts). So is one of
+    which git does not say so though the disk may hold another text, or none: a file that is not on the disk
+    under git's name (git can have written it under another one there), and one with the bit assume-unchanged
+    or skip-worktree. Any other is read from disk, which then holds the same content. A link that git holds as
+    a link counts by the text git has for it, which holds no claims; one that is itself staged is judged by the
+    file it leads to, once in a run (judged_once). Staged files included
     (A7 of the 2026-09-24 build review): they were read from the working tree, so a commit was
     judged on content it does not carry. A file that was left out, or is not in the index, is not in
     this corpus.
@@ -1418,21 +1438,29 @@ class IndexView:
     def __init__(self, cfg, staged):
         self.cfg = cfg
         # --full-name, because `git diff --name-only` gives its names from the top of the repository too.
-        # -s gives the mode and the stage, and -t an S for a file git leaves out of the working tree (a sparse
-        # checkout): it is on no disk, and git would refuse to hand its text out below.
-        rc, out = run_git(cfg["dir"], "ls-files", "-z", "-s", "-t", "--full-name", names=True)
+        # -s gives the mode, the text's id and the stage, and -v an S for a file git leaves out of the working
+        # tree (skip-worktree, as in a sparse checkout). Such a file takes part only when it is itself staged.
+        # A small letter stands for the bit assume-unchanged. Git reports no change of a file with either bit.
+        rc, out = run_git(cfg["dir"], "ls-files", "-z", "-s", "-v", "--full-name", names=True)
         if rc != 0:
             die(f"REFUSING -- `git ls-files` exited {rc} in {cfg['dir']}: the hook cannot read which files "
                 "the commit holds. Re-run once git is healthy.")
-        held, self.links = [], set()
+        self.blobs, self.links, unreported = {}, set(), set()
+        self.attributes_gone = False    # whether git holds a .gitattributes that is not on the disk
+        staged = {self.known_as(f) for f in staged}
         for entry in filter(None, out.split("\0")):
-            (tag, mode, _blob, stage), name = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
-            if below(cfg["kb_path"], name) and is_topic_file(name) and (tag, stage) == ("H", "0") \
+            (tag, mode, blob, stage), name = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
+            if name.rsplit("/", 1)[-1] == ".gitattributes" and not os.path.lexists(cfg["dir"] / name):
+                self.attributes_gone = True
+            if below(cfg["kb_path"], name) and is_topic_file(name) and stage == "0" \
+                    and (tag in "Hh" or tag in "Ss" and name in staged) \
                     and mode != "160000":     # another repository, which holds no text here
-                held.append(name)
+                self.blobs[name] = blob
                 if mode == "120000":
                     self.links.add(name)
-        held.sort(key=in_order)
+                if tag != "H" or not os.path.isfile(cfg["dir"] / name):
+                    unreported.add(name)
+        held = sorted(self.blobs, key=in_order)
         note_alike(held)
         # asked for the claims folder alone, in each spelling git has for it
         depth = cfg["kb_path"].count("/") + 1
@@ -1448,45 +1476,52 @@ class IndexView:
         self.dirty = {f for f in out.split("\0") if f}
         self.indexed = {self.known_as(f) for f in
                         leave_out_foreign(cfg, [cfg["dir"] / name for name in held], from_index=True)}
-        self.texts = {}
-        self._staged_texts(self.indexed & (self.dirty | self.links))
-        self._verdict = {}
+        self.texts, self._verdict = {}, {}
+        # The files whose text is taken from the index and not from the disk. Where the disk holds the staged text
+        # after all, such a file is read from it like any other, so that what a fix writes there is read again.
+        self.from_index = self.indexed & (self.dirty | self.links | unreported)
+        self._staged_texts(self.from_index)
+        self.from_index -= {rel for rel in self.from_index & unreported - self.dirty - self.links
+                            if self._on_disk(rel) == self.texts[rel]}
 
     def _staged_texts(self, rels):
-        """Read these files' texts from the index into self.texts, by the names git gives them. Git writes each
-        under a neutral name into a scratch folder, because the disk may be unable to hold two of the names side
-        by side, or one of them at all; it goes through git's own filters, as a checkout does.
+        """Read these files' texts from the index into self.texts, by the names git gives them. Git hands them out
+        in one answer, because the disk may be unable to hold two of the names side by side, or one of them at
+        all. Each goes through git's own filters, as in a checkout; git is started where the other calls are, so
+        a filter's relative path and a .gitattributes on the disk count as they do for `git add`.
 
-        Git is started in that folder, so everything that names the repository to it is given as a full path. In
-        a commit hook GIT_INDEX_FILE names the index the commit is made from, and it can be relative to the top
-        of the repository; the wrong index, or none, would be read without a word."""
-        rels = sorted(set(rels) - set(self.texts))
-        if not rels:
-            return
-        cwd, places = self.cfg["dir"], []
-        for what in ("--show-toplevel", "--absolute-git-dir"):
-            rc, path = git_path(cwd, what)
-            if rc != 0:
-                die(f"REFUSING -- `git rev-parse` exited {rc} in {cwd}: the hook cannot tell which repository "
-                    "it is in. Re-run once git is healthy.")
-            places.append(path)
-        top, git_dir = places
-        env = dict(os.environ)
-        for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
-            if env.get(name):
-                env[name] = os.path.join(top, env[name])      # a full path stays as it is
-        scratch = tempfile.mkdtemp(prefix="kb-lint-index-")
+        Before each text git prints a line that is made up for this one call, so no text can hold it, and after
+        each a line end of its own. The size that git could print there is that of the text before the filters.
+
+        Where a .gitattributes is gone from the disk, `git add` goes by the one in the index. This call does so only
+        once it has read the index, so it is then asked first for an entry that is not there, and says so."""
+        rels, cwd = sorted(set(rels) - set(self.texts)), self.cfg["dir"]
+        asked = [rel for rel in rels if "\n" not in rel]
+        if asked:
+            token = uuid.uuid4().hex
+            nowhere = f":0:{token}" if self.attributes_gone else ""
+            rc, out = run_git(cwd, "cat-file", "--batch=" + token, "--filters", as_bytes=True,
+                              given=(nowhere and nowhere + "\n")
+                              + "".join(f"{self.blobs[rel]} {rel}\n" for rel in asked))
+            before, *texts = out.split(token.encode("ascii") + b"\n")
+            if rc != 0 or before != (nowhere and nowhere + " missing\n").encode("ascii") \
+                    or len(texts) != len(asked) or not all(text.endswith(b"\n") for text in texts):
+                die(f"REFUSING -- `git cat-file` exited {rc} in {cwd} and gave {len(texts)} of {len(asked)} files: "
+                    "the hook cannot read what the commit holds. Re-run once git is healthy.")
+            self.texts.update((rel, as_text(text[:-1])) for rel, text in zip(asked, texts))
+        for rel in rels:
+            if "\n" in rel:         # git takes one name a line there, so this text is asked for by its id alone
+                rc, self.texts[rel] = run_git(cwd, "cat-file", "blob", self.blobs[rel])
+                if rc != 0:
+                    die(f"REFUSING -- `git cat-file` exited {rc} in {cwd} for {shown(rel)}: the hook cannot read "
+                        "what the commit holds. Re-run once git is healthy.")
+
+    def _on_disk(self, rel):
+        """The text the disk holds under this name, or None where it holds none that can be read."""
         try:
-            rc, out = run_git(scratch, "--git-dir=" + git_dir, "--work-tree=" + scratch, "checkout-index", "--temp",
-                              "-z", "--stdin", names=True, given="".join(rel + "\0" for rel in rels), env=env)
-            written = dict(reversed(line.split("\t", 1)) for line in out.split("\0") if line)
-            if rc != 0 or set(written) != set(rels):
-                die(f"REFUSING -- `git checkout-index` exited {rc} in {cwd} and gave {len(written)} of "
-                    f"{len(rels)} files: the hook cannot read what the commit holds. Re-run once git is healthy.")
-            for rel in rels:
-                self.texts[rel] = Path(scratch, written[rel]).read_text(encoding="utf-8")
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+            return (self.cfg["dir"] / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
 
     def known_as(self, f):
         """What a text is kept under and looked up by: git's name, as text, since on Windows two paths that
@@ -1497,20 +1532,34 @@ class IndexView:
         return relpath
 
     def _leads_to(self, rel):
-        """`rel`, and for a link the name of the file it leads to, where that lies in the config's folder."""
+        """`rel`, and for a link the name of the file it leads to, git's own where git has the file, where that
+        lies in the config's folder."""
         if rel in self.links:
             there = place(self.cfg["dir"] / rel)
             if there.is_relative_to(place(self.cfg["dir"])):
-                return there.relative_to(place(self.cfg["dir"])).as_posix()
+                there = there.relative_to(place(self.cfg["dir"])).as_posix()
+                return _the_same(self.indexed, there, self.cfg["dir"])
         return rel
+
+    def judged_once(self, files):
+        """`files` without each link that leads to a file which is judged in this run anyway, under its own name
+        or through an earlier link: its claims would collide with themselves."""
+        kept, judged = [], {self.known_as(f) for f in files} - self.links
+        for f in files:
+            name = self.known_as(f)
+            leads_to = self._leads_to(name)
+            if name not in self.links or leads_to not in judged:
+                kept.append(f)
+                judged.add(leads_to)
+        return kept
 
     def overrides_for(self, files):
         found = {self.known_as(f): self._leads_to(self.known_as(f)) for f in files}
-        return {name: self.texts[rel] for name, rel in found.items() if rel in self.dirty and rel in self.texts}
+        return {name: self.texts[rel] for name, rel in found.items() if rel in self.from_index}
 
     def pool_for(self, files):
         named = {name for f in files for name in (self.known_as(f), self._leads_to(self.known_as(f)))}
-        return [(self.cfg["dir"] / rel, self.texts[rel] if rel in self.dirty or rel in self.links else None)
+        return [(self.cfg["dir"] / rel, self.texts[rel] if rel in self.from_index else None)
                 for rel in sorted(self.indexed) if rel not in named]
 
     def writable(self, relpath):
@@ -1520,12 +1569,11 @@ class IndexView:
         read with newline translation, so a CRLF checkout under core.autocrlf compares equal.
         The verdict is kept, so this run's own later writes to the file are not refused."""
         if relpath not in self._verdict:
-            p, rel = self.cfg["dir"] / relpath, self._leads_to(relpath)
+            rel = self._leads_to(relpath)
             clean = rel in self.indexed and rel not in self.dirty and relpath not in self.dirty
             if clean:
                 self._staged_texts(self.indexed)      # all of them, in one call: a fix may write many
-            disk = p.read_text(encoding="utf-8") if clean and p.is_file() else None
-            self._verdict[relpath] = clean and disk == self.texts[rel]
+            self._verdict[relpath] = clean and self._on_disk(relpath) == self.texts[rel]
         return self._verdict[relpath]
 
 
@@ -2179,7 +2227,10 @@ def run(args, cfg):
     # included, so a commit is judged on what it will contain (R3, A7), less the foreign files
     # that leave_out_foreign has named, and the fix writes only files whose working tree equals
     # their staged copy (OR4)
-    view = IndexView(cfg, files) if (args.changed and args.hook) else DiskView()
+    view = DiskView()
+    if args.changed and args.hook:
+        view = IndexView(cfg, files)
+        files = view.judged_once(files)
     if args.cmd == "check":
         errs, claims, nfiles = run_checks(cfg, files, overrides=view.overrides_for(files),
                                           resolve=view.pool_for(files), known_as=view.known_as)
