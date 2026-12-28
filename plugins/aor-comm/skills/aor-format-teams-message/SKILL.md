@@ -2,7 +2,7 @@
 name: aor-format-teams-message
 description: Draft a rich, nicely formatted Microsoft Teams message and put it on the clipboard. Teams supports far more formatting than it appears to - headings, nested bullets, numbered lists, tables, code blocks, quotes, colour, highlight and inline images all survive a paste, as tried from Windows. Use whenever the user asks to draft, write, format or prepare a Teams message, chat update, status post or announcement; asks to "format this for Teams"; asks to put a screenshot, diagram, chart or image into a Teams message; or asks to copy something to the clipboard for pasting into Teams. On Windows and macOS it copies the message, on Windows ready to paste with a single Ctrl+V; on Linux it leaves an HTML file to copy from by hand instead. It prepares the clipboard or that file, nothing more - it never sends a message, uploads a file or attaches anything.
 license: MIT
-compatibility: "Copies on Windows (CF_HTML through ctypes) and on macOS (through osascript); on Linux it copies nothing and leaves an HTML file to copy from by hand. A paste into Teams is confirmed from Windows only; from macOS it is not yet confirmed. Needs Python 3.9 or later, standard library only. The vocabulary was verified against Teams web in Edge and Teams desktop on Windows 11 (verified_client in capabilities.json); other Chromium browsers were not probed."
+compatibility: "Copies on Windows (CF_HTML through ctypes) and on macOS (through osascript); on Linux it copies nothing and leaves an HTML file to copy from by hand. A paste into Teams is confirmed from Windows, and from macOS 26 in the Teams app. Needs Python 3.9 or later, standard library only. The vocabulary was verified against Teams web in Edge and Teams desktop on Windows 11 (verified_client in capabilities.json); other Chromium browsers were not probed."
 ---
 
 # Format a Teams message
@@ -180,11 +180,11 @@ so if the user has not seen the image, say which file it came from.
    been confirmed. If the tool also says that the file lies on this machine, say that first. A user
    who sits at another machine cannot open it from there, and a machine without a desktop may have
    no browser. Tell them that they can run this skill on the machine where Teams is open, if that is
-   Windows or macOS: there it copies. A paste into Teams is confirmed from Windows only. If the tool
-   says that no file could be left, tell the user what it named and the reason it gave. Where it
-   speaks of a program confined to one folder, an agent that may write in one folder only can be the
-   cause. Pass on every other line the tool printed as well, such as that the clipboard may have been
-   emptied.
+   Windows or macOS: there it copies. A paste into Teams is confirmed from Windows, and from macOS 26
+   in the Teams app. If the tool says that no file could be left, tell the user what it named and
+   the reason it gave. Where it speaks of a program confined to one folder, an agent that may write
+   in one folder only can be the cause. Pass on every other line the tool printed as well, such as
+   that the clipboard may have been emptied.
 
    Useful flags: `--print` renders to stdout without touching the clipboard (good for
    showing the user what they will get); `--tight` drops the blank-line spacers between
@@ -193,8 +193,9 @@ so if the user has not seen the image, say which file it came from.
    untested items read from the manifest.
 
 4. **After exit 0 with a line that begins "Copied.", and only then, tell the user it is ready to
-   paste** with Ctrl+V (Cmd+V on a Mac), in one short line. `--print` ends with 0 too and copies
-   nothing. If the tool also says that this seems to be a session over SSH, do not say that it is
+   paste** with Ctrl+V (Cmd+V on a Mac), in one short line. On a Mac, say in that line that a paste is
+   confirmed in the Teams app on macOS 26 and has not been tried in a browser. `--print` ends with 0 too
+   and copies nothing. If the tool also says that this seems to be a session over SSH, do not say that it is
    ready to paste: tell the user what that line says instead. After exit 4 nothing was copied: tell
    the user what step 3 says for that case instead.
 

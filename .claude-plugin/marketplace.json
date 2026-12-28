@@ -12,7 +12,7 @@
     {
       "name": "aor-comm",
       "source": "./plugins/aor-comm",
-      "description": "Preview 0.x: communication skills for agents. Today one skill, aor-format-teams-message, which drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, but a paste into Teams from there is not yet confirmed; on Linux it leaves an HTML file to copy from by hand.",
+      "description": "Preview 0.x: communication skills for agents. Today one skill, aor-format-teams-message, which drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand.",
       "category": "productivity",
       "keywords": ["teams", "clipboard", "formatting", "windows", "macos"]
     },

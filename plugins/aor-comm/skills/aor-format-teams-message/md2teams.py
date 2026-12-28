@@ -79,7 +79,8 @@ _LEFT_AS_A_FILE = (
 _ON_THIS_MACHINE = (
     "This seems to be a session over SSH, or a machine without a desktop. The file lies on this machine. "
     "To get the message with its formatting, run this skill on the machine where Teams is open: on "
-    "Windows and macOS it copies there. A paste into Teams is confirmed from Windows only."
+    "Windows and macOS it copies there. A paste into Teams is confirmed from Windows, and from macOS 26 "
+    "in the Teams app."
 )
 _COPIED_OVER_SSH = (
     "This seems to be a session over SSH. The clipboard was set on the machine this ran on, and that may "

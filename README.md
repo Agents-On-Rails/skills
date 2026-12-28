@@ -14,7 +14,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
-| `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, but a paste into Teams from there is not yet confirmed; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste not yet confirmed on this system); on Linux it leaves an HTML file |
+| `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste confirmed in the Teams app on macOS 26); on Linux it leaves an HTML file |
 | `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
 
 ## Before you install
@@ -65,9 +65,9 @@ carry no signature. Pinning means "the same bytes as last time"; it does not mea
 from the maintainer". If you need that, review the diff yourself.
 
 **Which systems.** `aor-kb` targets Windows and is not supported anywhere else. `aor-comm` copies on
-Windows, where a paste into Teams is confirmed, and on macOS, **paste not yet confirmed on this
-system**; on Linux it leaves an HTML file to copy from by hand, and that way into Teams has not been
-tried. `aor-kb`
+Windows, where a paste into Teams is confirmed, and on macOS, where a paste is confirmed
+in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand, and that way
+into Teams has not been tried. `aor-kb`
 resolves its configuration directory through a Windows shell API that reads the process token, and
 raises on any other platform rather than falling back to an environment variable — so
 `aor-kb-capture`, and any query that names an instance, refuse immediately off Windows. (A query
