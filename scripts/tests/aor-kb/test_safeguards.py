@@ -78,6 +78,8 @@ import functools
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -1801,6 +1803,866 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
             (root / SETTINGS["KB_WORKPATHS"]).mkdir(parents=True)
             stops(root)
             self.assertEqual([], names(root / SETTINGS["KB_WORKPATHS"]))
+
+
+# The start of the scripts that run a tool in this process, so that a Mac can be played on Windows. "Letters as
+# typed": on a Mac resolve() follows links and gives an existing path in the letters it was typed in, or in those
+# of a link's own text, and two paths are compared with their capitals, while the disk ignores them. Windows' disk
+# ignores them too; what is made up is only what resolve() gives and how paths are compared. This says nothing
+# about Linux, where two such names are two files.
+AS_TYPED = IMPORT_BOUNDARY + r"""
+import kb_capture, kb_lint, kb_query
+if how == "letters as typed":
+    def as_typed(path):
+        drive, rest = os.path.splitdrive(os.path.abspath(path))
+        place = drive + os.sep
+        for part in filter(None, rest.split(os.sep)):
+            place = os.path.join(place, part)
+            try:
+                text = os.readlink(place)
+            except OSError:         # no link
+                continue
+            place = as_typed(text[4:] if text.startswith("\\\\?\\") else text)
+        return place
+    class Spelled(type(Path())):
+        def resolve(self, strict=False):
+            if strict:
+                os.stat(str(self))
+            return type(self)(as_typed(str(self)))
+        def __eq__(self, other):
+            return str(self) == str(other)
+        def __hash__(self):
+            return hash(str(self))
+        def relative_to(self, other):
+            its = type(self)(other).parts
+            if self.parts[:len(its)] != its:
+                raise ValueError("%r is not below %r" % (str(self), str(other)))
+            return type(self)(*self.parts[len(its):])
+        def is_relative_to(self, other):
+            its = type(self)(other).parts
+            return self.parts[:len(its)] == its
+    kb_lint.Path = kb_capture.Path = kb_query.Path = kb_boundary.Path = Spelled
+"""
+
+RUN_A_TOOL = AS_TYPED + """
+sys.argv = places
+sys.exit({"kb_lint.py": kb_lint, "kb_query.py": kb_query}[places[0]].main())
+"""
+
+# `add`, as the tool runs it once the current folder may write into the knowledge base: the destination is
+# checked, against an entry given here, and the policy of the current folder is left out.
+CAPTURE = AS_TYPED + """
+import types
+root, topic, text, *more = places
+manifest = {"work": {"root": root, "remote_owner": "made-up", "identity": "made.up@example.invalid"}}
+kb_boundary.resolve_instance_guarded = lambda instance, manifest, **named: kb_boundary.resolve_instance(instance,
+                                                                                                       manifest)
+given = dict.fromkeys(name.replace("-", "_") for name in kb_capture.FIELD_ORDER)
+given.update(instance="work", topic=topic, kind="fact", text=text, v="unverified", verified_in_session=False,
+             confirm_personal=False, dry_run=False, quiet=False)
+given.update(pair.split("=", 1) for pair in more)
+sys.exit(kb_capture.cmd_add(types.SimpleNamespace(**given), manifest))
+"""
+
+# `reconfirm`, in the same way.
+RECONFIRM = AS_TYPED + """
+import types
+manifest = {"work": {"root": places[0], "remote_owner": "made-up", "identity": "made.up@example.invalid"}}
+kb_boundary.resolve_instance_guarded = lambda instance, manifest, **named: kb_boundary.resolve_instance(instance,
+                                                                                                       manifest)
+given = dict(claim_id=places[1], instance="work", confirm_personal=False, v=None, src=None, conf=None,
+             verified_in_session=False, again=False, dry_run=False, quiet=False)
+sys.exit(kb_capture.cmd_reconfirm(types.SimpleNamespace(**given), manifest))
+"""
+
+INSTANCE_ROOT = AS_TYPED + """
+print(kb_boundary.resolve_instance("work", {"work": {"root": places[0], "remote_owner": "made-up",
+                                                     "identity": "made.up@example.invalid"}})[0])
+"""
+
+# Asks git through the tools' own call and prints what came back, escaped.
+ASK_GIT = """
+import sys
+from pathlib import Path
+tools, folder, *command = sys.argv[1:]
+sys.path.insert(0, tools)
+import kb_lint
+print(ascii(kb_lint.run_git(folder, *command)))
+"""
+
+UNSOUND = CLAIM.replace("[fact]", "[nokind]") % ("A claim of a kind there is none of.", "id: c-unsd, ")
+THIRD = CLAIM % ("A third claim of its own.", "id: c-thrd, ")
+NEAR = CLAIM % ("A claim from beside the claims folder.", "id: c-near, ")
+
+# One name as a reader sees it, and two on a disk of Windows or Linux: one letter, or a letter and a mark.
+COMPOSED, DECOMPOSED = "caf\u00e9", "cafe\u0301"
+NOT_UTF_8 = b"kb/caf\xe9.md"       # as an old system wrote it
+
+IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one, as a Mac's commonly does and "
+                    "Windows' does; on Linux these are commonly two names")
+TELLS_CAPITALS_APART = "it needs a disk on which two names that differ in capitals only are two files"
+TELLS_ACCENTS_APART = ("it needs a disk on which a name with an accent written in two ways is two names; a Mac's "
+                       "takes them as one")
+
+
+class NamesInAKnowledgeBase(InAFolderOfItsOwn):
+    """What the tests of names use. It holds no test itself."""
+
+    HOW = "letters as typed" if sys.platform == "win32" else ""     # elsewhere nothing is played
+
+    def a_tool(self, cwd, *args):
+        """Run a tool in one process with the rules HOW names."""
+        return self.python(cwd, "-c", RUN_A_TOOL, self.tools, self.folder, self.HOW, *args)
+
+    def typed(self, path):
+        """The folder's or file's place as a user could type it, in other capitals than the disk has."""
+        typed = self.folder / path
+        self.assertTrue(typed.exists(), "this disk tells capitals apart, so the test cannot show what it is for")
+        return typed
+
+    def repository(self, name="knowledge-base"):
+        """A knowledge base under git, with its three files committed."""
+        base = self.knowledge_base(name)
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "add", ".kb-lint.yml", "kb/index.md", "kb/topic/claim.md")
+        self.git(base, "commit", "-q", "-m", "made up")
+        return base
+
+    def git_given(self, cwd, given, *args):
+        """Git, with these bytes on its standard input. Returns what it printed, less the line end."""
+        done = subprocess.run(["git", *args], cwd=str(cwd), env=environment(self.folder), input=given,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        self.assertEqual(0, done.returncode, "git %s: %r" % (" ".join(args), done.stderr))
+        return done.stdout.strip()
+
+    def into_the_index(self, base, files, mode=b"100644"):
+        """Put files into git's index by name, which may be bytes, and leave the disk alone."""
+        lines = [mode + b" " + self.git_given(base, text.encode("utf-8"), "hash-object", "-w", "--stdin") + b"\t"
+                 + (name if isinstance(name, bytes) else name.encode("utf-8")) + b"\0" for name, text in files.items()]
+        self.git_given(base, b"".join(lines), "update-index", "-z", "--index-info")
+
+    def in_the_index(self, base):
+        return self.git_given(base, b"", "ls-files", "-z").split(b"\0")
+
+    def renamed(self, base, old, new):
+        """Rename a file or a folder of the knowledge base in its capitals only. Git keeps the old name."""
+        (base / old).rename(base / "kb" / "for-a-moment")
+        (base / "kb" / "for-a-moment").rename(base / new)
+        self.assertIn(Path(new).name, os.listdir(str((base / new).parent)))
+
+    def hook(self, base, command="check", **variables):
+        """The tool as a commit hook calls it. Whatever it says, it prints no traceback."""
+        status, output, errors = self.tool(base, "kb_lint.py", command, "--changed", "--hook", **variables)
+        both = "%s: exit %s, standard output:\n%sstandard error:\n%s" % (command, status, output, errors)
+        self.assertNotIn("Traceback", errors, both)
+        return status, output, errors, both
+
+    def assertPasses(self, base, files, **variables):
+        for command in ("check", "fix"):
+            status, output, _, both = self.hook(base, command, **variables)
+            self.assertEqual(0, status, both)
+            self.assertRegex(output, r"(?m)^OK: %d files " % files, both)
+
+    def assertRefusesTheUnsoundText(self, base):
+        for command in ("check", "fix"):
+            status, output, _, both = self.hook(base, command)
+            self.assertEqual(1, status, both)
+            self.assertIn("nokind", output, both)
+
+    def assertNamesThePair(self, errors, one, other):
+        said = [line for line in errors.splitlines() if one in line and other in line]
+        self.assertEqual(1, len(said), errors)
+        self.assertIn("merge", said[0])
+
+    def instance(self, name="knowledge-base"):
+        """A knowledge base that `add` takes as the instance `work`, all committed."""
+        base = self.knowledge_base(name)
+        config = base / ".kb-lint.yml"
+        self.write(config, config.read_bytes().decode("utf-8") + "\ninstance: work\n")
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "remote", "add", "origin", "https://github.com/made-up/knowledge.git")
+        self.git(base, "config", "user.email", "made.up@example.invalid")
+        self.all_committed(base)
+        return base
+
+    def all_committed(self, base):
+        self.git(base, "add", ".")
+        self.git(base, "commit", "-q", "-m", "made up")
+
+    def add(self, root, topic, *fields, how=""):
+        """Capture one claim, with the text "Captured." """
+        return self.python(self.folder, "-c", CAPTURE, self.tools, self.folder, how, root, topic, "Captured.", *fields)
+
+    def captured(self, outcome):
+        """The names that a capture which went through printed after "wrote", as the capture page reads them."""
+        status, output, errors = outcome
+        self.assertEqual(0, status, output + errors)
+        return sorted(set(re.findall(r"(?m)^wrote:? (?:new )?(\S+)", output)))
+
+    def assertNothingCaptured(self, base, outcome, *words):
+        status, output, errors = outcome
+        self.assertEqual(2, status, output + errors)
+        for word in words:
+            self.assertIn(word, errors)
+        self.assertNotIn("Traceback", errors)
+        self.assertEqual("", self.git(base, "status", "--porcelain"), "something was written")
+
+
+class AFileTypedInAnotherSpelling(NamesInAKnowledgeBase):
+    """A knowledge base, a file or a folder typed in other capitals than the disk has is the same one, where the
+    disk takes it as the same."""
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_query_of_a_knowledge_base_typed_in_other_capitals_serves_its_claim(self):
+        self.knowledge_base()
+        status, output, errors = self.a_tool(self.folder, "kb_query.py", self.typed("Knowledge-Base/KB"))
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_file_typed_in_other_capitals_does_not_collide_with_itself(self):
+        base = self.knowledge_base()
+        self.typed("knowledge-base/kb/TOPIC/Claim.md")
+        for paths in (["kb/TOPIC/Claim.md"], ["kb/topic/claim.md", "kb/Topic/claim.md"], ["KB", "kb/topic/claim.md"]):
+            with self.subTest(" ".join(paths)):
+                status, output, errors = self.a_tool(base, "kb_lint.py", "check", *paths)
+                self.assertEqual(0, status, output + errors)
+                self.assertRegex(output, "^OK: %d files - 1 claims" % (2 if "KB" in paths else 1))
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_config_typed_in_other_capitals_is_the_config_of_the_files_beside_it(self):
+        base = self.knowledge_base()
+        config = self.typed("Knowledge-Base/.kb-lint.yml")
+        for tool in (["kb_query.py"], ["kb_lint.py", "check"]):
+            with self.subTest(tool[0]):
+                status, output, errors = self.a_tool(base, *tool, "kb", "--config", config)
+                self.assertEqual(0, status, output + errors)
+                self.assertRegex(output, r"(?m)^\[fact\|.*\|c-ownn\]|^OK: 2 files - 1 claims")
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_claims_folder_named_in_other_capitals_by_the_config_is_the_one_on_the_disk(self):
+        base = self.knowledge_base()
+        config = base / ".kb-lint.yml"
+        self.write(config, config.read_bytes().decode("utf-8").replace("\nkb_path: kb/", "\nkb_path: KB/"))
+        status, output, errors = self.a_tool(base, "kb_lint.py", "check", "kb")
+        self.assertEqual(0, status, output + errors)
+        self.assertIn("OK: 2 files - 1 claims", output)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_link_whose_text_has_other_capitals_than_the_folder_it_leads_to_is_read(self):
+        """The link leads to an own file beside the claims folder: through a linked folder on Windows, and as a
+        link to the single file elsewhere, since the walk of the claims folder goes into no linked folder there."""
+        base = self.knowledge_base()
+        self.write(base / "beside-kb" / "near.md", NEAR)
+        written = self.typed("Knowledge-Base/Beside-KB")
+        if sys.platform == "win32":
+            self.link(base / "kb" / "joined", written)
+        else:
+            self.file_link(base / "kb" / "topic" / "linked.md", written / "near.md")
+        status, output, errors = self.a_tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-near", "c-ownn"]), (status, sorted(served(output))), output + errors)
+        self.assertNotIn("NOT READ", errors)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_capture_into_a_knowledge_base_and_a_topic_typed_in_other_capitals_goes_through(self):
+        base = self.instance()
+        before = names(base / "kb")
+        outcome = self.add(self.typed("Knowledge-Base"), "Topic/CLAIM", how=self.HOW)
+        self.assertEqual(["kb/topic/claim.md"], self.captured(outcome))
+        self.assertEqual(before, names(base / "kb"))
+        self.assertIn("Captured.", (base / "kb" / "topic" / "claim.md").read_bytes().decode("utf-8"))
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_the_root_of_an_instance_is_given_as_the_disk_writes_it(self):
+        base = self.instance()
+        status, output, errors = self.python(self.folder, "-c", INSTANCE_ROOT, self.tools, self.folder, self.HOW,
+                                             self.typed("KNOWLEDGE-base"))
+        self.assertEqual((0, str(base) + "\n"), (status, output), output + errors)
+
+    @only_on("darwin", "it needs a disk that takes two spellings of an accented letter as one name, as a Mac's "
+                       "commonly does")
+    def test_a_file_typed_with_an_accent_written_the_other_way_does_not_collide_with_itself(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / (DECOMPOSED + ".md"), SECOND)
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "kb/%s.md" % COMPOSED)
+        self.assertEqual(0, status, output + errors)
+        self.assertIn("OK: 1 files - 1 claims", output)
+
+    @only_on(("win32", "linux"), TELLS_ACCENTS_APART)
+    def test_a_name_that_only_looks_like_that_of_another_file_is_not_taken_for_it(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / (COMPOSED + ".md"), SECOND)
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "kb/%s.md" % DECOMPOSED)
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("no such path", errors)
+
+    def test_two_names_of_one_file_that_do_not_look_alike_stay_two_files(self):
+        """A hard link: one file on the disk by its number, and two files in every clone."""
+        base = self.knowledge_base()
+        os.link(str(base / "kb" / "topic" / "claim.md"), str(base / "kb" / "topic" / "other.md"))
+        status, output, errors = self.tool(base, "kb_lint.py", "check")
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("kb/topic/claim.md", output)
+        self.assertIn("kb/topic/other.md", output)
+
+
+class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
+    """A capture goes into the topic that is there, however its name was typed, and prints a name by which it can
+    be committed. A query finds a topic in the same way."""
+
+    def commit_as_the_capture_page_says(self, base, printed):
+        """Stage and commit kb/index.md and the names printed, and be sure that nothing is left over."""
+        self.git(base, "--literal-pathspecs", "add", "--", "kb/index.md", *printed)
+        self.git(base, "--literal-pathspecs", "commit", "-q", "-m", "made up", "--", "kb/index.md", *printed)
+        self.assertEqual("", self.git(base, "status", "--porcelain"))
+        for name in printed:
+            self.assertIn("Captured.", self.git(base, "show", "HEAD:" + name))
+
+    def test_a_topic_typed_in_other_capitals_is_the_one_that_is_there(self):
+        for number, typed in enumerate(("Topic/claim", "topic/CLAIM", "TOPIC/Claim.md")):
+            with self.subTest(typed):
+                base = self.instance("number-%d" % number)
+                before = names(base / "kb")
+                self.assertEqual(["kb/topic/claim.md"], self.captured(self.add(base, typed)))
+                self.assertEqual(before, names(base / "kb"))
+                self.commit_as_the_capture_page_says(base, ["kb/topic/claim.md"])
+
+    def test_a_new_topic_in_a_folder_typed_in_other_capitals_goes_into_the_folder_that_is_there(self):
+        base = self.instance()
+        self.assertEqual(["kb/topic/New.md"], self.captured(self.add(base, "Topic/New")))
+        self.assertEqual(["index.md", "topic", "topic/New.md", "topic/claim.md"], sorted(names(base / "kb")))
+        self.commit_as_the_capture_page_says(base, ["kb/topic/New.md"])
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_after_a_rename_in_capitals_the_name_git_has_is_printed(self):
+        for number, (typed, printed) in enumerate((("Topic/claim", "kb/topic/claim.md"),
+                                                   ("topic/new", "kb/topic/new.md"))):
+            with self.subTest(typed):
+                base = self.instance("number-%d" % number)
+                self.renamed(base, "kb/topic", "kb/Topic")
+                self.assertEqual([printed], self.captured(self.add(base, typed)))
+                self.commit_as_the_capture_page_says(base, [printed])
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_after_a_rename_in_capitals_a_linked_topic_and_a_reconfirmed_one_are_printed_as_git_has_them(self):
+        base = self.instance()
+        self.write(base / "kb" / "other.md", SECOND)
+        self.all_committed(base)
+        self.renamed(base, "kb/other.md", "kb/Other.md")
+        with self.subTest("a linked topic"):
+            printed = self.captured(self.add(base, "topic/claim", "supersedes=c-secd"))
+            self.assertEqual(["kb/other.md", "kb/topic/claim.md"], printed)
+            self.git(base, "--literal-pathspecs", "add", "--", "kb/index.md", *printed)
+            self.git(base, "--literal-pathspecs", "commit", "-q", "-m", "made up", "--", "kb/index.md", *printed)
+            self.assertEqual("", self.git(base, "status", "--porcelain"))
+        with self.subTest("a reconfirmed one"):
+            status, output, errors = self.python(self.folder, "-c", RECONFIRM, self.tools, self.folder, "", base, "c-secd")
+            self.assertEqual(0, status, output + errors)
+            self.assertIn("reconfirmed c-secd (fact) in kb/other.md ", output)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_change_to_a_linked_topic_that_was_renamed_in_capitals_is_seen(self):
+        base = self.instance()
+        other = self.write(base / "kb" / "other.md", SECOND)
+        self.all_committed(base)
+        self.renamed(base, "kb/other.md", "kb/Other.md")
+        self.write(other, SECOND + "\nA change nobody has committed.\n")
+        before = (base / "kb" / "topic" / "claim.md").read_bytes()
+        status, output, errors = self.add(base, "topic/claim", "supersedes=c-secd")
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("which has uncommitted changes", errors)
+        self.assertEqual(before, (base / "kb" / "topic" / "claim.md").read_bytes())
+
+    @only_on("linux", TELLS_CAPITALS_APART)
+    def test_of_two_topics_that_differ_in_capitals_the_one_typed_exactly_is_taken(self):
+        base = self.instance()
+        self.write(base / "kb" / "notes.md", SECOND)
+        self.write(base / "kb" / "Notes.md", THIRD)
+        self.all_committed(base)
+        with self.subTest("typed exactly"):
+            outcome = self.add(base, "Notes")
+            self.assertEqual(["kb/Notes.md"], self.captured(outcome))
+            self.assertNamesThePair(outcome[2], "kb/Notes.md", "kb/notes.md")
+            self.all_committed(base)
+        with self.subTest("typed as neither"):
+            self.assertNothingCaptured(base, self.add(base, "NOTES"), "kb/Notes.md", "kb/notes.md")
+
+    @only_on(("win32", "linux"), TELLS_ACCENTS_APART)
+    def test_of_two_topics_that_differ_in_an_accent_the_one_typed_exactly_is_taken(self):
+        base = self.instance()
+        self.write(base / "kb" / (COMPOSED + ".md"), SECOND)
+        self.write(base / "kb" / (DECOMPOSED + ".md"), THIRD)
+        self.all_committed(base)
+        with self.subTest("typed exactly"):
+            outcome = self.add(base, DECOMPOSED)
+            self.assertEqual(["kb/%s.md" % DECOMPOSED], self.captured(outcome))
+            self.assertNamesThePair(outcome[2], "kb/caf\\xe9.md", "kb/cafe\\u0301.md")
+            self.all_committed(base)
+        with self.subTest("typed as neither"):
+            self.assertNothingCaptured(base, self.add(base, COMPOSED.upper()), "kb/caf\\xe9.md", "kb/cafe\\u0301.md")
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_topic_typed_in_other_capitals_that_is_a_link_out_is_refused(self):
+        base = self.instance()
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN)
+        self.file_link(base / "kb" / "notes.md", foreign)
+        self.all_committed(base)
+        for typed in ("notes", "Notes"):
+            with self.subTest(typed):
+                self.assertNothingCaptured(base, self.add(base, typed), "resolves outside")
+                self.assertEqual(FOREIGN.encode("utf-8"), foreign.read_bytes())
+
+    def test_a_backslash_divides_a_topic_on_every_system(self):
+        base = self.instance()
+        self.assertEqual(["kb/topic/new.md"], self.captured(self.add(base, "topic\\new")))
+        self.assertEqual(["index.md", "topic", "topic/claim.md", "topic/new.md"], sorted(names(base / "kb")))
+
+    def test_a_topic_with_a_backslash_that_is_no_topic_is_refused_on_every_system(self):
+        for number, (typed, words) in enumerate((("sub\\index", "reserved file"), ("sub\\LOG.MD", "reserved file"),
+                                                 ("\\new", "relative"), ("/new", "relative"),
+                                                 ("topic\\..\\..\\new", "no '..'"))):
+            with self.subTest(typed):
+                base = self.instance("number-%d" % number)
+                self.assertNothingCaptured(base, self.add(base, typed), words)
+
+    def test_a_topic_typed_with_its_ending_in_capitals_gets_no_second_ending(self):
+        base = self.instance()
+        with self.subTest("a topic that is there"):
+            self.assertEqual(["kb/topic/claim.md"], self.captured(self.add(base, "topic/claim.MD")))
+        with self.subTest("a new one"):
+            self.assertEqual(["kb/new.MD"], self.captured(self.add(base, "new.MD")))
+            self.assertIn("- new (1 claim)", (base / "kb" / "index.md").read_bytes().decode("utf-8").splitlines())
+
+    def test_a_topic_whose_file_ends_in_capitals_is_the_one_that_is_there(self):
+        base = self.instance()
+        self.write(base / "kb" / "Notes.MD", SECOND)
+        self.all_committed(base)
+        self.assertEqual(["kb/Notes.MD"], self.captured(self.add(base, "notes")))
+        self.assertEqual(["Notes.MD", "index.md", "topic", "topic/claim.md"], sorted(names(base / "kb")))
+
+    def test_a_query_finds_a_topic_in_every_spelling(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / "other.md", SECOND)
+        for topic in ("TOPIC/claim", "Claim", "topic\\claim", "topic/claim.md", "claim.MD"):
+            with self.subTest(topic):
+                status, output, errors = self.tool(base, "kb_query.py", "--topic", topic)
+                self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+                self.assertNotIn("no claims for topic", errors)
+        with self.subTest("a topic that is not there is named as it was typed"):
+            status, output, errors = self.tool(base, "kb_query.py", "--topic", "Claim,Not\\There")
+            self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+            self.assertIn("no claims for topic(s): Not\\There\n", errors)
+
+
+class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
+    """Two files, or two folders, whose names differ in capitals or in how an accent is written only. A clone on
+    another system may not be able to hold both, so the tools name them once and ask for them to be merged. The
+    exit status is not changed by it, and nothing is deleted or renamed."""
+
+    def said_by_each_tool(self, base, one, other):
+        before = names(base / "kb")
+        for tool in (["kb_lint.py", "check"], ["kb_lint.py", "check", "kb/topic/claim.md"], ["kb_lint.py", "fix"],
+                     ["kb_query.py"], ["kb_query.py", "--quiet"]):
+            with self.subTest(" ".join(tool)):
+                status, output, errors = self.tool(base, *tool)
+                self.assertEqual(0, status, output + errors)
+                self.assertNamesThePair(errors, one, other)
+        self.assertEqual(before, names(base / "kb"))
+
+    @only_on(("win32", "linux"), TELLS_ACCENTS_APART)
+    def test_two_files_that_differ_in_an_accent_are_named(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / (COMPOSED + ".md"), SECOND)
+        self.write(base / "kb" / (DECOMPOSED + ".md"), THIRD)
+        self.said_by_each_tool(base, "kb/caf\\xe9.md", "kb/cafe\\u0301.md")
+
+    @only_on("linux", TELLS_CAPITALS_APART)
+    def test_two_files_and_two_folders_that_differ_in_capitals_are_named(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / "topic" / "notes.md", SECOND)
+        self.write(base / "kb" / "topic" / "Notes.md", THIRD)
+        self.said_by_each_tool(base, "kb/topic/Notes.md", "kb/topic/notes.md")
+        self.write(base / "kb" / "Topic" / "near.md", NEAR)
+        self.said_by_each_tool(base, "kb/Topic", "kb/topic")
+
+    def test_a_knowledge_base_without_such_names_gets_no_word_of_them(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / "other.md", SECOND)
+        status, output, errors = self.tool(base, "kb_lint.py", "check")
+        self.assertEqual((0, ""), (status, errors), output + errors)
+
+    def test_a_commit_hook_judges_both_files_and_names_them(self):
+        for text, passes in ((THIRD, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "the second one unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                self.into_the_index(base, {"kb/Notes.md": SECOND, "kb/notes.md": text})
+                self.write(base / "kb" / "notes.md", SECOND)
+                if passes:
+                    self.assertPasses(base, 2)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+                self.assertNamesThePair(self.hook(base)[2], "kb/Notes.md", "kb/notes.md")
+
+    def test_a_commit_hook_reads_each_file_of_a_folder_that_git_has_in_two_spellings(self):
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                self.into_the_index(base, {"kb/Topic/a.md": text})
+                self.write(base / "kb" / "topic" / "a.md", SECOND)
+                if passes:
+                    self.assertPasses(base, 1)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+                self.assertNamesThePair(self.hook(base)[2], "kb/Topic", "kb/topic")
+
+    def test_two_such_files_outside_the_knowledge_base_are_no_business_of_a_commit_hook(self):
+        base = self.repository()
+        self.into_the_index(base, {"README.md": "one\n", "readme.md": "other\n"})
+        self.write(base / "kb" / "second.md", SECOND)
+        self.git(base, "add", "kb/second.md")
+        self.assertPasses(base, 1)
+        self.assertEqual("", self.hook(base)[2])
+
+    def test_as_of_a_date_with_such_files(self):
+        base = self.repository()
+        self.into_the_index(base, {"kb/Notes.md": SECOND, "kb/notes.md": THIRD})
+        self.git(base, "commit", "-q", "-m", "made up")
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01")
+        self.assertIn("kb/Notes.md", errors, output)
+        self.assertIn("kb/notes.md", errors, output)
+        if this_system() == "linux":
+            self.assertEqual((0, ["c-ownn", "c-secd", "c-thrd"]), (status, sorted(served(output))), output + errors)
+            self.assertNamesThePair(errors, "kb/Notes.md", "kb/notes.md")
+        else:
+            self.assertEqual((2, ""), (status, output), errors)
+            self.assertIn("a system that tells capitals apart", errors)
+
+    def test_as_of_a_date_with_two_such_folders_serves_what_is_in_both(self):
+        base = self.repository()
+        self.into_the_index(base, {"kb/Topic/a.md": SECOND})
+        self.git(base, "commit", "-q", "-m", "made up")
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01")
+        self.assertEqual((0, ["c-ownn", "c-secd"]), (status, sorted(served(output))), output + errors)
+        self.assertNamesThePair(errors, "kb/Topic", "kb/topic")
+
+
+class WhatACommitHookJudges(NamesInAKnowledgeBase):
+    """A commit hook judges the text that git's index holds, for each name the index gives. The disk is asked one
+    thing about such a file: whether a link takes it out of the knowledge base."""
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_two_staged_names_that_lead_to_one_file_are_judged_each_by_its_own_text(self):
+        """kb/joined/claim.md is staged while kb/joined leads to a folder beside the claims; then the link is made
+        to lead to kb/topic, and kb/topic/claim.md is staged."""
+        for text, own in ((UNSOUND, SECOND), (THIRD, UNSOUND)):
+            with self.subTest("unsound behind the link" if text is UNSOUND else "unsound under its own name"):
+                base = self.repository("behind" if text is UNSOUND else "own")
+                self.into_the_index(base, {"kb/joined/claim.md": text})
+                self.link(base / "kb" / "joined", base / "kb" / "topic")
+                self.write(base / "kb" / "topic" / "claim.md", own)
+                self.git(base, "add", "kb/topic/claim.md")
+                self.assertEqual([b"kb/joined/claim.md", b"kb/topic/claim.md"], self.in_the_index(base)[2:4])
+                self.assertRefusesTheUnsoundText(base)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_staged_file_that_a_link_to_another_one_has_replaced_is_judged_by_its_own_text(self):
+        base = self.repository()
+        self.into_the_index(base, {"kb/topic/linked.md": UNSOUND})
+        self.write(base / "kb" / "topic" / "claim.md", SECOND)
+        self.git(base, "add", "kb/topic/claim.md")
+        self.file_link(base / "kb" / "topic" / "linked.md", base / "kb" / "topic" / "claim.md")
+        self.assertRefusesTheUnsoundText(base)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_after_a_rename_in_capitals_the_staged_text_is_judged(self):
+        for name, folder in (("kb/topic/claim.md", "kb/topic"), ("kb/second.md", "kb/second.md")):
+            for text, passes in ((SECOND, True), (UNSOUND, False)):
+                with self.subTest("%s, %s" % (folder, "sound" if passes else "unsound")):
+                    base = self.repository("%s-%s" % (len(folder), passes))
+                    self.write(base / name, text)
+                    self.git(base, "add", name)
+                    self.write(base / name, SECOND)
+                    self.renamed(base, folder, folder.replace("kb/topic", "kb/Topic").replace("second", "Second"))
+                    if passes:
+                        self.assertPasses(base, 1)
+                    else:
+                        self.assertRefusesTheUnsoundText(base)
+
+    def test_a_file_behind_a_link_to_a_folder_of_the_same_knowledge_base_is_judged_by_its_staged_text(self):
+        for text, passes in ((NEAR, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                near = self.write(base / "beside-kb" / "near.md", NEAR)
+                self.link(base / "kb" / "joined", near.parent)
+                self.into_the_index(base, {"kb/joined/near.md": text})
+                if passes:
+                    self.assertPasses(base, 1)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_staged_link_to_a_single_file_of_the_same_knowledge_base_does_not_collide_with_itself(self):
+        base = self.repository()
+        near = self.write(base / "beside-kb" / "near.md", NEAR)
+        self.file_link(base / "kb" / "topic" / "linked.md", near)
+        self.git(base, "add", "kb/topic/linked.md")
+        self.assertPasses(base, 1)
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_link_that_was_committed_earlier_holds_no_claims_for_a_commit_hook(self):
+        base = self.repository()
+        near = self.write(base / "beside-kb" / "near.md", NEAR)
+        self.file_link(base / "kb" / "topic" / "linked.md", near)
+        self.all_committed(base)
+        self.write(base / "kb" / "second.md", NEAR)
+        self.git(base, "add", "kb/second.md")
+        self.assertPasses(base, 1)
+
+    def test_a_claims_folder_that_git_has_in_other_capitals_is_judged(self):
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                self.git(base, "rm", "-q", "-r", "--cached", "kb")
+                index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
+                self.into_the_index(base, {"KB/index.md": index, "KB/topic/claim.md": text})
+                self.write(base / "kb" / "topic" / "claim.md", SECOND)
+                if passes:
+                    self.assertPasses(base, 2)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    def test_a_staged_file_whose_ending_is_in_capitals_is_judged(self):
+        base = self.repository()
+        self.write(base / "kb" / "Notes.MD", UNSOUND)
+        self.git(base, "add", "kb/Notes.MD")
+        self.assertRefusesTheUnsoundText(base)
+        with self.subTest("without --hook"):
+            status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed")
+            self.assertEqual(1, status, output + errors)
+            self.assertIn("nokind", output)
+
+    def test_a_file_that_git_leaves_out_of_the_working_tree_does_not_stop_a_commit_hook(self):
+        base = self.repository()
+        self.git(base, "update-index", "--skip-worktree", "kb/topic/claim.md")
+        (base / "kb" / "topic" / "claim.md").unlink()
+        self.write(base / "kb" / "second.md", SECOND)
+        self.git(base, "add", "kb/second.md")
+        self.assertPasses(base, 1)
+
+    def with_a_real_hook(self, name):
+        """A repository whose own commit hook runs the check. README.md and readme.md were committed earlier."""
+        base = self.repository(name)
+        self.into_the_index(base, {"README.md": "one\n", "readme.md": "other\n"})
+        self.git(base, "commit", "-q", "-m", "made up")
+        hook = self.write(base / ".git" / "hooks" / "pre-commit", '#!/bin/sh\nexec "%s" -E -B "%s" check --changed --hook\n'
+                          % (Path(sys.executable).as_posix(), (self.tools / "kb_lint.py").as_posix()))
+        hook.chmod(0o755)
+        return base
+
+    def commit(self, base, *paths):
+        status, output, errors = self.start(base, "git", "-c", "user.name=Made Up", "-c",
+                                            "user.email=made.up@example.invalid", "commit", "-q", "-m", "made up", *paths)
+        return status, output + errors
+
+    def test_a_real_commit_hook_judges_what_is_committed(self):
+        for paths in ([], ["--", "kb/second.md"]):
+            with self.subTest("git commit " + " ".join(paths)):
+                base = self.with_a_real_hook("with-paths" if paths else "without-paths")
+                self.write(base / "kb" / "second.md", UNSOUND)
+                self.git(base, "add", "kb/second.md")
+                before = self.git(base, "rev-parse", "HEAD")
+                status, said = self.commit(base, *paths)
+                self.assertEqual(1, status, said)
+                self.assertIn("nokind", said)
+                self.assertEqual(before, self.git(base, "rev-parse", "HEAD"))
+                self.write(base / "kb" / "second.md", SECOND)
+                self.git(base, "add", "kb/second.md")
+                if paths:       # what is staged and not committed is nothing the hook looks at
+                    self.into_the_index(base, {"kb/third.md": UNSOUND})
+                status, said = self.commit(base, *paths)
+                self.assertEqual(0, status, said)
+                self.assertIn("OK: 1 files", said)
+                self.assertEqual(SECOND, self.git(base, "show", "HEAD:kb/second.md"))
+
+    def test_a_commit_hook_reads_the_index_that_git_names_to_it_also_by_a_path_that_is_not_full(self):
+        base = self.repository()
+        shutil.copy(str(base / ".git" / "index"), str(base / ".git" / "another-index"))
+        for index, text in ((None, SECOND), (".git/another-index", UNSOUND)):
+            blob = self.git_given(base, text.encode("utf-8"), "hash-object", "-w", "--stdin").decode("ascii")
+            status, output, errors = self.start(base, "git", "update-index", "--add", "--cacheinfo",
+                                                "100644,%s,kb/second.md" % blob,
+                                                **({"GIT_INDEX_FILE": index} if index else {}))
+            self.assertEqual(0, status, output + errors)
+        self.write(base / "kb" / "second.md", SECOND)
+        named = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/another-index"}
+        status, output, _, both = self.hook(base, "check", **named)
+        self.assertEqual(1, status, both)
+        self.assertIn("nokind", output, both)
+        self.assertPasses(base, 1, GIT_DIR=".git")
+
+
+class TheOrderOfFiles(NamesInAKnowledgeBase):
+    """The files come in one order on every system, the one they always had on Windows: by the parts of the path
+    in small letters."""
+
+    TOPICS = ["_a/x", "a/z-a", "a/Z", "a b", "A-b/x", "a", "b/a", "b/B", "b/c", "b", "strasse", "strat", "stra\u00dfe",
+              "Z", "\u00c4pfel", "\u00e4q"]
+
+    def test_the_index_lists_the_topics_in_the_order_it_always_had(self):
+        base = self.knowledge_base()
+        shutil.rmtree(str(base / "kb" / "topic"))
+        for topic in reversed(self.TOPICS):
+            self.write(base / "kb" / (topic + ".md"), OWN)
+        status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools, base / ".kb-lint.yml")
+        self.assertEqual(0, status, output + errors)
+        written = "".join("- %s (1 claim)\n" % topic for topic in self.TOPICS if not topic.startswith("_"))
+        self.assertEqual('---\nokf_version: "0.1"\n---\n\n# kb index\n\n' + written,
+                         (base / "kb" / "index.md").read_bytes().decode("utf-8"))
+
+    def test_a_query_serves_the_files_in_the_order_it_always_had(self):
+        base = self.knowledge_base()
+        shutil.rmtree(str(base / "kb" / "topic"))
+        for number, topic in reversed(list(enumerate(self.TOPICS))):
+            self.write(base / "kb" / (topic + ".md"), CLAIM % ("Number %d." % number, "id: c-no%02d, " % number))
+        status, output, errors = self.tool(base, "kb_query.py")
+        self.assertEqual((0, ["c-no%02d" % number for number in range(len(self.TOPICS))]), (status, served(output)),
+                         output + errors)
+
+    def test_a_topic_file_whose_ending_is_in_capitals_is_read_and_listed(self):
+        base = self.knowledge_base()
+        self.write(base / "kb" / "Notes.MD", SECOND)
+        with self.subTest("the query"):
+            status, output, errors = self.tool(base, "kb_query.py")
+            self.assertEqual((0, ["c-secd", "c-ownn"]), (status, served(output)), output + errors)
+        with self.subTest("the index"):
+            status, output, errors = self.python(self.folder, "-c", REFRESH_THE_INDEX, self.tools,
+                                                 base / ".kb-lint.yml")
+            self.assertEqual(0, status, output + errors)
+            index = (base / "kb" / "index.md").read_bytes().decode("utf-8")
+            self.assertEqual(["- Notes (1 claim)", "- topic/claim (1 claim)"],
+                             [line for line in index.splitlines() if line.startswith("- ")])
+
+
+class NamesThatGitHands(NamesInAKnowledgeBase):
+    """Git hands a name as bytes. One with an accent, or one that is not UTF-8, loses no file in silence and ends
+    no tool in a traceback."""
+
+    def test_as_of_serves_a_file_whose_name_has_an_accent_or_an_ending_in_capitals(self):
+        base = self.repository()
+        self.into_the_index(base, {"kb/%s.md" % COMPOSED: SECOND, "kb/Notes.MD": THIRD})
+        self.git(base, "commit", "-q", "-m", "made up")
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01")
+        self.assertEqual((0, ["c-ownn", "c-secd", "c-thrd"]), (status, sorted(served(output))), output + errors)
+
+    def test_as_of_serves_a_claims_folder_that_git_had_in_other_capitals(self):
+        base = self.repository()
+        self.git(base, "rm", "-q", "-r", "--cached", "kb")
+        self.into_the_index(base, {"KB/topic/claim.md": OWN})
+        self.git(base, "commit", "-q", "-m", "made up")
+        for topic in ([], ["--topic", "topic/claim"]):
+            with self.subTest(" ".join(topic) or "no topic"):
+                status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01", *topic)
+                self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+
+    def test_as_of_names_a_file_whose_name_is_not_utf_8_and_serves_the_rest(self):
+        base = self.repository()
+        self.into_the_index(base, {NOT_UTF_8: SECOND, b"kb/caf\xe9.png": "no topic\n"})
+        self.git(base, "commit", "-q", "-m", "made up")
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01", "--quiet")
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+        self.assertEqual(1, len(errors.splitlines()), errors)
+        self.assertIn("kb/caf\\xe9.md", errors)
+        self.assertRegex(errors, "(?i)not read")
+
+    @only_on("win32", "elsewhere each of these is a name like any other")
+    def test_as_of_names_a_file_that_windows_cannot_hold_and_writes_it_nowhere(self):
+        base = self.repository()
+        blob = self.git_given(base, SECOND.encode("utf-8"), "hash-object", "-w", "--stdin")
+        own = self.git_given(base, OWN.encode("utf-8"), "hash-object", "-w", "--stdin")
+        odd = [b"a\\b.md", b"..\\..\\..\\made-up-escape.md", b"claim.md:made-up.md"]
+        kb = self.git_given(base, b"".join(b"100644 blob %s\t%s\0" % pair for pair in [(blob, name) for name in odd]
+                                           + [(own, b"claim.md")]), "mktree", "-z")
+        top = self.git_given(base, b"040000 tree %s\tkb\0" % kb, "mktree", "-z").decode("ascii")
+        commit = self.git(base, "commit-tree", "-m", "made up", top).strip()
+        self.git(base, "update-ref", "HEAD", commit)
+        temporary = self.folder / "one" / "two"
+        temporary.mkdir(parents=True)
+        status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01", TEMP=str(temporary),
+                                           TMP=str(temporary))
+        self.assertEqual((0, ["c-ownn"]), (status, served(output)), output + errors)
+        for name in odd:
+            said = [line for line in errors.splitlines() if "kb/" + name.decode("ascii") in line]
+            self.assertEqual(1, len(said), errors)
+            self.assertRegex(said[0], "(?i)not read")
+        self.assertEqual([], [path for path in self.folder.rglob("*escape*")])
+
+    def test_a_name_that_is_not_utf_8_outside_the_topics_is_no_business_of_a_commit_hook(self):
+        for name in (b"docs/caf\xe9.md", b"kb/caf\xe9.png"):
+            for earlier in (False, True):
+                with self.subTest("%r, %s" % (name, "committed earlier" if earlier else "staged")):
+                    base = self.repository("%s-%s" % (name[:2].decode("ascii"), earlier))
+                    self.into_the_index(base, {name: "made up\n"})
+                    if earlier:
+                        self.git(base, "commit", "-q", "-m", "made up")
+                    self.write(base / "kb" / "second.md", SECOND)
+                    self.git(base, "add", "kb/second.md")
+                    self.assertPasses(base, 1)
+
+    def test_a_topic_whose_name_is_not_utf_8_and_was_committed_earlier_does_not_stop_a_commit_hook(self):
+        base = self.repository()
+        self.into_the_index(base, {NOT_UTF_8: THIRD})
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.write(base / "kb" / "second.md", CLAIM % ("It follows another.", "id: c-secd, supersedes: c-thrd, "))
+        self.git(base, "add", "kb/second.md")
+        status, output, errors, both = self.hook(base)
+        self.assertEqual(1, status, both)               # the link back is missing, so the claim there was found
+        self.assertIn("missing reciprocal superseded-by: c-secd", output, both)
+
+    def test_a_staged_topic_whose_name_is_not_utf_8_is_refused_with_a_way_out_that_works(self):
+        base = self.repository()
+        beside = "kb/%s au lait.md" % COMPOSED
+        self.into_the_index(base, {NOT_UTF_8: SECOND, beside: THIRD})
+        errors = ""
+        for command in ("check", "fix"):
+            with self.subTest(command):
+                status, output, errors, both = self.hook(base, command)
+                self.assertEqual((2, ""), (status, output), both)
+                self.assertIn("kb/caf\\xe9.md", errors, both)
+                self.assertNotIn("au lait", errors, both)
+        line = [line for line in errors.splitlines() if "git rm --cached" in line]
+        self.assertEqual(1, len(line), errors)
+        self.git(base, *shlex.split(line[0][line[0].index("git rm"):])[1:])
+        self.assertIn(beside.encode("utf-8"), self.in_the_index(base))
+        self.assertNotIn(NOT_UTF_8, self.in_the_index(base))
+        self.assertPasses(base, 1)
+
+    def test_the_way_out_says_so_when_it_takes_out_another_file_too(self):
+        """Both names have two bytes where the pattern takes any byte that is no printable ASCII."""
+        base = self.repository()
+        self.into_the_index(base, {b"kb/x\xe9\xe9.md": SECOND, "kb/x\u00e9.md": THIRD})
+        status, _, errors, both = self.hook(base)
+        self.assertEqual(2, status, both)
+        self.assertIn("kb/x\\xe9\\xe9.md", errors, both)
+        self.assertIn("kb/x\u00e9.md", errors, both)
+
+    def test_a_text_that_is_not_utf_8_does_not_pass_on_in_silence(self):
+        base = self.repository()
+        with self.subTest("an answer of git's that is no name"):
+            (base / ".git" / "config").write_bytes((base / ".git" / "config").read_bytes()
+                                                   + b"[made]\n\tup = caf\xe9\n")
+            status, output, errors = self.python(base, "-c", ASK_GIT, self.tools, base, "config", "made.up")
+            self.assertNotEqual(0, status, output + errors)
+        with self.subTest("a file as of a date"):
+            blob = self.git_given(base, SECOND.encode("utf-8") + b"\ncaf\xe9\n", "hash-object", "-w", "--stdin")
+            self.git(base, "update-index", "--add", "--cacheinfo", "100644,%s,kb/second.md" % blob.decode("ascii"))
+            self.git(base, "commit", "-q", "-m", "made up")
+            status, output, errors = self.tool(base, "kb_query.py", "--as-of", "2090-01-01")
+            self.assertNotEqual(0, status, output + errors)
+
+    def test_line_ends_in_an_answer_of_gits_are_those_of_a_text(self):
+        base = self.repository()
+        self.into_the_index(base, {"kb/second.md": "one\r\ntwo\n"})
+        status, output, errors = self.python(base, "-c", ASK_GIT, self.tools, base, "show", ":kb/second.md")
+        self.assertEqual((0, "(0, 'one\\ntwo\\n')\n"), (status, output), errors)
 
 
 class Result(unittest.TextTestResult):
