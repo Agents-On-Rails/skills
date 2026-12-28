@@ -874,34 +874,66 @@ def leave_out_foreign(cfg, files, from_index=False):
     return kept
 
 
-def whole_or_1(status):
+def say_on_stderr(*lines):
+    for line in lines:
+        print("kb-lint: " + line, file=sys.stderr)
+
+
+def whole_or_1(status, under_hook=False):
     """The exit status of a `check` that would end with `status`: 1 in place of 0 when it could not be
     found out where a file leads. Such a file may be the knowledge base's own (its path may only be too
-    long), so a check that did not read it must not pass. A file that a link takes out does not count."""
+    long), so a check that did not read it must not pass. A file that a link takes out does not count.
+
+    `under_hook` is for --changed --hook. A staged file of that sort was refused before (refuse_commit), so
+    these were committed earlier, and the way out is printed. `git rm --cached` is right for them: what the
+    index holds is what the last commit holds, so no staged text is lost."""
     if not _PLACE_NOT_FOUND_OUT:
         return status
-    print(f"kb-lint: {len(_PLACE_NOT_FOUND_OUT)} of the files named above could not be read, so this "
-          "check is not whole", file=sys.stderr)
+    say_on_stderr(f"{len(_PLACE_NOT_FOUND_OUT)} of the files named above could not be read, so this "
+                  "check is not whole")
+    if under_hook:
+        say_on_stderr("Mend the path or the link of each, or take it out of git, which",
+                      "leaves the disk alone. In the folder that holds .kb-lint.yml:",
+                      '    git --literal-pathspecs rm --cached -- "<file>"',
+                      "and commit that.")
     return status or 1
 
 
 def refuse_commit():
     """For `check` and `fix` under --changed --hook, once the staged files are collected: True when one
-    of them was left out, with a line for each reason on stderr. The run did not read that file, so it
+    of them was left out, with each reason and the way out on stderr. The run did not read that file, so it
     cannot say that the commit is sound. `git rm --cached` is not advised: it fails when the file was
-    edited after it was staged, and it takes a file that the last commit holds out of git."""
+    edited after it was staged, and it takes a file that the last commit holds out of git.
+
+    To stage a file again is not advised for a merge: a copy on the disk that is older than the merge would
+    drop the other branch's change, as the reset does. Without it git commits the merged text it holds."""
     unknown = len(_PLACE_NOT_FOUND_OUT)
     out = len(_NAMED_AS_NOT_READ) - unknown
     if out:
-        print(f"kb-lint: REFUSING -- this commit holds {out} file(s), named above, that a link takes out of "
-              "the knowledge base's folder. They were not read, so this commit could not be judged. Leave each "
-              "out of it with \"git reset -- <file>\", which changes no file on the disk, and commit again. A "
-              "file of the knowledge base's own belongs in the place of the link.", file=sys.stderr)
+        say_on_stderr(f"REFUSING -- this commit holds {out} file(s) that a link takes out of",
+                      "the knowledge base's folder. They are named above and were not read,",
+                      "so the commit could not be judged.")
     if unknown:
-        print(f"kb-lint: REFUSING -- where {unknown} staged file(s), named above, lead could not be found out, "
-              "so this commit could not be judged. Such a file may be the knowledge base's own. Mend its path "
-              "or its link, or leave it out of this commit with \"git reset -- <file>\", and commit again.",
-              file=sys.stderr)
+        say_on_stderr(f"REFUSING -- it could not be found out where {unknown} staged file(s) lead.",
+                      "They are named above and were not read, so the commit could not be",
+                      "judged. They may be the knowledge base's own. Mend the path or the link",
+                      "of each, or leave it out of the commit.")
+    if out or unknown:
+        say_on_stderr("To leave a file out, in the folder that holds .kb-lint.yml:",
+                      '    git --literal-pathspecs reset -- "<file>"',
+                      "Then commit again without -a and without paths: with them git can",
+                      "stage it again. No file on the disk changes, but the staged text goes.",
+                      'If it is nowhere else, save it first: git show ":./<file>"',
+                      "While a merge is being ended, do not reset: that would drop the other",
+                      "branch's change to the file.")
+        if unknown:
+            say_on_stderr("There, mend its path or its link, or put the file's own folder back in",
+                          "the place of the link, and commit.")
+        else:
+            say_on_stderr("There, put the file's own folder back in the place of the link, and",
+                          "commit.")
+        say_on_stderr("In any other commit, a file that was mended or put in the place of the",
+                      "link has to be staged again (git add) before you commit.")
     return bool(out or unknown)
 
 
@@ -1790,7 +1822,8 @@ def main():
         if isinstance(view, IndexView):
             hook_hints(errs)
             gate_unfixed(errs)
-            return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet, fix_cmd=HOOK_FIX.strip("`")))
+            return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet, fix_cmd=HOOK_FIX.strip("`")),
+                              under_hook=True)
         return whole_or_1(report(errs, claims, nfiles, quiet=args.quiet))
     if args.cmd == "fix":
         return apply_fixes(cfg, files, do_format=args.format, quiet=args.quiet,

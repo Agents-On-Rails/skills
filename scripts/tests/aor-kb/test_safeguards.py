@@ -871,6 +871,7 @@ class LinksInAKnowledgeBase(InAFolderOfItsOwn):
             self.assertEqual(1, len(said), errors)
             self.assertIn("where it leads could not be found out", said[0])
             self.assertIn("this check is not whole", errors)
+            self.assertNotIn("rm --cached", errors)     # that way out is for a commit hook
 
     @only_on("win32", LINKED_FOLDER)
     def test_fix_does_not_write_into_a_foreign_file(self):
@@ -1037,12 +1038,16 @@ class TheCommitHook(InAFolderOfItsOwn):
         return output, errors, both
 
     def refused(self, base, command, name, foreign, why):
-        """The same, and the commit is refused in one line that says why and how to leave the file out."""
+        """The same, and the commit is refused: one line says why, and the lines after it how to leave the file
+        out, what to save before, what to do in a merge, and that a mended file has to be staged again."""
         _, errors, both = self.hook(1, base, command, name, foreign)
         refusal = [line for line in errors.splitlines() if "REFUSING" in line]
         self.assertEqual(1, len(refusal), both)
         self.assertIn(why, refusal[0], both)
-        self.assertIn("git reset --", refusal[0], both)
+        for words in ('git --literal-pathspecs reset -- "<file>"', "without -a and without paths",
+                      'git show ":./<file>"', "a merge is being ended, do not reset", "(git add)"):
+            self.assertIn(words, errors, both)
+        self.assertEqual([], [line for line in errors.splitlines() if not line.startswith("kb-lint: ")], both)
 
     def foreign_staged(self):
         base, foreign = self.joined()
@@ -1146,7 +1151,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         was, and the next commit passes. Git no longer holds the file then, so no line names it."""
         self.refused(base, "check", "kb/joined/foreign.md", foreign, "a link takes out")
         before = foreign.read_bytes()
-        self.git(base, "reset", "--", "kb/joined/foreign.md")
+        self.git(base, "--literal-pathspecs", "reset", "--", "kb/joined/foreign.md")
         self.assertEqual(before, foreign.read_bytes())
         self.write(base / "kb" / "topic" / "second.md", SECOND)
         self.staged(base, "kb/topic/second.md")
@@ -1173,6 +1178,20 @@ class TheCommitHook(InAFolderOfItsOwn):
         for command in ("check", "fix"):
             with self.subTest(command):
                 self.refused(base, command, "kb/joined/foreign.md", away / foreign.name, "could not be found out")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_check_says_the_way_out_when_a_link_committed_earlier_leads_nowhere(self):
+        base, foreign = self.foreign_committed("kb/topic/second.md", SECOND)
+        away = self.folder / "moved-away"
+        foreign.parent.rename(away)
+        self.addCleanup(away.rename, foreign.parent)        # before the link is removed, which looks at the folder
+        _, errors, both = self.hook(1, base, "check", "kb/joined/foreign.md", away / foreign.name)
+        self.assertIn("not whole", errors, both)
+        self.assertNotIn("REFUSING", errors, both)
+        self.assertIn('git --literal-pathspecs rm --cached -- "<file>"', errors, both)
+        self.git(base, "--literal-pathspecs", "rm", "--cached", "--", "kb/joined/foreign.md")
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+        self.assertEqual((0, ""), (status, errors), output + errors)
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_fix_gives_an_own_claim_its_id_beside_a_foreign_file_that_was_committed_earlier(self):
@@ -1230,6 +1249,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         self.staged(base, "kb/topic/second.md")
         _, errors, both = self.hook(1, base, "check", "kb/topic/linked.md")
         self.assertIn("not whole", errors, both)
+        self.assertIn('git --literal-pathspecs rm --cached -- "<file>"', errors, both)
 
     @only_on(("darwin", "linux"), FILE_LINK)
     def test_an_own_file_that_a_link_out_has_replaced_is_refused(self):
