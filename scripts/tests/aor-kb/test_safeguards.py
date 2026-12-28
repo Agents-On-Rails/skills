@@ -2134,13 +2134,12 @@ class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
 
     @only_on(("win32", "darwin"), IGNORES_CAPITALS)
     def test_after_a_rename_in_capitals_the_name_git_has_is_printed(self):
-        for number, (typed, printed) in enumerate((("Topic/claim", "kb/topic/claim.md"),
-                                                   ("topic/new", "kb/topic/new.md"))):
-            with self.subTest(typed):
-                base = self.instance("number-%d" % number)
-                self.renamed(base, "kb/topic", "kb/Topic")
-                self.assertEqual([printed], self.captured(self.add(base, typed)))
-                self.commit_as_the_capture_page_says(base, [printed])
+        base = self.instance()
+        self.renamed(base, "kb/topic", "kb/Topic")
+        self.assertEqual(["kb/topic/claim.md"], self.captured(self.add(base, "Topic/claim")))
+        self.commit_as_the_capture_page_says(base, ["kb/topic/claim.md"])
+        with self.subTest("a new topic, which git does not know yet"):
+            self.assertEqual(["kb/Topic/new.md"], self.captured(self.add(base, "topic/new")))
 
     @only_on(("win32", "darwin"), IGNORES_CAPITALS)
     def test_after_a_rename_in_capitals_a_linked_topic_and_a_reconfirmed_one_are_printed_as_git_has_them(self):

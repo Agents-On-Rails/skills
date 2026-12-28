@@ -82,6 +82,61 @@ def name_key(name):
                     for part in name.split("/"))
 
 
+def is_topic_file(name):
+    """Whether a file's name has the ending of a topic file, in any capitals. The one place that says so: a disk
+    of Windows or a Mac's takes notes.MD for notes.md, and a clone on Linux must read the same files."""
+    return name.lower().endswith(".md")
+
+
+def without_ending(name):
+    return name[:-len(".md")] if is_topic_file(name) else name
+
+
+def shown(name):
+    """A name as a message can show it: a byte that is not UTF-8 and a character that does not print are
+    written out."""
+    try:
+        raw = name.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:      # half of a character, as Windows can hold it in a name
+        raw = name.encode("utf-8", "backslashreplace")
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+                   for ch in raw.decode("utf-8", "backslashreplace"))
+
+
+def told_apart(names):
+    """Names that differ in their spelling only, as one text in which a reader can tell them apart: two that
+    look the same on the screen have their accents written out."""
+    if len({unicodedata.normalize("NFC", name) for name in names}) < len(names):
+        return " and ".join(name.encode("ascii", "backslashreplace").decode("ascii") for name in names)
+    return " and ".join(shown(name) for name in names)
+
+
+_ALIKE, _ALIKE_SAID = {}, set()     # names that differ in their spelling only: found in this run, and named
+
+
+def note_alike(names):
+    """Remember which of these names, given from the config's folder and with `/`, are two files or two folders
+    in one folder that differ in their spelling only. say_alike() names them."""
+    spelled = {}
+    for name in names:
+        parts = name.split("/")
+        for depth, part in enumerate(parts):
+            spelled.setdefault(("/".join(parts[:depth]), name_key(part)), set()).add(part)
+    for (folder, _key), parts in spelled.items():
+        if len(parts) > 1:
+            _ALIKE[tuple(folder + "/" + part if folder else part for part in sorted(parts))] = True
+
+
+def say_alike():
+    """Name each of them once a run on stderr, also under --quiet, and ask for them to be merged. The exit
+    status does not change, and nothing is deleted or renamed."""
+    for names in sorted(set(_ALIKE) - _ALIKE_SAID):
+        _ALIKE_SAID.add(names)
+        print(f"kb-lint: {told_apart(names)} differ only in capitals or in how an accent is written, and some disks "
+              "take them as one name. A clone there cannot hold them side by side: merge them into one. Nothing "
+              "was deleted or renamed.", file=sys.stderr)
+
+
 # What the disk has been asked in this run: {folder: the names in it, or None}, and {folder as typed: as written}.
 _LISTED, _AS_WRITTEN = {}, {}
 
@@ -103,24 +158,33 @@ def _names_in(folder):
     return _LISTED[key]
 
 
-def entry_name(folder, name):
-    """`name` as the entry of `folder` it names is written on the disk. An entry of exactly that name comes
-    first. Otherwise it is the one entry whose name has the same key AND is the same file: either alone would
-    not do, since on a disk that tells capitals apart Notes.md and notes.md are two files, and a file with two
-    names (a hard link) is two files in every clone. Where there is no such entry, or the folder cannot be
-    listed, it is the name as given."""
-    there = _names_in(folder)
-    if there is None or name in there:
+def _the_same(names, name, folder):
+    """Of `names`, the one that `name` stands for in `folder`, or `name` itself. Exactly that name comes first.
+    Otherwise it is the one name that has the same key AND is the same file: either alone would not do, since
+    on a disk that tells capitals apart Notes.md and notes.md are two files, and a file with two names (a hard
+    link) is two files in every clone."""
+    if name in names:
         return name
     key, same = name_key(name), []
-    for entry in there:
-        if name_key(entry) == key:
+    for one in names:
+        if name_key(one) == key:
             try:
-                if os.path.samefile(os.path.join(str(folder), entry), os.path.join(str(folder), name)):
-                    same.append(entry)
+                if os.path.samefile(os.path.join(str(folder), one), os.path.join(str(folder), name)):
+                    same.append(one)
             except OSError:
                 pass
     return same[0] if len(same) == 1 else name
+
+
+def entry_name(folder, name):
+    """`name` as the entry of `folder` it names is written on the disk. Where there is no such entry, or the
+    folder cannot be listed, it is the name as given."""
+    return _the_same(_names_in(folder) or (), name, folder)
+
+
+def entries_alike(folder, name):
+    """Every entry of `folder` whose name differs from `name` in its spelling only, or not at all."""
+    return sorted(entry for entry in _names_in(folder) or () if name_key(entry) == name_key(name))
 
 
 def on_disk(path):
@@ -1080,7 +1144,9 @@ def collect_files(cfg, paths, changed=False, hook=False):
     for p in paths:
         p = Path(p)
         if p.is_dir():
-            files.extend(leave_out_foreign(cfg, sorted(p.rglob("*.md"))))
+            walked = sorted(p.rglob("*.md"))
+            note_alike(f.relative_to(cfg["dir"]).as_posix() for f in walked if f.is_relative_to(cfg["dir"]))
+            files.extend(leave_out_foreign(cfg, walked))
         elif p.is_file():
             files.append(p)
         else:
@@ -1147,6 +1213,20 @@ def run_git(cwd, *args, names=False, given=None, env=None):
     return r.returncode, r.stdout
 
 
+_IN_GIT = {}    # {the config's folder: the names that git's index holds there}
+
+
+def git_name(cfg, relpath):
+    """The name by which a file, given from the config's folder, is handed to git: git's own where its index
+    knows the file, else the name given. Git compares letters exactly, so after a rename in capitals only it
+    finds nothing under the name on the disk, neither a change nor a file to commit."""
+    folder = str(cfg["dir"])
+    if folder not in _IN_GIT:
+        rc, out = run_git(folder, "ls-files", "-z", names=True)
+        _IN_GIT[folder] = frozenset(filter(None, out.split("\0"))) if rc == 0 else frozenset()
+    return _the_same(_IN_GIT[folder], relpath, folder)
+
+
 def corpus_files(cfg):
     """Every .md under kb_path, from disk -- or none when that directory does not exist yet. A
     first capture into a new instance creates it, so a missing corpus is an EMPTY one, never a
@@ -1208,6 +1288,20 @@ class DiskView:
     def writable(self, relpath):
         return True
 
+    def printed(self, relpath):
+        """The name a fix prints for a file it wrote."""
+        return relpath
+
+
+class CaptureView(DiskView):
+    """The same for kb_capture, whose caller commits the files by the names that are printed."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+
+    def printed(self, relpath):
+        return git_name(self.cfg, relpath)
+
 
 class IndexView:
     """The corpus as the commit will carry it, less the foreign files (ruling R3: in hook context the
@@ -1257,6 +1351,7 @@ class IndexView:
                 if mode == "120000":
                     self.links.add(name)
         held.sort(key=in_order)
+        note_alike(held)
         # asked for the claims folder alone, in each spelling git has for it
         depth = cfg["kb_path"].count("/") + 1
         folders = sorted({"/".join(name.split("/")[:depth]) + "/" for name in held})
@@ -1315,6 +1410,9 @@ class IndexView:
         """What a text is kept under and looked up by: git's name, as text, since on Windows two paths that
         differ in capitals only are equal. Every path here is made from such a name, and a name stays one."""
         return f if isinstance(f, str) else f.relative_to(self.cfg["dir"]).as_posix()
+
+    def printed(self, relpath):
+        return relpath
 
     def _leads_to(self, rel):
         """`rel`, and for a link the name of the file it leads to, where that lies in the config's folder."""
@@ -1587,7 +1685,7 @@ def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=Fa
                   f"(width {FORMAT_WIDTH})")
     if not quiet or announce:
         for rel in sorted(wrote):
-            print(f"wrote: {rel}")
+            print(f"wrote: {view.printed(rel)}")
     for rel in sorted(run.blocked):
         print(f"kb-lint: REFUSED -- the fix must write {rel}, but its working-tree copy differs from "
               "its staged copy (or it has no staged copy), so nothing was written to it. Stage or "
@@ -1611,7 +1709,7 @@ def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=Fa
     rc = report(errs, claims, nfiles, quiet=quiet, fix_cmd=HOOK_FIX.strip("`") if hook else "kb-lint fix")
     if outcome is not None:
         gating = {e.file for e in errs if e.cls == "G"}
-        outcome["failed"] = sorted(gating | run.blocked | set(run.refused)
+        outcome["failed"] = sorted(view.printed(rel) for rel in gating | run.blocked | set(run.refused)
                                    | {rel for rel, _ in introduced})
     return 1 if (run.refused or run.blocked or introduced) else rc
 
@@ -1976,6 +2074,13 @@ def main():
         die("--materialize is reserved for gate G1 (v0.2): defaults expansion is "
             "admitted only after the write-friction + no-laundering audit")
 
+    status = run(args, cfg)
+    if args.cmd in ("check", "fix"):
+        say_alike()
+    return status
+
+
+def run(args, cfg):
     files = collect_files(cfg, [place(p) for p in args.paths], args.changed,
                           hook=args.hook)
     if args.changed and args.hook and args.cmd in ("check", "fix") and refuse_commit():

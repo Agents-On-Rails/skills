@@ -266,10 +266,13 @@ def topic_path(root: Path, topic: str, reserved, kb_path):
     if not topic.strip():
         die("--topic must name a concept file -- an empty or whitespace-only topic "
             f"resolves to {kb_path}/.md, which no reader will ever find (SEC-001)")
-    if os.path.isabs(topic) or ".." in Path(topic).parts:
+    # `/` and `\\` both divide a topic, on every system: a clone on Windows could not hold a file whose name
+    # has a `\\` in it. Every check below runs on the parts.
+    given = re.split(r"[\\/]", topic)
+    if os.path.isabs(topic) or not given[0] or ".." in given:
         die(f"--topic '{topic}' must be a relative slug inside {kb_path}/ (no absolute path, "
             "no '..') -- refusing to escape the instance root (SEC-001)")
-    t = topic if topic.endswith(".md") else topic + ".md"
+    t = topic if kb_lint.is_topic_file(topic) else topic + ".md"
     # OR7 (2026-09-25): --topic must be a safe file name. A '"' crashed the write with an OSError
     # traceback at exit 1 (the re-review's R5), and ':' named an alternate data stream or a
     # drive-relative path. Refused at exit 2, before anything is written.
@@ -303,14 +306,26 @@ def topic_path(root: Path, topic: str, reserved, kb_path):
     # kb_lint.check_file) so the two agree about what "reserved" means. OR13, item 2: in any letter
     # case -- on a case-insensitive file system kb/INDEX.md IS kb/index.md, which refresh_index then
     # rebuilt in the same run: "wrote", exit 0, the claim gone (the round-2 check's Q2-b).
-    if Path(t).name.lower() in {r.lower() for r in reserved}:
-        die(f"--topic '{topic}' targets reserved file '{Path(t).name}' -- reserved "
+    if segs[-1].lower() in {r.lower() for r in reserved}:
+        die(f"--topic '{topic}' targets reserved file '{segs[-1]}' -- reserved "
             f"files are not claim files -- the linter reads no claim from one, and `add` rebuilds the index "
             f"whole -- so a claim written there is never stored as one; capture into a topic file instead "
             f"(reserved: {sorted(reserved)})")
     # Issue 61: the claims directory is the instance's kb_path, as the linter reads it. A
     # literal "kb" sent every capture into a folder a KB with any other kb_path never reads.
-    fp = root / kb_path / t
+    # Topic names that differ in capitals, or in how an accent is written, are one topic on every system: each
+    # part takes the spelling of the entry that is there, folders first. What is checked after that is the path
+    # that will be written, since the entry can be a link.
+    fp = root / kb_path
+    for seg in segs:
+        if seg in ("", "."):
+            continue
+        alike = kb_lint.entries_alike(fp, seg)
+        if seg not in alike and len(alike) > 1:
+            both = kb_lint.told_apart([(fp / name).relative_to(root).as_posix() for name in alike])
+            die(f"--topic '{topic}' could be each of {both}, which differ only in capitals or in how an accent is "
+                "written -- type one of them exactly, or merge them into one. Nothing was written.")
+        fp = fp / (seg if seg in alike or not alike else alike[0])
     kb_root = kb_lint.place(root / kb_path)
     # load_config refuses a kb_path that NAMES a folder outside the repository; this is the case
     # it cannot see -- a folder inside the repository that RESOLVES outside it, through a junction.
@@ -609,14 +624,15 @@ def cmd_add(args, manifest):
     # comment here recorded the opposite intent ("keep FIX and GATE on the touched set");
     # the 2026-09-23 panel traced that shape to a half-linked corpus and it was ruled out.
     errs, claims, nfiles, cand = preview_lint(cfg, fp, line)
-    rel = fp.relative_to(root).as_posix()
+    kb_lint.say_alike()
+    rel = kb_lint.git_name(cfg, fp.relative_to(root).as_posix())    # the caller commits by the name printed
     swept = swept_files(cfg, fp, claims)
     # W4 (the round-3 check's V13): the index this capture rebuilds must be writable BEFORE the claim is. A topic file
     # whose name cannot be written as UTF-8 made refresh_index raise after the append: a traceback, the claim on disk.
     unnamed = kb_lint.unencodable_index_names(cfg)
     if args.dry_run:
         created = "new file" if not fp.is_file() else "append"
-        print(f"[dry-run] {args.instance} -> {fp} ({created})")
+        print(f"[dry-run] {args.instance} -> {root / rel} ({created})")
         print(f"  {line}")
         rc = kb_lint.report(errs, claims, nfiles, quiet=args.quiet)
         if rc == 0 and swept:
@@ -647,15 +663,17 @@ def cmd_add(args, manifest):
         return 1
 
     created = append_claim(fp, line, cfg["profile"])
+    rel = kb_lint.git_name(cfg, fp.relative_to(root).as_posix())    # again: git may know the file made just now
     print(f"wrote {'new ' if created else ''}{rel} (instance '{args.instance}', boundary OK)")
     # id assignment + lint on the touched file; the fix follows a link into another file
     outcome = {}
-    rc = kb_lint.apply_fixes(cfg, [fp], do_format=True, quiet=args.quiet, outcome=outcome)
+    rc = kb_lint.apply_fixes(cfg, [fp], do_format=True, quiet=args.quiet, outcome=outcome,
+                             view=kb_lint.CaptureView(cfg))
     # P4 (a2): keep the infuse artifact (<kb_path>/index.md) current after every capture. Lives in
     # kb_lint so it reuses the linter's reserved-file set + claim predicate (ARCH-004).
     idx = kb_lint.refresh_index(cfg)
     if not args.quiet:
-        print(f"refreshed {idx.relative_to(root).as_posix()}")
+        print(f"refreshed {kb_lint.git_name(cfg, idx.relative_to(root).as_posix())}")
     if rc:
         # A11 (S3): exit 1 after a write is a different case from a refusal, and says so
         failed = ", ".join(outcome.get("failed") or []) or "a file named above"
@@ -725,8 +743,9 @@ def swept_files(cfg, fp, claims):
     every batch's second capture, a cost OR12 does not name)."""
     out = []
     for relp, ids in sorted(followed_files(cfg, fp, claims).items()):
-        rc, st = kb_lint.run_git(cfg["dir"], "--no-optional-locks", "status", "--porcelain",
-                                 "--untracked-files=all", "--", relp)
+        relp = kb_lint.git_name(cfg, relp)      # git says nothing about a file it knows by another name
+        rc, st = kb_lint.run_git(cfg["dir"], "--no-optional-locks", "status", "--porcelain", "-z",
+                                 "--untracked-files=all", "--", relp, names=True)
         if rc != 0:
             out.append((relp, ids, f"whose state git could not report (git exited {rc})"))
         elif st.strip():
@@ -1020,7 +1039,7 @@ def cmd_reconfirm(args, manifest):
     # OR12: reconfirm's post-write fix follows every incomplete link from the claims in this file, as
     # add's does, so it refuses on the same files, before anything is written (the round-2 check's M2).
     swept = swept_files(cfg, fp, [p for p in cand_claims if p.kind_valid])
-    relfp = fp.relative_to(root).as_posix()
+    relfp = kb_lint.git_name(cfg, fp.relative_to(root).as_posix())  # the caller commits by the name printed
 
     if args.dry_run:
         print(f"[dry-run] {args.claim_id} ({c.kind}) -> {relfp}")
@@ -1060,7 +1079,7 @@ def cmd_reconfirm(args, manifest):
     #     stale. There is a recorded incident where a capture appended a claim, refresh_index
     #     rebuilt the file three lines later, and the tool printed 'wrote', then 'refreshed', and
     #     exited 0 having stored nothing.
-    return kb_lint.apply_fixes(cfg, [fp], do_format=False, quiet=args.quiet)
+    return kb_lint.apply_fixes(cfg, [fp], do_format=False, quiet=args.quiet, view=kb_lint.CaptureView(cfg))
 
 
 # ---------------------------------------------------------------- main

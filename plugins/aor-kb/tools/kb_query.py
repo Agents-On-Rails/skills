@@ -184,12 +184,17 @@ def render(c, tr, taint, fmeta, today):
 def claim_topic(relpath, kb_path):
     """A claim's topic is its concept FILE: the path under kb_path, without '.md'."""
     t = relpath[len(kb_path):] if relpath.startswith(kb_path) else relpath
-    return t[:-3] if t.endswith(".md") else t
+    return kb_lint.without_ending(t)
 
 
-def topic_names(relpath, kb_path):
+def topic_key(topic):
+    """What a topic is compared by: however its name was typed, with `\\` for `/` and with the ending too."""
+    return kb_lint.name_key(kb_lint.without_ending(topic.replace(chr(92), "/")))
+
+
+def topic_keys(relpath, kb_path):
     """The names a --topic value may use for this file: full path under kb/, and stem."""
-    full = claim_topic(relpath, kb_path)
+    full = topic_key(claim_topic(relpath, kb_path))
     return {full, full.rsplit("/", 1)[-1]}
 
 
@@ -389,6 +394,7 @@ def main():
         files = kb_lint.collect_files(
             cfg, [kb_lint.place(p) for p in args.paths])
         errs, claims, nfiles = kb_lint.run_checks(cfg, files)
+        kb_lint.say_alike()
 
         taint_line, taint_file = {}, {}
         for e in errs:
@@ -403,12 +409,11 @@ def main():
             kbp = str(cfg["kb_path"]).replace(chr(92), "/").strip("/") + "/"
             topics, matched = set(), set()
             for f in {c.file for c in claims}:
-                names = topic_names(f, kbp)
-                hit = names & wanted
+                hit = topic_keys(f, kbp) & {topic_key(t) for t in wanted}
                 if hit:
                     topics.add(f)
                     matched |= hit
-            missing = sorted(wanted - matched)
+            missing = sorted(t for t in wanted if topic_key(t) not in matched)
             if missing:
                 # --scope fails silently when nothing matches, which reads exactly like
                 # "the KB holds nothing on this" -- a recorded trap: the caller cannot
