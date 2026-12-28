@@ -311,13 +311,13 @@ def topic_path(root: Path, topic: str, reserved, kb_path):
     # Issue 61: the claims directory is the instance's kb_path, as the linter reads it. A
     # literal "kb" sent every capture into a folder a KB with any other kb_path never reads.
     fp = root / kb_path / t
-    kb_root = (root / kb_path).resolve()
+    kb_root = kb_lint.place(root / kb_path)
     # load_config refuses a kb_path that NAMES a folder outside the repository; this is the case
     # it cannot see -- a folder inside the repository that RESOLVES outside it, through a junction.
-    if not kb_root.is_relative_to(root.resolve()):
+    if not kb_root.is_relative_to(kb_lint.place(root)):
         die(f"kb_path '{kb_path}' resolves to {kb_root}, outside the instance root {root} -- "
             "refused (SEC-001)")
-    if not fp.resolve().is_relative_to(kb_root):
+    if not kb_lint.place(fp).is_relative_to(kb_root):
         die(f"--topic '{topic}' resolves outside {kb_root} -- refused (SEC-001)")
     return fp
 
@@ -341,6 +341,7 @@ def append_claim(fp: Path, line, profile):
     fp.parent.mkdir(parents=True, exist_ok=True)
     created = not fp.is_file()
     fp.write_bytes(data)
+    kb_lint.forget_the_disk()
     return created
 
 
@@ -543,7 +544,7 @@ def preview_lint(cfg, fp, line):
     # of the corpus is the resolution pool, so a link into another topic file resolves and a
     # pre-existing error elsewhere never refuses this write
     errs, claims, nfiles = kb_lint.run_checks(cfg, [fp], overrides={fp: cand})
-    relf = fp.resolve().relative_to(Path(cfg["dir"]).resolve()).as_posix()
+    relf = kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix()
     cand_ln = cand.rstrip("\n").count("\n") + 1
     errs = [e for e in errs
             if not (e.fix and e.fix[0] == "id" and e.file == relf and e.line == cand_ln)]
@@ -633,7 +634,7 @@ def cmd_add(args, manifest):
     gating = [e for e in errs if e.cls == "G"]
     if gating:
         kb_lint.report(errs, claims, nfiles, quiet=False)
-        relf = fp.resolve().relative_to(Path(cfg["dir"]).resolve()).as_posix()
+        relf = kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix()
         cand_ln = cand.rstrip("\n").count("\n") + 1
         print(f"REFUSED -- NOTHING was written to {rel}. "
               + gating_account(gating, claims, relf, cand_ln, rel), file=sys.stderr)
@@ -676,11 +677,11 @@ def followed_files(cfg, fp, claims):
     assigned. A target resolves the way corpus_checks resolves it: an id in fp itself first, then the
     first claim-file claim that holds it. A pair that cannot be completed (a tombstone, a second
     successor) gates in the preview, and that refusal comes first."""
-    here = fp.resolve()
+    here = kb_lint.place(fp)
     own = {c.fields.get("id") for c in claims if c.fields.get("id")}
     by_id = {}
     for f in kb_lint.corpus_files(cfg):
-        if f.resolve() == here:
+        if kb_lint.place(f) == here:
             continue
         try:
             fclaims, _errs, meta = kb_lint.check_file(f, cfg)

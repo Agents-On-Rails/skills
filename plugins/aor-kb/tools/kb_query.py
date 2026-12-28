@@ -247,7 +247,7 @@ def snapshot(cfg, cfg_path, asof, tmp):
     if not rev:
         die(f"--as-of {asof}: no commit at or before that date")
     root = Path(tmp)
-    prefix = cfg["dir"].resolve().relative_to(Path(top).resolve()).as_posix()
+    prefix = kb_lint.place(cfg["dir"]).relative_to(kb_lint.place(top)).as_posix()
     prefix = "" if prefix == "." else prefix + "/"
     rc, out = kb_lint.run_git(top, "ls-tree", "-r", "--name-only", rev, "--",
                               prefix + cfg["kb_path"] + "/")
@@ -342,7 +342,7 @@ def main():
     if instance_root is not None:
         start = Path(instance_root)
     else:
-        start = Path(args.paths[0]).resolve() if args.paths else Path.cwd()
+        start = kb_lint.place(args.paths[0]) if args.paths else Path.cwd()
     if start.is_file():
         start = start.parent
     cfg_path = kb_lint.given_config(args.config) if args.config else kb_lint.find_config(start)
@@ -353,7 +353,7 @@ def main():
     # instance's name, and a second file in the same root could serve it under other rules, after
     # the destination check had cleared the instance: the outcome --instance exists to rule out.
     if (instance_root is not None
-            and cfg_path.resolve() != (Path(instance_root) / ".kb-lint.yml").resolve()):
+            and kb_lint.place(cfg_path) != kb_lint.place(Path(instance_root) / ".kb-lint.yml")):
         die(f"--config {cfg_path} is not the .kb-lint.yml of instance '{args.instance}' "
             f"({instance_root}) -- refusing to serve another knowledge base under that "
             "instance's name")
@@ -361,8 +361,8 @@ def main():
     # The claims folder must be inside the instance too. load_config refuses a kb_path that names
     # a folder outside the repository; a junction inside it that resolves outside is refused here.
     if instance_root is not None:
-        claims_dir = (cfg["dir"] / cfg["kb_path"]).resolve()
-        if not claims_dir.is_relative_to(Path(instance_root).resolve()):
+        claims_dir = kb_lint.place(cfg["dir"] / cfg["kb_path"])
+        if not claims_dir.is_relative_to(kb_lint.place(instance_root)):
             die(f"kb_path '{cfg['kb_path']}' of instance '{args.instance}' resolves to {claims_dir}, "
                 f"outside the instance root ({instance_root}) -- refusing to serve another folder "
                 "under that instance's name")
@@ -387,7 +387,7 @@ def main():
             tmp = tempfile.mkdtemp(prefix="kb-asof-")
             cfg = snapshot(cfg, cfg_path, args.as_of, tmp)
         files = kb_lint.collect_files(
-            cfg, [Path(p).resolve() for p in args.paths])
+            cfg, [kb_lint.place(p) for p in args.paths])
         errs, claims, nfiles = kb_lint.run_checks(cfg, files)
 
         taint_line, taint_file = {}, {}

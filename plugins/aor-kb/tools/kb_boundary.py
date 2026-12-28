@@ -499,7 +499,7 @@ def resolve_instance(keyword, manifest):
         die(f"unknown --instance '{keyword}' -- manifest instances: "
             f"{sorted(manifest)} (no default is permitted; §14.2.1)")
     entry = manifest[keyword]
-    root = Path(entry["root"]).resolve()
+    root = kb_lint.place(entry["root"])
     if not root.is_dir():
         die(f"instance '{keyword}' root {root} does not exist")
     _assert_repo_matches(keyword, entry, root, blocking="route")

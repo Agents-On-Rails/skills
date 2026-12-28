@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -69,6 +70,103 @@ PAIR_RE = re.compile(r"^([a-z][a-z-]*):\s+(.+)$", re.DOTALL)
 KIND_RE = re.compile(r"^\[([a-z-]+)\]\s*(.*)$", re.DOTALL)
 ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 EVIDENCE_KEYS = {"profile", "defaults", "review"}  # closed set of evidence: subkeys
+
+
+# ---------------------------------------------------------------- names and places
+
+def name_key(name):
+    """What two names have in common that a disk may take as one: part by part, the letters without regard to
+    capitals, and an accented letter however it is written. Not casefold(), which makes one of `ß` and `ss`,
+    two names on every disk. Known limit: a Greek final sigma stays another letter than the ordinary one."""
+    return "/".join(unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).lower())
+                    for part in name.split("/"))
+
+
+# What the disk has been asked in this run: {folder: the names in it, or None}, and {folder as typed: as written}.
+_LISTED, _AS_WRITTEN = {}, {}
+
+
+def forget_the_disk():
+    """Called wherever the tools have written a file: what they know of the folders may be out of date."""
+    _LISTED.clear()
+    _AS_WRITTEN.clear()
+
+
+def _names_in(folder):
+    """The names in a folder, or None where it cannot be listed."""
+    key = str(folder)
+    if key not in _LISTED:
+        try:
+            _LISTED[key] = frozenset(os.listdir(key))
+        except OSError:
+            _LISTED[key] = None
+    return _LISTED[key]
+
+
+def entry_name(folder, name):
+    """`name` as the entry of `folder` it names is written on the disk. An entry of exactly that name comes
+    first. Otherwise it is the one entry whose name has the same key AND is the same file: either alone would
+    not do, since on a disk that tells capitals apart Notes.md and notes.md are two files, and a file with two
+    names (a hard link) is two files in every clone. Where there is no such entry, or the folder cannot be
+    listed, it is the name as given."""
+    there = _names_in(folder)
+    if there is None or name in there:
+        return name
+    key, same = name_key(name), []
+    for entry in there:
+        if name_key(entry) == key:
+            try:
+                if os.path.samefile(os.path.join(str(folder), entry), os.path.join(str(folder), name)):
+                    same.append(entry)
+            except OSError:
+                pass
+    return same[0] if len(same) == 1 else name
+
+
+def on_disk(path):
+    """A full path with each part written as the disk writes it. It follows no link, so a path that may go
+    through one is resolved first (place()): the text of a link brings its own letters in."""
+    path = Path(path)
+    if not path.is_absolute() or path.parent == path:
+        return path
+    folder = _AS_WRITTEN.get(str(path.parent))
+    if folder is None:
+        folder = _AS_WRITTEN[str(path.parent)] = on_disk(path.parent)
+    return folder / entry_name(folder, path.name)
+
+
+def place(path):
+    """Where a path leads, written as the disk writes it. On Windows resolve() alone gives this for a file that
+    is there. On a Mac it keeps the letters as typed, and one file then has as many names as people type."""
+    return on_disk(Path(path).resolve())
+
+
+def folder_as_written(top: Path, name):
+    """A folder below `top`, given as text with `/`, with each part written as the disk writes it. A part `.`
+    or an empty one stays."""
+    out = []
+    for part in name.split("/"):
+        if part not in ("", "."):
+            part = entry_name(top, part)
+            top = top / part
+        out.append(part)
+    return "/".join(out)
+
+
+def in_order(name):
+    """The key by which names are sorted on every system: by the parts of the path in small letters, which is the
+    order of paths on Windows, then by the name itself."""
+    return [part.lower() for part in name.split("/")], name
+
+
+def below(folder, name):
+    """What follows `folder` in `name`, both relative and with `/`, or None where `name` does not lie in it. The
+    folder may be written in other capitals there: git keeps the old name of a folder that was renamed in its
+    capitals only."""
+    head, parts = folder.split("/"), name.split("/")
+    if len(parts) > len(head) and name_key("/".join(parts[:len(head)])) == name_key(folder):
+        return "/".join(parts[len(head):])
+    return None
 
 
 # ---------------------------------------------------------------- config
@@ -125,10 +223,11 @@ def load_config(path: Path):
         die(f"config {path}: kb_path '{kb_path_raw}' must be a relative folder inside the "
             "knowledge base repository -- no absolute path, no drive, no '..'")
 
+    folder = on_disk(path.parent)
     cfg = {
-        "dir": path.parent,
+        "dir": folder,
         "profile": _require("profile"),
-        "kb_path": kb_path.strip("/"),
+        "kb_path": folder_as_written(folder, kb_path.strip("/")),
         "kinds": _require("enums.kind"),
         "methods": _require("enums.verified_by"),
         "confs": _require("enums.conf"),
@@ -388,11 +487,11 @@ def check_file(path: Path, cfg, text=None):
                             f"frontmatter YAML failed to parse ({type(e).__name__})"))
             return claims, errs, {"class": "claim"}
     name = path.name
-    kb_root = cfg["dir"] / cfg["kb_path"]
 
     # reserved files (OKF SS3.1): index.md / log.md
     if name in cfg["reserved"]:
-        if name == "index.md" and path.parent == kb_root:
+        # by the key: git may hold the claims folder in other capitals than the disk
+        if name == "index.md" and name_key(relpath) == name_key(Path(cfg["kb_path"], name).as_posix()):
             if not fm or not str(fm.get("okf_version") or "").strip():
                 errs.append(Err(relpath, 1, "L1", "G",
                                 "bundle-root index.md must declare okf_version in a "
@@ -836,7 +935,8 @@ def leave_out_foreign(cfg, files, from_index=False):
     knowledge base's own, so it must not be served, listed or written as if it were. The border is
     the config's folder, the one check_file draws, so a link to another folder beside the claims is
     followed as before. Both sides are resolved: a knowledge base opened through a link to its whole
-    folder is still itself.
+    folder is still itself. Both are written as the disk writes them, since a link's text can name a folder
+    in other capitals than the folder has.
 
     The resolving is strict. Without that, a path that cannot be followed comes back as far as it
     got, which can look as if it lay inside; here it is left out, because it cannot be shown to be.
@@ -849,7 +949,7 @@ def leave_out_foreign(cfg, files, from_index=False):
     file were not there, but for two cases: `check` does not pass when it could not be found out where
     a file leads (whole_or_1), and with --changed --hook `check` and `fix` refuse a commit that holds a
     file left out here (refuse_commit). A path that itself lies outside is kept: check_file refuses it."""
-    root = cfg["dir"].resolve()
+    root = place(cfg["dir"])
     kept = []
     for f in files:
         try:
@@ -861,7 +961,7 @@ def leave_out_foreign(cfg, files, from_index=False):
         while from_index and there != cfg["dir"] and not os.path.lexists(there):
             there = there.parent
         try:
-            why = "" if there.resolve(strict=True).is_relative_to(root) else (
+            why = "" if on_disk(there.resolve(strict=True)).is_relative_to(root) else (
                 "a link takes it out of the knowledge base's folder")
         except (OSError, RuntimeError):   # RuntimeError: a loop of links, on some Pythons
             why = "where it leads could not be found out"
@@ -963,15 +1063,16 @@ def collect_files(cfg, paths, changed=False, hook=False):
                   "the staged-file list is empty because git could not be read, NOT "
                   "because nothing is staged. Anything below covers zero files.",
                   file=sys.stderr)
-        files = [cfg["dir"] / f for f in out.split("\0")
-                 if f.startswith(cfg["kb_path"] + "/") and f.endswith(".md")]
+        files = [cfg["dir"] / f for f in out.split("\0") if below(cfg["kb_path"], f) and f.endswith(".md")]
         # In hook context a staged file is linted from the index whether or not the working
         # tree still holds it -- the commit carries it either way (A7 of the 2026-09-24 build
         # review). Interactively, a staged file deleted from disk is skipped, as before.
         # A foreign file is left out in both. In hook context the commit carries it, so main() then
         # refuses the commit for `check` and `fix`: "nothing to lint" would let it pass.
+        # In hook context the files keep the names git gives them, each once, and none is dropped because two
+        # of them lead to one file on the disk: the commit carries a text for each name.
         if hook:
-            return _dedupe(leave_out_foreign(cfg, files, from_index=True))
+            return leave_out_foreign(cfg, files, from_index=True)
         return _dedupe(leave_out_foreign(cfg, [f for f in files if f.is_file()]))
     if not paths:
         paths = [cfg["dir"] / cfg["kb_path"]]
@@ -1003,13 +1104,13 @@ def _dedupe(files):
     holds nothing on this", so they re-derive what they already knew, but only the second
     is obvious. Observed, not reasoned.
 
-    Keyed on resolve() so the same file spelled two ways collapses; the first spelling
+    Keyed on place() so the same file spelled two ways collapses; the first spelling
     is the one returned, because callers report paths back the way they were given.
     """
     out, seen = [], set()
     for f in files:
         try:
-            key = f.resolve()
+            key = place(f)
         except OSError:
             key = f            # unresolvable: fall back to the literal path
         if key not in seen:
@@ -1018,8 +1119,12 @@ def _dedupe(files):
     return out
 
 
-def run_git(cwd, *args):
+def run_git(cwd, *args, names=False, given=None, env=None):
     """(returncode, stdout). The exit code is PART OF THE ANSWER (#50).
+
+    `names`: the call asks git for names, with -z where git knows it. A name need not be UTF-8, and one that is
+    not comes back with its odd bytes kept apart (surrogateescape), and with its line ends as they are.
+    `given` is text for git's standard input, encoded in the same way; `env` is in place of the environment.
 
     Returning stdout alone made "git succeeded and said nothing" and "git failed and so
     could say nothing" the same value, so every caller that tested only the text fell
@@ -1033,6 +1138,10 @@ def run_git(cwd, *args):
     An absent git binary still RAISES out of subprocess -- loud rather than fail-open,
     and left that way on purpose.
     """
+    if names or given is not None:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, env=env,
+                           input=None if given is None else given.encode("utf-8", "surrogateescape"))
+        return r.returncode, r.stdout.decode("utf-8", "surrogateescape")
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
                        encoding="utf-8")
     return r.returncode, r.stdout
@@ -1050,8 +1159,8 @@ def corpus_files(cfg):
 def default_pool(cfg, files):
     """The resolution pool a check uses unless told otherwise: every corpus file the caller
     did not name, read from disk (ruling R3: resolve corpus-wide in every check)."""
-    named = {Path(f).resolve() for f in files}
-    return [(f, None) for f in corpus_files(cfg) if f.resolve() not in named]
+    named = {place(f) for f in files}
+    return [(f, None) for f in corpus_files(cfg) if place(f) not in named]
 
 
 def gate_unfixed(errs):
@@ -1086,6 +1195,10 @@ class DiskView:
     """The corpus as the working tree holds it: every read from disk, every file writable.
     What `check`, `fix` and kb_capture use outside hook context."""
 
+    def known_as(self, f):
+        """What a text is kept under and looked up by: the file's place on the disk."""
+        return place(f)
+
     def overrides_for(self, files):
         return None
 
@@ -1101,16 +1214,19 @@ class IndexView:
     corpus is the index -- HEAD plus staged changes), for `check --changed --hook` and
     `fix --changed --hook`.
 
-    Every file in the index is materialised once with `git checkout-index` into a scratch tree
-    removed at exit. Before any of them is read, leave_out_foreign leaves out those that a link
-    takes out of the knowledge base. It asks by their place in the knowledge base, not in the
-    scratch tree. The index holds such a file and an own one alike, so an own file is left out too
-    when a link out has taken its place, or its folder's, on the disk.
+    A file is known by the name git gives it, here and in every map of texts: two names in the index
+    can lead to one file on the disk, and one that was renamed in its capitals only has another name
+    there than git has for it. The disk is asked one thing about such a file, whether a link takes it out
+    of the knowledge base: leave_out_foreign leaves those out before any text is read. The index holds
+    such a file and an own one alike, so an own file is left out too when a link out has taken its place,
+    or its folder's, on the disk.
 
     Of the others, a file whose working-tree copy git reports as differing from
     its staged copy (`git diff --name-only`, which applies git's own line-ending filters, so a
-    tool's LF write is not mistaken for a change) is read from that staged copy; any other
-    is read from disk, which then holds the same content. Staged files included
+    tool's LF write is not mistaken for a change) is read from that staged copy (_staged_texts); any other
+    is read from disk, which then holds the same content. A link that git holds as a link counts by the
+    text git has for it, which holds no claims; one that is itself staged is judged by the file it leads
+    to. Staged files included
     (A7 of the 2026-09-24 build review): they were read from the working tree, so a commit was
     judged on content it does not carry. A file that was left out, or is not in the index, is not in
     this corpus.
@@ -1124,44 +1240,97 @@ class IndexView:
     state nothing should produce."""
 
     def __init__(self, cfg, staged):
-        tmp = Path(tempfile.mkdtemp(prefix="kb-lint-index-"))
-        atexit.register(shutil.rmtree, tmp, True)
-        rc, _ = run_git(cfg["dir"], "checkout-index", "-a", "--prefix=" + tmp.as_posix() + "/")
+        self.cfg = cfg
+        # --full-name, because `git diff --name-only` gives its names from the top of the repository too.
+        # -s gives the mode and the stage, and -t an S for a file git leaves out of the working tree (a sparse
+        # checkout): it is on no disk, and git would refuse to hand its text out below.
+        rc, out = run_git(cfg["dir"], "ls-files", "-z", "-s", "-t", "--full-name", names=True)
         if rc != 0:
-            die(f"REFUSING -- `git checkout-index` exited {rc} in {cfg['dir']}: the hook cannot "
-                "resolve links against the index. Re-run once git is healthy.")
-        rc, out = run_git(cfg["dir"], "--no-optional-locks", "diff", "--name-only", "-z",
-                          "--no-renames", "--", cfg["kb_path"] + "/")
+            die(f"REFUSING -- `git ls-files` exited {rc} in {cfg['dir']}: the hook cannot read which files "
+                "the commit holds. Re-run once git is healthy.")
+        held, self.links = [], set()
+        for entry in filter(None, out.split("\0")):
+            (tag, mode, _blob, stage), name = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
+            if below(cfg["kb_path"], name) and name.endswith(".md") and (tag, stage) == ("H", "0") \
+                    and mode != "160000":     # another repository, which holds no text here
+                held.append(name)
+                if mode == "120000":
+                    self.links.add(name)
+        held.sort(key=in_order)
+        # asked for the claims folder alone, in each spelling git has for it
+        depth = cfg["kb_path"].count("/") + 1
+        folders = sorted({"/".join(name.split("/")[:depth]) + "/" for name in held})
+        out = ""
+        if folders:
+            rc, out = run_git(cfg["dir"], "--no-optional-locks", "--literal-pathspecs", "diff", "--name-only", "-z",
+                              "--no-renames", "--", *folders, names=True)
         if rc != 0:
             die(f"REFUSING -- `git diff` exited {rc} in {cfg['dir']}: the hook cannot tell which "
                 "files carry unstaged edits, so it cannot judge the commit. Re-run once git is "
                 "healthy.")
-        self.cfg = cfg
         self.dirty = {f for f in out.split("\0") if f}
-        kb_tmp = tmp / cfg["kb_path"]
-        held = [f.relative_to(tmp) for f in (sorted(kb_tmp.rglob("*.md")) if kb_tmp.is_dir() else [])]
-        own = leave_out_foreign(cfg, [cfg["dir"] / rel for rel in held], from_index=True)
-        self.indexed = {rel.as_posix(): (tmp / rel).read_text(encoding="utf-8")
-                        for rel in (f.relative_to(cfg["dir"]) for f in own)}
+        self.indexed = {self.known_as(f) for f in
+                        leave_out_foreign(cfg, [cfg["dir"] / name for name in held], from_index=True)}
+        self.texts = {}
+        self._staged_texts(self.indexed & (self.dirty | self.links))
         self._verdict = {}
 
-    def _rel(self, f):
-        return Path(f).resolve().relative_to(Path(self.cfg["dir"]).resolve()).as_posix()
+    def _staged_texts(self, rels):
+        """Read these files' texts from the index into self.texts, by the names git gives them. Git writes each
+        under a neutral name into a scratch folder, because the disk may be unable to hold two of the names side
+        by side, or one of them at all; it goes through git's own filters, as a checkout does.
 
-    def _text(self, rel):
-        return self.indexed[rel] if rel in self.dirty else None
+        Git is started in that folder, so everything that names the repository to it is given as a full path. In
+        a commit hook GIT_INDEX_FILE names the index the commit is made from, and it can be relative to the top
+        of the repository; the wrong index, or none, would be read without a word."""
+        rels = sorted(set(rels) - set(self.texts))
+        if not rels:
+            return
+        cwd, places = self.cfg["dir"], []
+        for what in ("--show-toplevel", "--absolute-git-dir"):
+            rc, out = run_git(cwd, "rev-parse", what, names=True)
+            if rc != 0:
+                die(f"REFUSING -- `git rev-parse` exited {rc} in {cwd}: the hook cannot tell which repository "
+                    "it is in. Re-run once git is healthy.")
+            places.append(re.sub(r"\r?\n\Z", "", out))
+        top, git_dir = places
+        env = dict(os.environ)
+        for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+            if env.get(name):
+                env[name] = os.path.join(top, env[name])      # a full path stays as it is
+        scratch = tempfile.mkdtemp(prefix="kb-lint-index-")
+        try:
+            rc, out = run_git(scratch, "--git-dir=" + git_dir, "--work-tree=" + scratch, "checkout-index", "--temp",
+                              "-z", "--stdin", names=True, given="".join(rel + "\0" for rel in rels), env=env)
+            written = dict(reversed(line.split("\t", 1)) for line in out.split("\0") if line)
+            if rc != 0 or set(written) != set(rels):
+                die(f"REFUSING -- `git checkout-index` exited {rc} in {cwd} and gave {len(written)} of "
+                    f"{len(rels)} files: the hook cannot read what the commit holds. Re-run once git is healthy.")
+            for rel in rels:
+                self.texts[rel] = Path(scratch, written[rel]).read_text(encoding="utf-8")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def known_as(self, f):
+        """What a text is kept under and looked up by: git's name, as text, since on Windows two paths that
+        differ in capitals only are equal. Every path here is made from such a name, and a name stays one."""
+        return f if isinstance(f, str) else f.relative_to(self.cfg["dir"]).as_posix()
+
+    def _leads_to(self, rel):
+        """`rel`, and for a link the name of the file it leads to, where that lies in the config's folder."""
+        if rel in self.links:
+            there = place(self.cfg["dir"] / rel)
+            if there.is_relative_to(place(self.cfg["dir"])):
+                return there.relative_to(place(self.cfg["dir"])).as_posix()
+        return rel
 
     def overrides_for(self, files):
-        out = {}
-        for f in files:
-            rel = self._rel(f)
-            if rel in self.indexed and self._text(rel) is not None:
-                out[Path(f)] = self._text(rel)
-        return out
+        found = {self.known_as(f): self._leads_to(self.known_as(f)) for f in files}
+        return {name: self.texts[rel] for name, rel in found.items() if rel in self.dirty and rel in self.texts}
 
     def pool_for(self, files):
-        named = {self._rel(f) for f in files}
-        return [(self.cfg["dir"] / rel, self._text(rel))
+        named = {name for f in files for name in (self.known_as(f), self._leads_to(self.known_as(f)))}
+        return [(self.cfg["dir"] / rel, self.texts[rel] if rel in self.dirty or rel in self.links else None)
                 for rel in sorted(self.indexed) if rel not in named]
 
     def writable(self, relpath):
@@ -1171,23 +1340,26 @@ class IndexView:
         read with newline translation, so a CRLF checkout under core.autocrlf compares equal.
         The verdict is kept, so this run's own later writes to the file are not refused."""
         if relpath not in self._verdict:
-            p = self.cfg["dir"] / relpath
-            disk = p.read_text(encoding="utf-8") if p.is_file() else None
-            self._verdict[relpath] = (relpath in self.indexed and relpath not in self.dirty
-                                      and disk == self.indexed[relpath])
+            p, rel = self.cfg["dir"] / relpath, self._leads_to(relpath)
+            clean = rel in self.indexed and rel not in self.dirty and relpath not in self.dirty
+            if clean:
+                self._staged_texts(self.indexed)      # all of them, in one call: a fix may write many
+            disk = p.read_text(encoding="utf-8") if clean and p.is_file() else None
+            self._verdict[relpath] = clean and disk == self.texts[rel]
         return self._verdict[relpath]
 
 
-def run_checks(cfg, files, overrides=None, resolve=None):
-    """Full check pass. `overrides` maps Path -> content: those files are linted from the
-    given text instead of disk (in-memory candidates, kb_capture --dry-run); resolved-path
-    matching, so caller path spelling never misses. `resolve` is the resolution pool as
+def run_checks(cfg, files, overrides=None, resolve=None, known_as=place):
+    """Full check pass. `overrides` maps a file -> content: those files are linted from the
+    given text instead of disk (in-memory candidates, kb_capture --dry-run). They are matched by
+    `known_as`: by their place on the disk, so caller path spelling never misses, or in hook context
+    by git's name (IndexView). `resolve` is the resolution pool as
     [(path, text-or-None)]; None means the rest of the corpus from disk (default_pool), and
     an empty list means nothing beyond `files`."""
-    ov = {Path(k).resolve(): v for k, v in overrides.items()} if overrides else {}
+    ov = {known_as(k): v for k, v in overrides.items()} if overrides else {}
     all_errs, all_claims, nfiles = [], [], 0
     for f in files:
-        text = ov.get(Path(f).resolve()) if ov else None
+        text = ov.get(known_as(f)) if ov else None
         claims, errs, meta = check_file(f, cfg, text=text)
         nfiles += 1
         all_errs.extend(errs)
@@ -1196,7 +1368,7 @@ def run_checks(cfg, files, overrides=None, resolve=None):
     pool = []
     for p, text in (default_pool(cfg, files) if resolve is None else resolve):
         if text is None and ov:
-            text = ov.get(Path(p).resolve())
+            text = ov.get(known_as(p))
         try:
             claims, _errs, meta = check_file(p, cfg, text=text)
         except SystemExit:
@@ -1260,10 +1432,10 @@ def format_pass(cfg, files, run=None, view=None):
     line is never touched again. Writes go through the run, so `wrote:` names
     them too (A8), and a file the view does not let it write is refused (OR4).
     Returns the number of braces reflowed in files written."""
-    run = run or FixRun(cfg)
-    ov = (view.overrides_for(files) if view else None) or {}
-    _, claims, _ = run_checks(cfg, files, overrides=ov, resolve=[])  # the named files' claims suffice
-    ov = {Path(k).resolve(): v for k, v in ov.items()}
+    run, view = run or FixRun(cfg), view or DiskView()
+    ov = view.overrides_for(files) or {}
+    _, claims, _ = run_checks(cfg, files, overrides=ov, resolve=[], known_as=view.known_as)  # their claims suffice
+    ov = {view.known_as(k): v for k, v in ov.items()}
     by_file = {}
     for c in claims:
         if not c.brace_open or c.brace_open[0] != c.brace_close[0]:
@@ -1273,7 +1445,7 @@ def format_pass(cfg, files, run=None, view=None):
     changed = 0
     for relpath, items in by_file.items():
         p = cfg["dir"] / relpath
-        text = ov.get(p.resolve())
+        text = ov.get(view.known_as(p))
         lines = (p.read_text(encoding="utf-8") if text is None else text).split("\n")
         n = 0
         for ln, col in sorted(items, key=lambda t: -t[0]):
@@ -1321,6 +1493,7 @@ def write_utf8(path, text):
     bytes exist before the file is opened, so a failure leaves the file as it was."""
     data = text.encode("utf-8")
     Path(path).write_bytes(data)
+    forget_the_disk()
 
 
 class FixRun:
@@ -1380,7 +1553,7 @@ def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=Fa
     ov, pool = view.overrides_for(files), view.pool_for(files)
     run = FixRun(cfg, view.writable)
     # pass 1: ids
-    errs, claims, _ = run_checks(cfg, files, overrides=ov, resolve=pool)
+    errs, claims, _ = run_checks(cfg, files, overrides=ov, resolve=pool, known_as=view.known_as)
     taken = {c.fields["id"] for c in claims if c.fields.get("id")} | corpus_ids(cfg)
     edits = {}  # relpath -> [(lineno, edit_fn)]
     for e in errs:
@@ -1391,7 +1564,7 @@ def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=Fa
     wrote = run.wrote
     # pass 2: reciprocals and status flips (ids may be fresh); claim-level, re-parsed at
     # write time so an edit into a file outside `files` lands on that file's live lines
-    errs, claims, _ = run_checks(cfg, files, overrides=ov, resolve=pool)
+    errs, claims, _ = run_checks(cfg, files, overrides=ov, resolve=pool, known_as=view.known_as)
     claim_edits = {}  # relpath -> {claim id -> {"append": [pairs], "status": value|None}}
     for e in errs:
         if not e.fix:
@@ -1430,7 +1603,7 @@ def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=Fa
               file=sys.stderr)
         for e in (hook_hints(found) if hook else found):
             print(f"  {rel}:{e.line}  {e.check}  {e.msg}", file=sys.stderr)
-    errs, claims, nfiles = run_checks(cfg, files, overrides=ov, resolve=pool)
+    errs, claims, nfiles = run_checks(cfg, files, overrides=ov, resolve=pool, known_as=view.known_as)
     if hook:
         hook_hints(errs)
     if not quiet:
@@ -1451,15 +1624,15 @@ def _introduced(cfg, run, files, view):
     findings are compared as (check, message) multisets, so a finding that only moved lines is
     not new. An error that was already there stays unsurfaced: R3 keeps the gate on the named
     files, and that is not reopened."""
-    named = {Path(f).resolve() for f in files}
-    before_ov = {cfg["dir"] / rel: text for rel, text in run.pre.items() if text is not None}
+    named = {view.known_as(f) for f in files}
+    before_ov = {view.known_as(cfg["dir"] / rel): text for rel, text in run.pre.items() if text is not None}
     out = []
     for rel in sorted(run.wrote):
         p = cfg["dir"] / rel
-        if p.resolve() in named:
+        if view.known_as(p) in named:
             continue
         pool = view.pool_for([p])
-        before, _, _ = run_checks(cfg, [p], overrides=before_ov, resolve=pool)
+        before, _, _ = run_checks(cfg, [p], overrides=before_ov, resolve=pool, known_as=view.known_as)
         after, _, _ = run_checks(cfg, [p], resolve=pool)
         seen = Counter((e.check, e.msg) for e in before if e.cls == "G" and e.file == rel)
         found = []
@@ -1595,7 +1768,9 @@ def _write_edits(cfg, edits, run=None):
 def do_strip(cfg, files, outdir):
     """Emit the control-arm corpus: same content, evidence structure removed."""
     for f in files:
-        rel = f.relative_to(cfg["dir"] / cfg["kb_path"])
+        # by the key, since git may hold the claims folder in other capitals than the disk
+        rel = (below(Path(cfg["kb_path"]).as_posix(), f.relative_to(cfg["dir"]).as_posix())
+               or f.relative_to(cfg["dir"] / cfg["kb_path"]))
         text = f.read_text(encoding="utf-8")
         fm_text, body_lines, body_start = split_frontmatter(text)
         cls, fm_out = "claim", []
@@ -1789,7 +1964,7 @@ def main():
     sp.add_parser("stats", parents=[common])
     args = ap.parse_args(argv)
 
-    start = Path(args.paths[0]).resolve() if args.paths else Path.cwd()
+    start = place(args.paths[0]) if args.paths else Path.cwd()
     if start.is_file():
         start = start.parent
     cfg_path = given_config(args.config) if args.config else find_config(start)
@@ -1801,7 +1976,7 @@ def main():
         die("--materialize is reserved for gate G1 (v0.2): defaults expansion is "
             "admitted only after the write-friction + no-laundering audit")
 
-    files = collect_files(cfg, [Path(p).resolve() for p in args.paths], args.changed,
+    files = collect_files(cfg, [place(p) for p in args.paths], args.changed,
                           hook=args.hook)
     if args.changed and args.hook and args.cmd in ("check", "fix") and refuse_commit():
         return 1
@@ -1818,7 +1993,7 @@ def main():
     view = IndexView(cfg, files) if (args.changed and args.hook) else DiskView()
     if args.cmd == "check":
         errs, claims, nfiles = run_checks(cfg, files, overrides=view.overrides_for(files),
-                                          resolve=view.pool_for(files))
+                                          resolve=view.pool_for(files), known_as=view.known_as)
         if isinstance(view, IndexView):
             hook_hints(errs)
             gate_unfixed(errs)

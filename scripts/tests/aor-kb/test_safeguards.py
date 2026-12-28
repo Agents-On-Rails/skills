@@ -2291,10 +2291,11 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         self.assertEqual((0, ""), (status, errors), output + errors)
 
     def test_a_commit_hook_judges_both_files_and_names_them(self):
-        for text, passes in ((THIRD, True), (UNSOUND, False)):
-            with self.subTest("sound" if passes else "the second one unsound"):
-                base = self.repository("sound" if passes else "unsound")
-                self.into_the_index(base, {"kb/Notes.md": SECOND, "kb/notes.md": text})
+        for name, one, other, passes in (("both-sound", SECOND, THIRD, True), ("the-second-unsound", SECOND, UNSOUND, False),
+                                         ("the-first-unsound", UNSOUND, THIRD, False)):
+            with self.subTest(name):
+                base = self.repository(name)
+                self.into_the_index(base, {"kb/Notes.md": one, "kb/notes.md": other})
                 self.write(base / "kb" / "notes.md", SECOND)
                 if passes:
                     self.assertPasses(base, 2)
