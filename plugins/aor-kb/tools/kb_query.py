@@ -40,7 +40,12 @@ such a folder is read and no line names it. Not so with --as-of, which serves
 what git's history holds: where git has committed such a file through the link,
 its claims are served and no line names it.
 
-Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
+Names: two files or folders whose names differ only in capitals, or in how an
+accent is written, are named on stderr with the request to merge them, also
+under --quiet. --as-of goes by the names git had: a topic file that cannot be
+written on this system is named there as not read, and the rest is served.
+
+Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error, and with --as-of two files of that date that are one on this disk - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
 """
 
 import argparse
@@ -345,7 +350,9 @@ def main():
     ap.add_argument("--min-seen", dest="min_seen", type=int, metavar="N",
                     help="recurrence floor; claims without seen: are excluded")
     ap.add_argument("--topic", help="comma-separated concept files to serve "
-                                    "(e.g. build-tooling,dependency-pinning); a subject axis "
+                                    "(e.g. build-tooling,dependency-pinning), by the path under "
+                                    "kb_path or its last part, in any capitals, with \\ for / and "
+                                    "with the ending .md if you like; a subject axis "
                                     "that does not narrow the linted corpus")
     ap.add_argument("--scope", help="exact match on scope:")
     ap.add_argument("--fresh", action="store_true",

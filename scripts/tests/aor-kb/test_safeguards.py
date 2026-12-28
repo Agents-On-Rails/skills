@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of five things aor-kb must get right about places on the disk.
+"""Tests of six things aor-kb must get right about places on the disk.
 
     python scripts/tests/aor-kb/test_safeguards.py [--root <copy of the repository>] [<name of a test> ...]
 
@@ -32,8 +32,8 @@
    not refuse a commit by itself. When the tool cannot find out where a file leads, "kb_lint.py check" does
    not pass. A linked folder inside the claims folder is tested on Windows only: elsewhere the tools' walk
    of the claims folder does not go into one, so nothing there would find the file behind it. A link to a
-   single file is tested on macOS and Linux only. There, what a commit hook does with a staged link is
-   tested for a link to a single file, and not for one to a folder.
+   single file is tested on macOS and Linux only. There, what a commit hook does with a staged file that a
+   link takes out is tested for a link to a single file, and not for one to a folder.
 4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
    or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
    system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for
@@ -54,6 +54,15 @@
    and when it is not UTF-8. A work folder that holds the root of an instance is refused, on every system.
    Off Windows a root that is no full path is left out of that: tested on macOS and Linux with the shipped
    template, and played on Windows, where one more test holds that such a root is compared there as before.
+6. A file of a knowledge base is the same file however its name was typed, and no file is passed over in
+   silence because of its name. A path typed in other capitals than the disk has is tested on a Mac, and on
+   Windows, where what resolve() gives on a Mac is played; no such play says anything about Linux. Topic names
+   that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
+   that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
+   an accent. A commit hook judges the text git's index holds, for each name the index has: tested through a
+   real commit too, and for names that some disks cannot hold side by side, which stand in the index alone. The
+   ending .MD, the one order of files, and names that are not UTF-8 are tested on every system. What the tool
+   does with a link to a single file of the same knowledge base is tested on macOS and Linux only.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -70,8 +79,8 @@ skipped, and the run keeps its name. A run ends with exit 0 only when no test fa
 and was not skipped, and every skipped test was declared in that way. So a skip that nobody declared fails
 the run on every system, and so does a run in which every test was skipped, or none started.
 
-Standard library only, no network; the tools need strictyaml, and the tests of staged files and eight of the
-sixteen of the registry need git.
+Standard library only, no network; the tools need strictyaml, and the tests of staged files, eight of the
+sixteen of the registry and most of those of names need git.
 """
 import argparse
 import functools
@@ -102,7 +111,7 @@ LINKED_FOLDER = ("the tools walk the claims folder with Python's rglob, which go
                  "rule that leaves it out or without it")
 STAGED_THROUGH_A_LINK = ("a part of this test stages a file through the linked folder kb/joined, which is a "
                          "junction on Windows and a symbolic link elsewhere; with --changed the files come from "
-                         "git's index and not from a walk, and no test here asks what git does with a file "
+                         "git's index and not from a walk, and no test here asks git to stage a file "
                          "behind a symbolic link to a folder")
 FILE_LINK = "Windows does not make a link to a single file without special rights"
 
@@ -2783,7 +2792,8 @@ class TheExitStatus(unittest.TestCase):
 def main():
     global ROOT
     ap = argparse.ArgumentParser(description="test what aor-kb does with --config, the list of work "
-                                             "folders, the registry of workspaces, links and its settings folder")
+                                             "folders, the registry of workspaces, links, its settings folder "
+                                             "and the names of files")
     ap.add_argument("--root", type=Path, default=ROOT,
                     help="the repository to look in (default: the one this file is in)")
     args, tests = ap.parse_known_args()

@@ -45,7 +45,8 @@ and then the post-append fix pass failed on a named file - 2 usage/routing/bound
 input refused before anything is written: an empty or whitespace-only --text, a control or line-break
 character, text that cannot be encoded as UTF-8, a double quote in a brace value, a line that would not
 parse back to the text and fields given, or a --topic that is not a safe file name (an 8.3 short-name
-shape, and a name that is empty or only dots, included) or names a reserved file in any letter case.
+shape, and a name that is empty or only dots, included), names a reserved file in any letter case, or fits
+two files whose names differ only in capitals or in how an accent is written and is exactly neither.
 """
 
 import argparse
@@ -1101,7 +1102,9 @@ def main():
     p_add.add_argument("--instance", required=True,
                        help="work|personal -- REQUIRED, no default (§14.2.1)")
     p_add.add_argument("--topic", required=True,
-                       help="topic file under the instance's kb_path (slug or path)")
+                       help="topic file under the instance's kb_path (slug or path, divided by / or \\). A "
+                            "name that differs from that of a file or folder there only in capitals, or in "
+                            "how an accent is written, means the one that is there")
     p_add.add_argument("--kind", required=True)
     p_add.add_argument("--text", required=True, help="claim text (no brace)")
     for k in ("v", "conf", "src", "seen", "confirmed", "status", "date", "until",

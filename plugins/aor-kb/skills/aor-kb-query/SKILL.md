@@ -44,12 +44,13 @@ stop — do not guess an alternative interpreter or path.
    - `--min-conf` high|moderate|low|very-low — a floor; drops lower grades (facts/procedures only)
    - `--min-seen N` — recurrence floor, the natural **lesson** filter (lessons carry no confidence)
    - `--tier` T1|T2|T3|T4 · `--scope <tag>` · `--fresh` (hide stale)
+   - `--topic <name>[,<name>]` — only these topic files, as `kb/index.md` lists them or by the last part of the name; capitals do not matter, and a name that fits no topic is reported on standard error
    - reveal: `--include-quarantined` (T3/T4) · `--history` / `--as-of <date>` (retired versions)
 3. **Run it:**
    ```
    <PY> <QUERY> --instance <personal|work> [flags]
    ```
-4. **Present the printed claims, preserving their trust labels.** Never treat a `QUARANTINED`, superseded, or deprecated claim as current truth. Cite any claim you rely on by its id (`file#c-xxxx`). If a result set looks wrong or empty, re-narrow — don't invent claims.
+4. **Present the printed claims, preserving their trust labels.** Never treat a `QUARANTINED`, superseded, or deprecated claim as current truth. Cite any claim you rely on by its id (`file#c-xxxx`). If a result set looks wrong or empty, re-narrow — don't invent claims. Relay a line on standard error that says a file was `NOT READ`, or that two names `differ only in capitals or in how an accent is written` and should be merged.
 
 ## HELP
 
@@ -68,6 +69,7 @@ USAGE         aor-kb-query [personal|work] [what you're looking for]     (instan
                        --min-seen N                            recurrence floor — the natural lesson filter
                        --tier T1|T2|T3|T4                      filter by trust tier directly
                        --scope <area>   --fresh                --fresh hides stale claims
+                       --topic <name>[,<name>]                 only these topic files; capitals do not matter
               reveal:  --include-quarantined      show T3/T4 (model-inferred, unverified) claims
                        --history / --as-of <date>  show superseded & deprecated (retired) versions
 TRUST TIERS   computed from each claim's verification method (v:), never stored:

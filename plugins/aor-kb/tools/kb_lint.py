@@ -13,9 +13,15 @@ or one whose status: value is not on one line of its brace -- or a gating error 
 it followed a link into; under `check --changed --hook`, also any fixable finding still present; for
 `check`, also a file it left out because where the file leads could not be found out; under
 `check --changed --hook` and `fix --changed --hook`, also a staged file it left out, for that reason or
-because a link takes the file out of the knowledge base) - 2 usage/config error - 3 a required
-dependency is not installed.
+because a link takes the file out of the knowledge base) - 2 usage/config error, and under
+`check --changed --hook` and `fix --changed --hook` a staged topic file whose name is not UTF-8 - 3 a
+required dependency is not installed.
 Subcommands: check (default) / fix / strip / stats.
+
+A topic file is one whose name ends in .md, in any capitals. A file or folder typed in other capitals than
+the disk has is the same one where the disk takes it as the same. Two files or folders whose names differ
+only in capitals, or in how an accent is written, are named on stderr by `check` and `fix`, with the request
+to merge them; the exit status does not change.
 """
 
 import argparse
@@ -2119,13 +2125,13 @@ def main():
     common.add_argument("paths", nargs="*", help="files/dirs (default: kb_path)")
     common.add_argument("--config", help="explicit .kb-lint.yml (default: walk-up)")
     common.add_argument("--changed", action="store_true",
-                        help="staged kb/**.md only")
+                        help="the staged topic files only: below kb_path, ending in .md in any capitals")
     common.add_argument("--hook", action="store_true",
                         help="caller is a git hook: an unreadable staged-file list is a "
                              "failure, not an empty list (#51); with --changed, check and fix judge "
                              "the commit from git's index and refuse one that holds a file which a "
                              "link takes out of the knowledge base, or whose place could not be "
-                             "found out")
+                             "found out, or a topic file whose name is not UTF-8")
     common.add_argument("--quiet", action="store_true")
     sp.add_parser("check", parents=[common])
     p_fix = sp.add_parser("fix", parents=[common])

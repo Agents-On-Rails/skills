@@ -111,6 +111,31 @@ The tier names are not printed. A served claim is one line,
 
 A claim in a file past its `evidence.review` date carries no flag and is still served; `--fresh` hides it.
 
+## Names of topic files
+
+`kb-lint` and `kb-query` stand here for the plugin's `kb_lint.py` and `kb_query.py`, as the next section writes
+them out.
+
+- **Names that differ only in capitals, or in how an accent is written, are one topic.** A capture typed
+  `Topic/Claim` goes into `kb/topic/claim.md` if that is there, and `kb-query --topic` finds it under either
+  name. `\` divides a topic as `/` does, and you may type the ending too.
+- **A topic file ends in `.md`, in any capitals.** A file named `Notes.MD` is read like any other.
+- **A knowledge base that already holds two files, or two folders, whose names differ in that way only** gets a
+  line on standard error that names both and asks you to merge them. `kb-lint check` and `fix`, a capture and a
+  query print it, once a run; under `--changed --hook` the names are those in git's index. Some disks take the
+  two names as one, so a clone there cannot hold both. Nothing is deleted or renamed for you, and the exit
+  status does not change. A capture whose topic fits both and is exactly neither exits 2 and writes nothing.
+- **After you rename a folder in capitals only, let git have the new name too**, in two steps:
+  `git mv kb/topic kb/other`, then `git mv kb/other kb/Topic`, and commit. A capture prints the name git has
+  for a file it knows, so capturing into such a file works before that. A new topic in that folder does not: the
+  commit of it ends in git's error `did not match any file(s) known to git`.
+- **A file name that is not UTF-8** comes from an old system and cannot be typed on Windows. `check` and `fix`
+  under `--changed --hook` refuse a commit that holds such a topic file at exit 2, and print the line that takes
+  it out of the commit. Any other staged file with such a name does not concern them.
+- **`--as-of` goes by the names git had on that date.** A topic file that cannot be written on this system, because
+  of such a name or because Windows does not allow it, is named on standard error as not read, and the rest is
+  served. If two names of that date are one file on this disk, the query exits 2 and names both.
+
 ## Upgrading from 0.1.7
 
 Run this once after upgrading, from the root of each knowledge-base clone. `<plugin-root>` is the
