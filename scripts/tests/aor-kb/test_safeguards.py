@@ -67,17 +67,18 @@
    that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
    that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
    an accent. That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk takes
-   them as one. There, what is typed by the one name is the entry that has the other: a topic, the folder of a new
-   topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on Windows and
-   Linux, where such a disk is played; on every system, none is picked where the file has two listed names. A
-   commit hook judges the text git's
-   index holds, for each name the index has: tested through a real commit too, for names that some disks cannot
-   hold side by side, which stand in the index alone, for a text that goes through one of git's filters, and for
-   a file whose changes git was told not to look for. The ending .MD, the one order of files, and names that are
-   not UTF-8 are tested on every system, but for a file that git has checked out under such a name, which is
-   tested on Windows and Linux. What the tool does with a link to a single file of the same knowledge base is
-   tested on macOS and Linux only; that such a link and the file it leads to are judged once is played on every
-   system besides.
+   them as one. There, what is typed by the one name is the entry that has the other: a topic, the folder of a
+   new topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on
+   Windows and Linux, where such a disk is played; on every system, none is picked where the file has two listed
+   names. A commit hook judges the text git's index holds, for each name the index has: tested through a real
+   commit too, for names that some disks cannot hold side by side, which stand in the index alone, for a text
+   that goes through one of git's filters, for that of a link, which goes through none, and for a file whose
+   changes git was told not to look for. Where a link has the name .gitattributes, the text goes by the
+   attributes in the index; that is tested on macOS and Linux with a real link, and played on Windows. The ending
+   .MD, the one order of files, and names that are not UTF-8 are tested on every system, but for a file that git
+   has checked out under such a name, which is tested on Windows and Linux. What the tool does with a link to a
+   single file of the same knowledge base is tested on macOS and Linux only; that such a link and the file it
+   leads to are judged once is played on every system besides.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program

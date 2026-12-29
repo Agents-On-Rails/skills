@@ -1470,11 +1470,13 @@ class IndexView:
             die(f"REFUSING -- `git ls-files` exited {rc} in {cfg['dir']}: the hook cannot read which files "
                 "the commit holds. Re-run once git is healthy.")
         self.blobs, self.links, unreported = {}, set(), set()
-        self.attributes_gone = False    # whether git holds a .gitattributes that is not on the disk
+        # whether git holds a .gitattributes that is no ordinary file on the disk: git does not follow a link there
+        self.attributes_gone = False
         staged = {self.known_as(f) for f in staged}
         for entry in filter(None, out.split("\0")):
             (tag, mode, blob, stage), name = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
-            if name.rsplit("/", 1)[-1] == ".gitattributes" and not os.path.lexists(cfg["dir"] / name):
+            if name.rsplit("/", 1)[-1] == ".gitattributes" \
+                    and (os.path.islink(cfg["dir"] / name) or not os.path.isfile(cfg["dir"] / name)):
                 self.attributes_gone = True
             if below(cfg["kb_path"], name) and is_topic_file(name) and stage == "0" \
                     and (tag in "Hh" or tag in "Ss" and name in staged) \
@@ -1511,34 +1513,33 @@ class IndexView:
     def _staged_texts(self, rels):
         """Read these files' texts from the index into self.texts, by the names git gives them. Git hands them out
         in one answer, because the disk may be unable to hold two of the names side by side, or one of them at
-        all. Each goes through git's own filters, as in a checkout; git is started where the other calls are, so
-        a filter's relative path and a .gitattributes on the disk count as they do for `git add`.
+        all. Each but that of a link goes through git's own filters, as in a checkout; git is started where the
+        other calls are, so a filter's relative path and a .gitattributes on the disk count as they do for `git add`.
+        A second answer has the texts that are asked for by their ids alone and go through no filter: those of
+        links, and those of files whose names hold a line end, since git takes one name a line.
 
         Before each text git prints a line that is made up for this one call, so no text can hold it, and after
         each a line end of its own. The size that git could print there is that of the text before the filters.
 
-        Where a .gitattributes is gone from the disk, `git add` goes by the one in the index. This call does so only
-        once it has read the index, so it is then asked first for an entry that is not there, and says so."""
+        Where a .gitattributes is gone from the disk, or a link has its name, `git add` goes by the one in the index.
+        This call does so only once it has read the index, so it is then asked first for an entry that is not there,
+        and says so."""
         rels, cwd = sorted(set(rels) - set(self.texts)), self.cfg["dir"]
-        asked = [rel for rel in rels if "\n" not in rel]
-        if asked:
+        by_id = [rel for rel in rels if "\n" in rel or rel in self.links]
+        for asked, filters in ((sorted(set(rels) - set(by_id)), True), (by_id, False)):
+            if not asked:
+                continue
             token = uuid.uuid4().hex
-            nowhere = f":0:{token}" if self.attributes_gone else ""
-            rc, out = run_git(cwd, "cat-file", "--batch=" + token, "--filters", as_bytes=True,
+            nowhere = f":0:{token}" if filters and self.attributes_gone else ""
+            rc, out = run_git(cwd, "cat-file", "--batch=" + token, *(["--filters"] if filters else []), as_bytes=True,
                               given=(nowhere and nowhere + "\n")
-                              + "".join(f"{self.blobs[rel]} {rel}\n" for rel in asked))
+                              + "".join(self.blobs[rel] + (f" {rel}\n" if filters else "\n") for rel in asked))
             before, *texts = out.split(token.encode("ascii") + b"\n")
             if rc != 0 or before != (nowhere and nowhere + " missing\n").encode("ascii") \
                     or len(texts) != len(asked) or not all(text.endswith(b"\n") for text in texts):
                 die(f"REFUSING -- `git cat-file` exited {rc} in {cwd} and gave {len(texts)} of {len(asked)} files: "
                     "the hook cannot read what the commit holds. Re-run once git is healthy.")
             self.texts.update((rel, as_text(text[:-1])) for rel, text in zip(asked, texts))
-        for rel in rels:
-            if "\n" in rel:         # git takes one name a line there, so this text is asked for by its id alone
-                rc, self.texts[rel] = run_git(cwd, "cat-file", "blob", self.blobs[rel])
-                if rc != 0:
-                    die(f"REFUSING -- `git cat-file` exited {rc} in {cwd} for {shown(rel)}: the hook cannot read "
-                        "what the commit holds. Re-run once git is healthy.")
 
     def _on_disk(self, rel):
         """The text the disk holds under this name, or None where it holds none that can be read."""
