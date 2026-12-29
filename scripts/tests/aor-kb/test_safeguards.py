@@ -46,11 +46,11 @@
    and Linux with a link to a single file that the other side of a merge holds. Where a rebase stopped to edit a commit,
    the way out is that of an ordinary commit. Where it cannot be told whether the commit at which it stopped is made, or
    more than one thing is being ended, or a merge of more than two, or a `git am`, or git cannot be asked, no line is
-   printed; for all but the first, what git keeps then is put there by hand. That an own file can take the place of a
-   link which git holds and the disk does not is tested on every system, in a repository told to write links as
-   ordinary files. Each line that is printed with the name of a file or a folder acts on that very name, whatever signs
-   it holds: tested in bash, which on Windows is Git's own, and in PowerShell, for the lines of a fix on every system
-   that has the shell, and for those of a merge on Windows.
+   printed; for all but the first, what git keeps then is put there by hand, and for the first in part. That an own file
+   can take the place of a link which git holds and the disk does not is tested on every system, in a repository told to
+   write links as ordinary files. Each line that is printed with the name of a file or a folder acts on that very name,
+   whatever signs it holds: tested in bash, which on Windows is Git's own, and in PowerShell, for the lines of a fix on
+   every system that has the shell, and for those of a merge on Windows.
 4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
    or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
    system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for
@@ -2036,6 +2036,66 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                 for wanted in ("a rebase has stopped, and it cannot be told whether the commit at which it stopped is made "
                                "already", "Do not reset, commit or abort yet", self.PART):
                     self.assertIn(wanted, in_one_line(errors), both)
+
+    def refused_without_a_line(self, base, outside):
+        """The commit is refused in a rebase of which it cannot be told whether the stopped commit is made. No line is
+        printed, and neither git nor a file has changed."""
+        def state():
+            return (self.git(base, "rev-parse", "HEAD"), self.git(base, "ls-files", "-s"),
+                    self.git(base, "status", "--porcelain"), (base / ".git" / "MERGE_MSG").read_bytes(),
+                    {name: (outside / name).read_bytes() for name in names(outside)})
+        before = state()
+        errors, both = self.refused(base)
+        self.assertEqual([], lines_of_git(errors), both)
+        self.assertNotIn(" is being ended", in_one_line(errors), both)
+        for wanted in ("a rebase has stopped, and it cannot be told whether the commit at which it stopped is made "
+                       "already", "Do not reset, commit or abort yet", self.PART):
+            self.assertIn(wanted, in_one_line(errors), both)
+        self.assertEqual(before, state())
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_no_lines_are_printed_where_a_pick_after_the_own_commit_looks_like_the_conflict(self):
+        """The user ended the conflict with a commit of their own, without the claim of either side, and called
+        `git cherry-pick --no-commit` in the same stop. Git keeps a message again then, as at the conflict. The lines of
+        a rebase would bring the claim of the stopped commit back and lose the picked one."""
+        for name, message in (("another-message", "from a third branch"), ("the-same-message", "made up")):
+            with self.subTest(name):
+                base, beside = self.stopped(name, "rebase", how=("--merge",)), self.folder / (name + "-beside")
+                self.write(base / "kb" / "joined" / "own.md", HERE + MIDDLE)
+                self.write(base / "note.txt", "both, by hand\n")
+                self.commit_all(base)
+                self.assertFalse((base / ".git" / "MERGE_MSG").exists())
+                self.git(base, "worktree", "add", "-q", "-b", "third", str(beside), "main~1")
+                self.write(beside / "kb" / "joined" / "picked.md", THIRD)
+                self.git(beside, "add", ".")
+                self.git(beside, "commit", "-q", "-m", message)
+                self.git(base, "cherry-pick", "--no-commit", "third")
+                self.git(base, "rev-parse", "--verify", "REBASE_HEAD")
+                self.assertEqual(message, (base / ".git" / "MERGE_MSG").read_text(encoding="utf-8").strip())
+                self.assertEqual(THIRD, self.in_git(base, ":kb/joined/picked.md"))
+                outside, _aside = self.linked(base)
+                self.git(base, "add", ".")
+                self.refused_without_a_line(base, outside)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_no_lines_are_printed_where_the_message_of_the_stopped_commit_cannot_be_compared(self):
+        """Only the message that a rebase keeps for itself tells an open conflict from a later pick. Here it is gone, has
+        nothing in it, with which every text begins, or cannot be read."""
+        base = self.stopped("knowledge-base", "rebase", how=("--merge",))
+        outside, _aside = self.linked(base)
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.assertNamesWhatIsEnded(errors, both, "rebase")
+        kept = base / ".git" / "rebase-merge" / "message"
+        for state in ("gone", "empty", "a line end alone", "no file"):
+            with self.subTest(state):
+                if kept.exists():
+                    kept.unlink()
+                if state == "no file":
+                    kept.mkdir()
+                elif state != "gone":
+                    self.write(kept, "" if state == "empty" else "\n")
+                self.refused_without_a_line(base, outside)
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_a_conflict_of_the_older_kind_of_rebase_and_one_of_a_squash_get_the_lines_of_a_rebase(self):
