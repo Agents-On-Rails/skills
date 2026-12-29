@@ -67,7 +67,10 @@
    that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
    that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
    an accent. That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk takes
-   them as one, and what the tool does there with such a pair is not tested. A commit hook judges the text git's
+   them as one. There, what is typed by the one name is the entry that has the other: a topic, the folder of a new
+   topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on Windows and
+   Linux, where such a disk is played; on every system, none is picked where the file has two listed names. A
+   commit hook judges the text git's
    index holds, for each name the index has: tested through a real commit too, for names that some disks cannot
    hold side by side, which stand in the index alone, for a text that goes through one of git's filters, and for
    a file whose changes git was told not to look for. The ending .MD, the one order of files, and names that are

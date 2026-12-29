@@ -190,15 +190,39 @@ def _the_same(names, name, folder):
     return same[0] if len(same) == 1 else name
 
 
+def _opened_by(folder, name):
+    """The one entry of `folder` that the disk opens by `name`, which no entry has as its name, or None. A disk can
+    take more names as one than name_key does: a Mac's opens `strasse` by `straße`. The entry is known by its number
+    on the disk, asked of the name itself, so that a link is not taken for what it leads to. Where two entries are
+    that file, or the disk gives no numbers, nothing tells which one was meant."""
+    try:
+        asked = os.lstat(os.path.join(str(folder), name))
+    except (OSError, ValueError):
+        return None
+    same = []
+    for entry in (_names_in(folder) or ()) if asked.st_ino else ():
+        try:
+            if os.path.samestat(asked, os.lstat(os.path.join(str(folder), entry))):
+                same.append(entry)
+        except OSError:
+            pass
+    return same[0] if len(same) == 1 else None
+
+
 def entry_name(folder, name):
-    """`name` as the entry of `folder` it names is written on the disk. Where there is no such entry, or the
-    folder cannot be listed, it is the name as given."""
-    return _the_same(_names_in(folder) or (), name, folder)
+    """`name` as the entry of `folder` it names is written on the disk: the one with this name, or with this name
+    in another spelling, or else the one that the disk opens by it all the same (_opened_by). Where there is no such
+    entry, or the folder cannot be listed, it is the name as given."""
+    names = _names_in(folder) or ()
+    found = _the_same(names, name, folder)
+    return found if found in names else _opened_by(folder, name) or name
 
 
 def entries_alike(folder, name):
-    """Every entry of `folder` whose name differs from `name` in its spelling only, or not at all."""
-    return sorted(entry for entry in _names_in(folder) or () if name_key(entry) == name_key(name))
+    """Every entry of `folder` whose name differs from `name` in its spelling only, or not at all. Where there is
+    none, the one that the disk opens by `name` all the same (_opened_by), if there is one."""
+    alike = sorted(entry for entry in _names_in(folder) or () if name_key(entry) == name_key(name))
+    return alike or list(filter(None, [_opened_by(folder, name)]))
 
 
 def on_disk(path):
