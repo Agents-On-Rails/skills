@@ -510,14 +510,15 @@ def cmd_register_workpath(args):
     if not p.is_dir():
         die(f"register-work-path REFUSED: {p} is not a directory")
     # SEC-D2: refuse a path so broad it contains a KB root -- it would veto personal captures
-    # inside the KB itself. List the specific work directory, not an ancestor of a KB.
+    # inside the KB itself. List the specific work directory, not an ancestor of a KB. Asked by name and by the
+    # folder on the disk: a Mac's disk takes other capitals as the same folder, and resolve() keeps them as typed.
     for inst, entry in kb_boundary.load_manifest().items():
         # Off Windows a root that is no full path there, as the template's 'C:/path/to/...', names no
         # folder. resolve() would put it under the current one, and so into the folder to be declared.
         if sys.platform != "win32" and not os.path.isabs(entry["root"]):
             continue
         root = Path(entry["root"]).resolve()
-        if root == p or root.is_relative_to(p):
+        if root == p or root.is_relative_to(p) or kb_boundary._same_folder_on_disk(root, p, numbered=True):
             die(f"register-work-path REFUSED: {p} contains the '{inst}' KB root {root} -- too "
                 "broad; list the specific work directory, not an ancestor of a KB (SEC-002)")
     kb_boundary.load_workpaths()    # stops here at a line that stops the tool, before anything is written
@@ -534,7 +535,7 @@ def cmd_register_workpath(args):
 def cmd_verify_boundary(args):
     """Pre-commit backstop. Runs from the repo root (hook cwd) or --repo."""
     manifest = kb_boundary.load_manifest()
-    repo = Path(args.repo).resolve() if args.repo else Path.cwd()
+    repo = kb_lint.place(args.repo) if args.repo else Path.cwd()
     inst = kb_boundary.declared_instance(repo)
     if inst is None:
         print(f"kb-capture verify-boundary: BLOCKED -- {repo}/.kb-lint.yml has no "

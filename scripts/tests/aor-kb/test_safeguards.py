@@ -47,15 +47,18 @@
 5. A link is not registered in the place of the folder it leads to: not as a work folder, on any system,
    and not as a workspace on Windows, where a tool can be started in a link. A registered folder is known
    again when it is reached in another spelling, and one that lies in another is refused in any spelling.
-   That is tested on a Mac, and on Windows, where the comparison of names a Mac has is played; one control
-   runs on Linux, and three run on every system, two of which play a disk that gives its folders no numbers.
+   That is tested on a Mac, and on Windows, where the comparison of names a Mac has is played; two controls
+   run on Linux, and four run on every system, three of which play a disk that gives its folders no numbers.
    Where a folder is refused, or the registry stops the tool, because one folder stands there under two
    names, the message names the registry file and the way out: tested on a Mac and on Windows in the same
    way, and on every system that a folder inside a registered one is refused in other words, that a
    registered folder which is not there is named with the file, and that a byte order mark in front of the
    registry changes nothing. On every system too, the registry stops the tool with the name of the file when
    it holds a folder inside another one, and then with the choice of each, when a choice is none of the three,
-   and when it is not UTF-8. A work folder that holds the root of an instance is refused, on every system.
+   and when it is not UTF-8. A work folder that holds the root of an instance is refused, on every system, and
+   in any spelling, which is tested on a Mac and on Windows as above; one of the controls on Linux is for this, and
+   one with the disk that gives no numbers. In the same way it is tested that "kb_capture.py verify-boundary" names
+   a knowledge base typed in other capitals as the disk does, and blocks one of another owner in either spelling.
    Off Windows a root that is no full path is left out of that: tested on macOS and Linux with the shipped
    template, and played on Windows, where one more test holds that such a root is compared there as before.
 6. A file of a knowledge base is the same file however its name was typed, and no file is passed over in

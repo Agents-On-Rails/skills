@@ -763,7 +763,8 @@ def _without_prefix(path: Path):
 
 def _same_folder_on_disk(place: Path, listed: Path, numbered=False):
     """True when `place`, or a folder above it, is the same folder on the disk as `listed`, a
-    folder of the list of work folders or of the registry, whatever the two are called. A disk may
+    folder of the list of work folders or of the registry, or one that register-work-path is to add
+    to that list and that may hold the root of an instance, whatever the two are called. A disk may
     take two spellings of one name as one folder -- other capitals, an accented letter written in
     another way -- and their names then compare as two places. A listed folder that does not exist
     is the same as no folder, and so is a comparison the system refuses: this answers False, and
@@ -772,8 +773,9 @@ def _same_folder_on_disk(place: Path, listed: Path, numbered=False):
     The system knows a folder by its number on the disk (st_ino). On a disk that gives none, every
     number is 0 and any two folders would be the same. With `numbered`, two folders are the same
     only if the number of each is other than 0. The registry asks in that way, because a match there
-    can also give a folder a choice that nobody made for it. The list of work folders does not: a
-    match there can only block."""
+    can also give a folder a choice that nobody made for it. So does register-work-path, because on
+    such a disk every folder would seem to hold the root, and none could be added. The list of work
+    folders does not: a match there can only block."""
     if not os.path.exists(listed):
         return False
     for folder in (place, *place.parents):
