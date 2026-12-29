@@ -59,13 +59,15 @@
    Windows, where what resolve() gives on a Mac is played; no such play says anything about Linux. Topic names
    that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
    that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
-   an accent. A commit hook judges the text git's index holds, for each name the index has: tested through a
-   real commit too, for names that some disks cannot hold side by side, which stand in the index alone, for a
-   text that goes through one of git's filters, and for a file whose changes git was told not to look for. The
-   ending .MD, the one order of files, and names that are not UTF-8 are tested on every system, but for a file
-   that git has checked out under such a name, which is tested on Windows and Linux. What the tool does with a
-   link to a single file of the same knowledge base is tested on macOS and Linux only; that such a link and the
-   file it leads to are judged once is played on every system besides.
+   an accent. That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk takes
+   them as one, and what the tool does there with such a pair is not tested. A commit hook judges the text git's
+   index holds, for each name the index has: tested through a real commit too, for names that some disks cannot
+   hold side by side, which stand in the index alone, for a text that goes through one of git's filters, and for
+   a file whose changes git was told not to look for. The ending .MD, the one order of files, and names that are
+   not UTF-8 are tested on every system, but for a file that git has checked out under such a name, which is
+   tested on Windows and Linux. What the tool does with a link to a single file of the same knowledge base is
+   tested on macOS and Linux only; that such a link and the file it leads to are judged once is played on every
+   system besides.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -1930,6 +1932,8 @@ NOT_UTF_8 = b"kb/caf\xe9.md"       # as an old system wrote it
 IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one, as a Mac's commonly does and "
                     "Windows' does; on Linux these are commonly two names")
 TELLS_CAPITALS_APART = "it needs a disk on which two names that differ in capitals only are two files"
+TELLS_A_SHARP_S = ("it needs a disk on which \"strasse\" and \"stra\u00dfe\" are two names; a Mac's takes them as one, as "
+                   "GitHub's Macs with macOS 15 and 26 showed")
 TELLS_ACCENTS_APART = ("it needs a disk on which a name with an accent written in two ways is two names; a Mac's "
                        "takes them as one")
 
@@ -2336,6 +2340,7 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         self.write(base / "kb" / "Topic" / "near.md", NEAR)
         self.said_by_each_tool(base, "kb/Topic", "kb/topic")
 
+    @only_on(("win32", "linux"), TELLS_A_SHARP_S)
     def test_a_knowledge_base_without_such_names_gets_no_word_of_them(self):
         """Two of its names differ in more than their spelling, though some comparisons take them as one."""
         base = self.knowledge_base()
@@ -2772,10 +2777,11 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
 
 class TheOrderOfFiles(NamesInAKnowledgeBase):
     """The files come in one order on every system, the one they always had on Windows: by the parts of the path
-    in small letters."""
+    in small letters. "strat" stands before "stra\u00dfe" there; an order that reads the sharp s as "ss" turns the two
+    round. No two of the names are one on a Mac's disk, which would leave a file less than was written."""
 
-    TOPICS = ["_a/x", "a/z-a", "a/Z", "a b", "A-b/x", "a", "b/a", "b/B", "b/c", "b", "strasse", "strat", "stra\u00dfe",
-              "Z", "\u00c4pfel", "\u00e4q"]
+    TOPICS = ["_a/x", "a/z-a", "a/Z", "a b", "A-b/x", "a", "b/a", "b/B", "b/c", "b", "strat", "stra\u00dfe", "Z",
+              "\u00c4pfel", "\u00e4q"]
 
     def test_the_index_lists_the_topics_in_the_order_it_always_had(self):
         base = self.knowledge_base()
