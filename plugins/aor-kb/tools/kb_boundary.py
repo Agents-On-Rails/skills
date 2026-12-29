@@ -647,11 +647,13 @@ def _has_a_forbidden_character(line):
 
 def _lines_of(path, what):
     """The lines of one of the two settings files that a hand may edit, without a byte order mark. A file
-    that is not UTF-8 stops the tool; `what` is how that message begins."""
+    that is not UTF-8 stops the tool; `what` is how that message begins. The message asks for a look at every
+    name, because the program that saves the file again may lose a letter, and nothing else would tell."""
     try:
         return path.read_text(encoding="utf-8-sig").splitlines()
     except UnicodeDecodeError:
-        die(f"{what} {path} is not UTF-8 -- save it again as UTF-8. Stopping, because its lines cannot be read")
+        die(f"{what} {path} is not UTF-8 -- save it again as UTF-8, and then look at the name of every folder in "
+            "it: a letter can have become another character. Stopping, because its lines cannot be read")
 
 
 def load_workpaths():
@@ -668,7 +670,10 @@ def load_workpaths():
     which is what a second folder with a drive letter looks like when it has run onto the line. A second
     folder that begins with '\\\\server', '~' or '/' is not told from a longer path, and one that has run onto
     a comment line is part of the comment: neither stops the tool. A list that is not UTF-8 stops it too,
-    because its lines cannot be read. Each line is a
+    because its lines cannot be read. So does a line, but no comment, that holds U+FFFD: a program writes that
+    character for a letter it could not read, and the line then names another folder than it was written for. A
+    letter that became another character ('?' off Windows, another letter, none at all) cannot be told from a
+    name, and does not stop the tool. Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -686,6 +691,14 @@ def load_workpaths():
             ln = ln.rstrip()
             if not ln or ln.startswith("#"):
                 continue
+            if "\ufffd" in ln:
+                die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds U+FFFD, which a program writes for a "
+                    "letter it could not read -- write the folder's name as it is, and look at the name of every "
+                    "folder in this file, since a letter can also have become another one. A folder that itself has "
+                    "this character in its path cannot be listed: rename it, or write in place of this line the "
+                    "nearest folder above whose path is free of it. Until then no personal note can be saved and no "
+                    "work folder declared, from any folder. Stopping, because the line may not block the folder it "
+                    "is meant to")
             if "\0" in ln:
                 die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds a NUL character, which no "
                     "folder's name can -- write the folder's full path instead. Stopping, because the line "
@@ -986,12 +999,15 @@ def why_no_line_holds(path: Path):
     """Why the list of work folders cannot hold `path`, or None when it can. The list has one folder on
     each line and is UTF-8. A name in which a character ends a line -- a line feed, or one of the others
     that splitlines() breaks at -- would be read back as other folders, and one that UTF-8 cannot write
-    would not be written at all."""
+    would not be written at all. At U+FFFD, in any part of the path, load_workpaths stops the tool, so a line
+    with it would stop every later call."""
     text = str(path)
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return "it cannot be written as UTF-8"
+    if "\ufffd" in text:
+        return "it holds U+FFFD, which stands for a letter that could not be read, and the tool stops at such a line"
     return None if text.splitlines() == [text] else "a character in it ends a line"
 
 

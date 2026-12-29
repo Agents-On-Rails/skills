@@ -19,11 +19,15 @@
    where one that begins with `~` and a backslash stops it too. The message writes out a character that does
    not show. A line that holds a NUL stops the tool too, and so do on Windows one that names a server and no
    share, one with a character that no folder's name can have there, and one onto which a second folder with
-   a drive letter has run. A list that is not UTF-8 stops it as well, and stays as it is. A folder whose name
+   a drive letter has run. A list that is not UTF-8 stops it as well, and stays as it is. So does a line that
+   holds U+FFFD, which a program writes for a letter it could not read, and the message has the way out for a
+   folder that is really called so; in a comment it stops nothing. A letter that became another character (`?` off
+   Windows, another letter, none at all) cannot be told from a name, so no test asks for that. A folder whose name
    ends in a blank is blocked once a command has added it: a no-break space on every system, an ordinary
    space on macOS and Linux only, since Windows drops it.
    Blanks that a hand left behind a line hide no folder, and a comment line with a folder on its end stays one.
-   The command that adds a folder refuses one that a line cannot hold, writes nothing when a line of the
+   The command that adds a folder refuses one that a line cannot hold, also when only a folder above it has
+   U+FFFD in its name, writes nothing when a line of the
    list stops the tool, and does not call a folder protected that the list does not block afterwards.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read. No test here holds that for --as-of, where such a file is still read.

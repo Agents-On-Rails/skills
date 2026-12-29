@@ -505,8 +505,8 @@ def cmd_register_workpath(args):
     why = kb_boundary.why_no_line_holds(p)
     if why:     # escaped, because the name itself could break this message into several lines
         die(f"register-work-path REFUSED: the work-path list has one folder on each line, and no line can "
-            f"hold {ascii(str(p))}: {why}. Nothing was written, and the folder is not protected -- give it "
-            "another name, or declare the folder above it (SEC-002)")
+            f"hold {ascii(str(p))}: {why}. Nothing was written, and the folder is not protected -- rename the "
+            "folder whose name is the cause, or declare the nearest folder above that one (SEC-002)")
     if not p.is_dir():
         die(f"register-work-path REFUSED: {p} is not a directory")
     # SEC-D2: refuse a path so broad it contains a KB root -- it would veto personal captures
