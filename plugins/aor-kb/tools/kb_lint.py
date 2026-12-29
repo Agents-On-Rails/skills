@@ -194,7 +194,8 @@ def _opened_by(folder, name):
     """The one entry of `folder` that the disk opens by `name`, which no entry has as its name, or None. A disk can
     take more names as one than name_key does: a Mac's opens `strasse` by `straße`. The entry is known by its number
     on the disk, asked of the name itself, so that a link is not taken for what it leads to. Where two entries are
-    that file, or the disk gives no numbers, nothing tells which one was meant."""
+    that file, or one cannot be asked and may be it too, or the disk gives no numbers, nothing tells which one was
+    meant."""
     try:
         asked = os.lstat(os.path.join(str(folder), name))
     except (OSError, ValueError):
@@ -205,7 +206,7 @@ def _opened_by(folder, name):
             if os.path.samestat(asked, os.lstat(os.path.join(str(folder), entry))):
                 same.append(entry)
         except OSError:
-            pass
+            return None
     return same[0] if len(same) == 1 else None
 
 
@@ -1519,7 +1520,7 @@ class IndexView:
             die(f"REFUSING -- `git ls-files` exited {rc} in {cfg['dir']}: the hook cannot read which files "
                 "the commit holds. Re-run once git is healthy.")
         self.blobs, self.links, unreported = {}, set(), set()
-        # whether git holds a .gitattributes that is no ordinary file on the disk: git does not follow a link there
+        # whether git holds a .gitattributes that is no ordinary file on the disk: since 2.32 git ignores a link there
         self.attributes_gone = False
         staged = {self.known_as(f) for f in staged}
         for entry in filter(None, out.split("\0")):
@@ -1565,14 +1566,15 @@ class IndexView:
         all. Each but that of a link goes through git's own filters, as in a checkout; git is started where the
         other calls are, so a filter's relative path and a .gitattributes on the disk count as they do for `git add`.
         A second answer has the texts that are asked for by their ids alone and go through no filter: those of
-        links, and those of files whose names hold a line end, since git takes one name a line.
+        links, and those of files whose names hold a line end, since git takes one name a line. The text of a link
+        holds no claims, and it need not be UTF-8: what is not has replacement characters here.
 
         Before each text git prints a line that is made up for this one call, so no text can hold it, and after
         each a line end of its own. The size that git could print there is that of the text before the filters.
 
-        Where a .gitattributes is gone from the disk, or a link has its name, `git add` goes by the one in the index.
-        This call does so only once it has read the index, so it is then asked first for an entry that is not there,
-        and says so."""
+        Where a .gitattributes is gone from the disk, `git add` goes by the one in the index. Where a link has its
+        name, which git ignores since 2.32, `git add` is expected to do the same; no run has shown it. This call does
+        so only once it has read the index, so it is then asked first for an entry that is not there, and says so."""
         rels, cwd = sorted(set(rels) - set(self.texts)), self.cfg["dir"]
         by_id = [rel for rel in rels if "\n" in rel or rel in self.links]
         for asked, filters in ((sorted(set(rels) - set(by_id)), True), (by_id, False)):
@@ -1588,7 +1590,8 @@ class IndexView:
                     or len(texts) != len(asked) or not all(text.endswith(b"\n") for text in texts):
                 die(f"REFUSING -- `git cat-file` exited {rc} in {cwd} and gave {len(texts)} of {len(asked)} files: "
                     "the hook cannot read what the commit holds. Re-run once git is healthy.")
-            self.texts.update((rel, as_text(text[:-1])) for rel, text in zip(asked, texts))
+            self.texts.update((rel, text[:-1].decode("utf-8", "replace") if rel in self.links else as_text(text[:-1]))
+                              for rel, text in zip(asked, texts))
 
     def _on_disk(self, rel):
         """The text the disk holds under this name, or None where it holds none that can be read."""

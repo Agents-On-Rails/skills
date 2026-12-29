@@ -307,11 +307,13 @@ def topic_path(root: Path, topic: str, reserved, kb_path):
     # kb_lint.check_file) so the two agree about what "reserved" means. OR13, item 2: in any letter
     # case -- on a case-insensitive file system kb/INDEX.md IS kb/index.md, which refresh_index then
     # rebuilt in the same run: "wrote", exit 0, the claim gone (the round-2 check's Q2-b).
-    if segs[-1].lower() in {r.lower() for r in reserved}:
-        die(f"--topic '{topic}' targets reserved file '{segs[-1]}' -- reserved "
-            f"files are not claim files -- the linter reads no claim from one, and `add` rebuilds the index "
-            f"whole -- so a claim written there is never stored as one; capture into a topic file instead "
-            f"(reserved: {sorted(reserved)})")
+    def refuse_reserved(name):
+        if name.lower() in {r.lower() for r in reserved}:
+            die(f"--topic '{topic}' targets reserved file '{name}' -- reserved "
+                f"files are not claim files -- the linter reads no claim from one, and `add` rebuilds the index "
+                f"whole -- so a claim written there is never stored as one; capture into a topic file instead "
+                f"(reserved: {sorted(reserved)})")
+    refuse_reserved(segs[-1])
     # Issue 61: the claims directory is the instance's kb_path, as the linter reads it. A
     # literal "kb" sent every capture into a folder a KB with any other kb_path never reads.
     # Topic names that differ in capitals, or in how an accent is written, are one topic on every system: each
@@ -327,6 +329,7 @@ def topic_path(root: Path, topic: str, reserved, kb_path):
             die(f"--topic '{topic}' could be each of {both}, which differ only in capitals or in how an accent is "
                 "written -- type one of them exactly, or merge them into one. Nothing was written.")
         fp = fp / (seg if seg in alike or not alike else alike[0])
+    refuse_reserved(fp.name)    # again: the name of the entry that is there may be another than the one typed
     kb_root = kb_lint.place(root / kb_path)
     # load_config refuses a kb_path that NAMES a folder outside the repository; this is the case
     # it cannot see -- a folder inside the repository that RESOLVES outside it, through a junction.
@@ -505,8 +508,10 @@ def cmd_register_workpath(args):
     why = kb_boundary.why_no_line_holds(p)
     if why:     # escaped, because the name itself could break this message into several lines
         die(f"register-work-path REFUSED: the work-path list has one folder on each line, and no line can "
-            f"hold {ascii(str(p))}: {why}. Nothing was written, and the folder is not protected -- rename the "
-            "folder whose name is the cause, or declare the nearest folder above that one (SEC-002)")
+            f"hold {ascii(str(p))}: {why}. Nothing was written, and the folder is not protected -- if the "
+            "folder is not called so, type its name again; else rename the folder whose name is the cause and declare "
+            "this one by its new name, or declare the nearest folder above that one, which blocks everything in it, so "
+            "it may not hold a knowledge base (SEC-002)")
     if not p.is_dir():
         die(f"register-work-path REFUSED: {p} is not a directory")
     # SEC-D2: refuse a path so broad it contains a KB root -- it would veto personal captures

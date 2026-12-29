@@ -648,7 +648,9 @@ def _has_a_forbidden_character(line):
 def _lines_of(path, what):
     """The lines of one of the two settings files that a hand may edit, without a byte order mark. A file
     that is not UTF-8 stops the tool; `what` is how that message begins. The message asks for a look at every
-    name, because the program that saves the file again may lose a letter, and nothing else would tell."""
+    name, because the program that saves the file again may lose a letter. Later the tool stops at U+FFFD in the
+    list of work folders, and at a folder of the registry that is not there; of a letter in that list that became
+    another one nothing tells."""
     try:
         return path.read_text(encoding="utf-8-sig").splitlines()
     except UnicodeDecodeError:
@@ -673,7 +675,7 @@ def load_workpaths():
     because its lines cannot be read. So does a line, but no comment, that holds U+FFFD: a program writes that
     character for a letter it could not read, and the line then names another folder than it was written for. A
     letter that became another character ('?' off Windows, another letter, none at all) cannot be told from a
-    name, and does not stop the tool. Each line is a
+    name, nor can a character that was added and does not show, and neither stops the tool. Each line is a
     LEXICAL veto target (containment via is_relative_to) -- retained regardless of whether the
     dir currently resolves/exists, so a veto NEVER silently evaporates on a transient is_dir()
     failure (cloud-sync placeholder / lock / permission blip; SEC-D1). A stale entry is inert
@@ -694,11 +696,11 @@ def load_workpaths():
             if "\ufffd" in ln:
                 die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds U+FFFD, which a program writes for a "
                     "letter it could not read -- write the folder's name as it is, and look at the name of every "
-                    "folder in this file, since a letter can also have become another one. A folder that itself has "
-                    "this character in its path cannot be listed: rename it, or write in place of this line the "
-                    "nearest folder above whose path is free of it. Until then no personal note can be saved and no "
-                    "work folder declared, from any folder. Stopping, because the line may not block the folder it "
-                    "is meant to")
+                    "folder in this file, since a letter can also have become another one. If a folder is "
+                    "really called so, rename it and write its new name here, or else write the nearest folder above "
+                    "it whose path is free of the character: that one blocks everything in it, so it may not hold a "
+                    "knowledge base. A line whose folder is gone for good can be taken out. Until then every command "
+                    "that reads this list stops. Stopping, because the line may not block the folder it is meant to")
             if "\0" in ln:
                 die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds a NUL character, which no "
                     "folder's name can -- write the folder's full path instead. Stopping, because the line "

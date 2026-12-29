@@ -22,12 +22,13 @@
    a drive letter has run. A list that is not UTF-8 stops it as well, and stays as it is. So does a line that
    holds U+FFFD, which a program writes for a letter it could not read, and the message has the way out for a
    folder that is really called so; in a comment it stops nothing. A letter that became another character (`?` off
-   Windows, another letter, none at all) cannot be told from a name, so no test asks for that. A folder whose name
+   Windows, another letter, none at all) cannot be told from a name, nor can a character that was added and does
+   not show, so no test asks for that. A folder whose name
    ends in a blank is blocked once a command has added it: a no-break space on every system, an ordinary
    space on macOS and Linux only, since Windows drops it.
    Blanks that a hand left behind a line hide no folder, and a comment line with a folder on its end stays one.
    The command that adds a folder refuses one that a line cannot hold, also when only a folder above it has
-   U+FFFD in its name, writes nothing when a line of the
+   U+FFFD in its name, and then says first to type the name again; it writes nothing when a line of the
    list stops the tool, and does not call a folder protected that the list does not block afterwards.
 3. A file that a link takes out of the knowledge base is not served, not listed and not changed, and the
    tool says that it was not read. No test here holds that for --as-of, where such a file is still read.
@@ -67,21 +68,23 @@
    that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
    that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
    an accent. That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk takes
-   them as one. There, what is typed by the one name is the entry that has the other: a topic, the folder of a
-   new topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on
-   Windows and Linux, where such a disk is played; on every system, none is picked where the file has two listed
-   names. Where git holds the claims folder under the typed name alone, the folder goes by that name; where git
-   has the listed one, or neither, by the listed one; and where git has both, a commit hook judges both. That is
-   tested in the same way, and on Windows with a real short name besides. A commit hook judges the text git's
-   index holds, for each name the index has: tested through a real commit too, for names that some disks cannot
-   hold side by side, which stand in the index alone, for a text that goes through one of git's filters, for
-   that of a link, which goes through none, and for a file whose changes git was told not to look for. Where a
-   link has the name .gitattributes, the text goes by the attributes in the index; that is tested on macOS and
-   Linux with a real link, and played on Windows. The ending .MD, the one order of files, and names that are not
-   UTF-8 are tested on every system, but for a file that git has checked out under such a name, which is tested
-   on Windows and Linux. What the tool does with a link to a single file of the same knowledge base is tested on
-   macOS and Linux only; that such a link and the file it leads to are judged once is played on every system
-   besides.
+   them as one. There, what is typed by the one name is the entry that has the other: the topic of a capture,
+   the folder of a new topic, a file given to "check" and the claims folder in the config. That is tested on a
+   Mac, and on Windows and Linux, where such a disk is played; on every system, none is picked where the file
+   has two listed names, or where the system does not say which file one of them is, or gives no numbers; a link
+   is not taken for what it leads to, and a capture does not go into a reserved file in this way. Where git
+   holds the claims folder under the typed name alone, the folder goes by that name; where git has the listed
+   one, or neither, by the listed one; and where git has both, a commit hook judges both. That is tested in the
+   same way, and on Windows with a real short name besides. A commit hook judges the text git's index holds, for
+   each name the index has: tested through a real commit too, for names that some disks cannot hold side by
+   side, which stand in the index alone, for a text that goes through one of git's filters, for that of a link,
+   which goes through none and need not be UTF-8, and for a file whose changes git was told not to look for.
+   Where a link has the name .gitattributes, the text goes by the attributes in the index; that is tested on
+   macOS and Linux with a real link, and played on Windows. The ending .MD, the one order of files, and names
+   that are not UTF-8 are tested on every system, but for a file that git has checked out under such a name,
+   which is tested on Windows and Linux. What the tool does with a link to a single file of the same knowledge
+   base is tested on macOS and Linux only; that such a link and the file it leads to are judged once is played
+   on every system besides.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -2461,9 +2464,9 @@ class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
 
 
 class ATopicTheDiskOpensByAnotherName(NamesInAKnowledgeBase):
-    """The tools take "strasse" and "stra\u00dfe" as two names, and a Mac's disk takes them as one. A topic, a file or a
-    claims folder typed by the one is the entry that has the other, by its number on the disk. On a Mac nothing is
-    played; on the other systems second_name plays such a disk."""
+    """The tools take "strasse" and "stra\u00dfe" as two names, and a Mac's disk takes them as one. The topic of a
+    capture, a file or a claims folder typed by the one is the entry that has the other, by its number on the disk.
+    On a Mac nothing is played; on the other systems second_name plays such a disk."""
 
     PLAIN, SHARP = "strasse", "stra\u00dfe"
 
