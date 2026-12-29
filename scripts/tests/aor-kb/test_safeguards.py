@@ -4487,10 +4487,11 @@ class AWriteThatTheSystemRefuses(NamesInAKnowledgeBase):
         index = self.locked(base / "kb" / "index.md")
         said = self.assertNotPermitted(self.add(base, "topic/claim"), index,
                                        "The claim is on the disk, in kb/topic/claim.md. Do not capture it again, it would "
-                                       "stand there twice.", "Not done: ", "the index, which the next capture makes anew",
-                                       "git -C %s status --porcelain" % base)
+                                       "stand there twice.", "Not done: the index, which the next capture makes anew.")
         self.assertNotIn("No claim was written", said)
         self.assertNotIn("`kb-lint fix`", said)
+        line, = re.findall(r"`(git [^`]+)`", said)
+        self.assertEqual(" M kb/topic/claim.md\n", self.git(self.folder, *shlex.split(line)[1:]))
         self.assertIn("Captured.", (base / "kb" / "topic" / "claim.md").read_bytes().decode("utf-8"))
 
     def test_a_linked_file_that_may_not_be_written_leaves_the_link_and_the_index_undone(self):

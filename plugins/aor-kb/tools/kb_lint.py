@@ -10,7 +10,8 @@ Exit codes are the API: 0 clean - 1 gating errors (for `fix`, also: a write it r
 working tree differs from its staged copy in hook mode, or a claim the editor will not touch: one whose
 live brace already holds another value for the key, one that is deprecated (a tombstone is never flipped),
 or one whose status: value is not on one line of its brace -- or a gating error it introduced into a file
-it followed a link into; under `check --changed --hook`, also any fixable finding still present; for
+it followed a link into, or a file that the system did not let it read or write, which one line names with what
+was written before; under `check --changed --hook`, also any fixable finding still present; for
 `check`, also a file it left out because where the file leads could not be found out; under
 `check --changed --hook` and `fix --changed --hook`, also a staged file it left out, for that reason or
 because a link takes the file out of the knowledge base) - 2 usage/config error, and under
@@ -25,6 +26,7 @@ to merge them; the exit status does not change.
 """
 
 import argparse
+import errno
 import os
 import random
 import re
@@ -2059,6 +2061,33 @@ def corpus_ids(cfg):
     return ids
 
 
+NOT_PERMITTED = (errno.EACCES, errno.EPERM, errno.EROFS)
+_WRITTEN = []       # what the fix has written in this run, by the names relative to the config's folder
+
+
+def refused_access(exc):
+    """How the one line begins that tells of an access which the system refused, or None for any other fault."""
+    if exc.errno not in NOT_PERMITTED:
+        return None
+    path = os.fsdecode(exc.filename) if exc.filename is not None else "a file that it did not name"
+    return f"NOT PERMITTED -- the system refused access to {shown(path)}."
+
+
+def fix_as_permitted(command, *args):
+    """Run the fix. Where the system refuses it access to a file, say in one line which, and what was written before,
+    and end with 1: an agent can be kept from writing outside its project folder. Every other fault stays one."""
+    try:
+        return command(*args)
+    except OSError as exc:
+        refused = refused_access(exc)
+        if refused is None:
+            raise
+        so_far = f"Written so far: {', '.join(map(shown, _WRITTEN))}." if _WRITTEN else "Nothing was written."
+        print(f"kb-lint: {refused} {so_far} An agent may be allowed to write in its project folder only: the fix needs "
+              "the knowledge base's folder. What is not fixed yet, the next fix does.", file=sys.stderr)
+        return 1
+
+
 def write_utf8(path, text):
     """Write `text` as UTF-8 with its newlines untranslated, ENCODING FIRST (operator ruling OR13,
     item 1). Path.write_text opens the file for writing -- emptying it -- before the encoder runs, so
@@ -2102,6 +2131,8 @@ class FixRun:
         self.pre.setdefault(relpath, old)
         write_utf8(p, text)
         self.wrote.add(relpath)
+        if relpath not in _WRITTEN:
+            _WRITTEN.append(relpath)
         return True
 
     def refuse(self, relpath, claim, why):
@@ -2493,18 +2524,17 @@ def index_topic_files(cfg):
     return out
 
 
-def unencodable_index_names(cfg):
-    """The relpaths (from the instance root, with the bad character written as an escape) of topic files the index
-    would list whose NAME cannot be written as UTF-8 -- half of a surrogate pair, which an earlier --topic could
-    create. refresh_index would meet it after a capture had already written its claim (round 4, W4 = the round-3
+def unwritable_index_names(cfg):
+    """The relpaths (from the instance root) of topic files the index would list whose NAME cannot be written as UTF-8:
+    on Windows half of a surrogate pair, which an earlier --topic could create, elsewhere a name of bytes that are
+    not UTF-8. refresh_index would meet it after a capture had already written its claim (round 4, W4 = the round-3
     check's V13), so kb_capture asks first and writes nothing."""
-    bad = []
-    for _f, rel in index_topic_files(cfg):
-        try:
-            rel.encode("utf-8")
-        except UnicodeEncodeError:
-            bad.append(f"{cfg['kb_path']}/{rel}".encode("utf-8", "backslashreplace").decode("utf-8"))
-    return bad
+    return [f"{cfg['kb_path']}/{rel}" for _f, rel in index_topic_files(cfg) if not is_utf_8(rel)]
+
+
+def unencodable_index_names(cfg):
+    """The same names as a message can show them, with the bad character written as an escape."""
+    return [name.encode("utf-8", "backslashreplace").decode("utf-8") for name in unwritable_index_names(cfg)]
 
 
 def refresh_index(cfg):
@@ -2588,7 +2618,7 @@ def main():
         die("--materialize is reserved for gate G1 (v0.2): defaults expansion is "
             "admitted only after the write-friction + no-laundering audit")
 
-    status = run(args, cfg)
+    status = fix_as_permitted(run, args, cfg) if args.cmd == "fix" else run(args, cfg)
     if args.cmd in ("check", "fix"):
         say_alike()
     return status

@@ -499,6 +499,12 @@ def resolve_instance(keyword, manifest):
         die(f"unknown --instance '{keyword}' -- manifest instances: "
             f"{sorted(manifest)} (no default is permitted; §14.2.1)")
     entry = manifest[keyword]
+    # Off Windows a root such as the template's 'C:/path/to/...' is no full path. Read as one it would be a place under
+    # the current folder, and the message would name a path that nobody wrote.
+    if sys.platform != "win32" and not os.path.isabs(entry["root"]):
+        die(f"the root of instance '{keyword}' in the manifest {manifest_path()} is '{entry['root']}', which is no "
+            "full path on this system -- write the folder's full path there, as `git rev-parse --show-toplevel` "
+            "prints it in the clone")
     root = kb_lint.place(entry["root"])
     if not root.is_dir():
         die(f"instance '{keyword}' root {root} does not exist")

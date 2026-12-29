@@ -419,6 +419,9 @@ work:     { root: "C:/path/to/your-work-kb-repo",     remote_owner: your-work-gi
 personal: { root: "C:/path/to/your-personal-kb-repo", remote_owner: your-personal-github-owner, identity: "you@personal.example" }
 ```
 
+`root` is the folder's full path as this system writes it, `C:/path/to/...` on Windows and `/path/to/...` on macOS
+and Linux; `git rev-parse --show-toplevel` prints it in the clone.
+
 ### 14.4 Repo self-identity + the hook backstop
 
 Each instance's `.kb-lint.yml` gains **`instance: work|personal`** (REQUIRED — missing → hard fail,

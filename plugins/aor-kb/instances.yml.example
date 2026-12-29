@@ -7,6 +7,7 @@
 # kb_capture validates a THREE-WAY match (instance keyword -> this manifest -> the target
 # repo's live `git remote get-url origin` owner + `git config user.email`) before ANY
 # write, and HALTS on any mismatch. Tools FAIL CLOSED while instances.yml is absent.
+# root: the folder's full path as this system writes it, C:/path/to/... on Windows, /path/to/... on macOS and Linux; `git rev-parse --show-toplevel` prints it in the clone.
 work:
   root: "C:/path/to/your-work-kb-repo"
   remote_owner: your-work-github-owner
