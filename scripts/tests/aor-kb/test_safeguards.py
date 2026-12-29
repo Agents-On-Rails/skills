@@ -2399,7 +2399,8 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
 # test has made it as a second name of a file (a hard link). A folder can have no such second name, so for "a folder
 # also called" a name, os.lstat gives for that name what it gives for "strasse", and nothing else is played.
 # "A folder of two names" really opens by the second one too: the test has made a link of that name, the listing
-# leaves it out, and os.lstat gives for it what it gives for the first name, so that nothing tells that it is a link.
+# leaves it out, and os.lstat gives for it what it gives for the first name, where there is one beside it, so that
+# nothing tells that it is a link.
 # To "a listing without" a name can be added that the disk gives no numbers, or no answer for one more file.
 AS_TYPED = IMPORT_BOUNDARY + r"""
 import kb_capture, kb_lint, kb_query
@@ -2456,8 +2457,13 @@ elif how.startswith("a folder of two names: "):
     os.listdir = lambda *folder: [name for name in listed(*folder) if name != hidden]
     kb_lint.topic_files = lambda folder: [file for file in walked(folder)
                                           if hidden not in file.relative_to(folder).parts]
-    os.lstat = lambda path, **named: lstat_of(
-        os.sep.join(shown if part == hidden else part for part in os.fspath(path).split(os.sep)), **named)
+    def by_the_first_name(path, **named):
+        try:
+            return lstat_of(os.sep.join(shown if part == hidden else part for part in os.fspath(path).split(os.sep)),
+                            **named)
+        except FileNotFoundError:       # a folder that has the second name alone, as the one --as-of makes can
+            return lstat_of(path, **named)
+    os.lstat = by_the_first_name
 elif how.startswith("a folder also called "):
     also, os_lstat = how[len("a folder also called "):], os.lstat
     os.lstat = lambda path, **named: os_lstat(
