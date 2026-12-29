@@ -70,15 +70,18 @@
    them as one. There, what is typed by the one name is the entry that has the other: a topic, the folder of a
    new topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on
    Windows and Linux, where such a disk is played; on every system, none is picked where the file has two listed
-   names. A commit hook judges the text git's index holds, for each name the index has: tested through a real
-   commit too, for names that some disks cannot hold side by side, which stand in the index alone, for a text
-   that goes through one of git's filters, for that of a link, which goes through none, and for a file whose
-   changes git was told not to look for. Where a link has the name .gitattributes, the text goes by the
-   attributes in the index; that is tested on macOS and Linux with a real link, and played on Windows. The ending
-   .MD, the one order of files, and names that are not UTF-8 are tested on every system, but for a file that git
-   has checked out under such a name, which is tested on Windows and Linux. What the tool does with a link to a
-   single file of the same knowledge base is tested on macOS and Linux only; that such a link and the file it
-   leads to are judged once is played on every system besides.
+   names. Where git holds the claims folder under the typed name alone, the folder goes by that name; where git
+   has the listed one, or neither, by the listed one; and where git has both, a commit hook judges both. That is
+   tested in the same way, and on Windows with a real short name besides. A commit hook judges the text git's
+   index holds, for each name the index has: tested through a real commit too, for names that some disks cannot
+   hold side by side, which stand in the index alone, for a text that goes through one of git's filters, for
+   that of a link, which goes through none, and for a file whose changes git was told not to look for. Where a
+   link has the name .gitattributes, the text goes by the attributes in the index; that is tested on macOS and
+   Linux with a real link, and played on Windows. The ending .MD, the one order of files, and names that are not
+   UTF-8 are tested on every system, but for a file that git has checked out under such a name, which is tested
+   on Windows and Linux. What the tool does with a link to a single file of the same knowledge base is tested on
+   macOS and Linux only; that such a link and the file it leads to are judged once is played on every system
+   besides.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -88,12 +91,13 @@ temporary folders the tools make themselves. A test that needs
 a folder under the user's home folder uses the temporary folder when it lies there, and otherwise a name
 that does not exist or the home folder itself; it writes into neither.
 
-The links are folder junctions on Windows, which need no special rights there, and symbolic links elsewhere.
-On Windows a link to a single file does need them, so such a link is tested on the other systems only. A test
-that cannot run on every system names its systems itself (only_on), with the reason; elsewhere it is
-skipped, and the run keeps its name. A run ends with exit 0 only when no test failed, at least one test ran
-and was not skipped, and every skipped test was declared in that way. So a skip that nobody declared fails
-the run on every system, and so does a run in which every test was skipped, or none started.
+The links are folder junctions on Windows, which need no special rights there, and symbolic links elsewhere. On
+Windows a link to a single file does need them, so such a link is tested on the other systems only. A test that
+cannot run on every system names its systems itself (only_on), with the reason; elsewhere it is skipped, and the
+run keeps its name. The tests of a short name (8.3) ask the disk for one, and declare themselves skipped where
+it gives none. A run ends with exit 0 only when no test failed, at least one test ran and was not skipped, and
+every skipped test was declared in that way. So a skip that nobody declared fails the run on every system, and
+so does a run in which every test was skipped, or none started.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files, eight of the
 sixteen of the registry and most of those of names need git.

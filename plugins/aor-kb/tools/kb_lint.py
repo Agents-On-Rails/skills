@@ -278,6 +278,44 @@ def below(folder, name):
     return None
 
 
+def claims_folder(top: Path, typed):
+    """(the name by which the claims folder goes, its other name or None), for a kb_path given as text with `/`. It
+    goes by the name the disk lists. Where that differs from the typed one by more than its spelling, git may hold
+    the folder under the typed name, for git keeps the name of a folder that was renamed on the disk, and it takes a
+    short name of Windows as it is typed. Then git's index decides: where it has files below the typed name and none
+    below the listed one, the folder goes by the typed name, as git knows it. Where it has none there, or files below
+    both, or git cannot be asked, the listed name stands. A commit hook looks below both names (in_claims_folder)."""
+    listed = folder_as_written(top, typed)
+    if name_key(listed) == name_key(typed):
+        return listed, None
+    typed = "/".join(there if name_key(there) == name_key(part) else part
+                     for part, there in zip(typed.split("/"), listed.split("/")))
+    try:
+        held = names_in_git(str(top))
+    except OSError:         # there is no git to ask
+        held = ()
+    if any(below(typed, name) for name in held) and not any(below(listed, name) for name in held):
+        return typed, listed
+    return listed, typed
+
+
+def in_claims_folder(cfg, name):
+    """What follows the claims folder in a name that is given from the config's folder, under whichever of its two
+    names, or None. The one place that says which of git's files lie in it."""
+    other = cfg.get("kb_path_too")
+    return below(cfg["kb_path"], name) or (below(other, name) if other else None)
+
+
+def by_its_name(cfg, name):
+    """A name, given from the config's folder, with the claims folder in it by the name it goes by: place() gives the
+    one that the disk lists."""
+    other = cfg.get("kb_path_too")
+    if other and name_key(name) == name_key(other):
+        return cfg["kb_path"]
+    rest = below(other, name) if other else None
+    return cfg["kb_path"] + "/" + rest if rest else name
+
+
 WINDOWS_REFUSES = frozenset('<>:"|?*\\') | {chr(code) for code in range(32)}
 
 
@@ -346,10 +384,12 @@ def load_config(path: Path):
             "knowledge base repository -- no absolute path, no drive, no '..'")
 
     folder = on_disk(path.parent)
+    kb_path, kb_path_too = claims_folder(folder, kb_path.strip("/"))
     cfg = {
         "dir": folder,
         "profile": _require("profile"),
-        "kb_path": folder_as_written(folder, kb_path.strip("/")),
+        "kb_path": kb_path,
+        "kb_path_too": kb_path_too,     # the same folder by its other name, or None
         "kinds": _require("enums.kind"),
         "methods": _require("enums.verified_by"),
         "confs": _require("enums.conf"),
@@ -613,7 +653,8 @@ def check_file(path: Path, cfg, text=None):
     # reserved files (OKF SS3.1): index.md / log.md
     if name in cfg["reserved"]:
         # by the key: git may hold the claims folder in other capitals than the disk
-        if name == "index.md" and name_key(relpath) == name_key(Path(cfg["kb_path"], name).as_posix()):
+        if name == "index.md" and (name_key(relpath) == name_key(Path(cfg["kb_path"], name).as_posix())
+                                   or in_claims_folder(cfg, relpath) == name):
             if not fm or not str(fm.get("okf_version") or "").strip():
                 errs.append(Err(relpath, 1, "L1", "G",
                                 "bundle-root index.md must declare okf_version in a "
@@ -1235,7 +1276,7 @@ def collect_files(cfg, paths, changed=False, hook=False):
                   "the staged-file list is empty because git could not be read, NOT "
                   "because nothing is staged. Anything below covers zero files.",
                   file=sys.stderr)
-        files = [cfg["dir"] / f for f in out.split("\0") if below(cfg["kb_path"], f) and is_topic_file(f)]
+        files = [cfg["dir"] / f for f in out.split("\0") if in_claims_folder(cfg, f) and is_topic_file(f)]
         # In hook context a staged file is linted from the index whether or not the working
         # tree still holds it -- the commit carries it either way (A7 of the 2026-09-24 build
         # review). Interactively, a staged file deleted from disk is skipped, as before.
@@ -1253,6 +1294,8 @@ def collect_files(cfg, paths, changed=False, hook=False):
     files = []
     for p in paths:
         p = Path(p)
+        if p.is_relative_to(cfg["dir"]):
+            p = cfg["dir"] / by_its_name(cfg, p.relative_to(cfg["dir"]).as_posix())
         if p.is_dir():
             walked = topic_files(p)
             note_alike(f.relative_to(cfg["dir"]).as_posix() for f in walked if f.is_relative_to(cfg["dir"]))
@@ -1340,15 +1383,21 @@ def git_path(cwd, what):
 _IN_GIT = {}    # {the config's folder: the names that git's index holds there}
 
 
+def names_in_git(folder):
+    """The names that git's index holds in a folder, given from there: none where git fails, as it does where there
+    is no repository."""
+    if folder not in _IN_GIT:
+        rc, out = run_git(folder, "ls-files", "-z", names=True)
+        _IN_GIT[folder] = frozenset(filter(None, out.split("\0"))) if rc == 0 else frozenset()
+    return _IN_GIT[folder]
+
+
 def git_name(cfg, relpath):
     """The name by which a file, given from the config's folder, is handed to git: git's own where its index
     knows the file, else the name given. Git compares letters exactly, so after a rename in capitals only it
     finds nothing under the name on the disk, neither a change nor a file to commit."""
     folder = str(cfg["dir"])
-    if folder not in _IN_GIT:
-        rc, out = run_git(folder, "ls-files", "-z", names=True)
-        _IN_GIT[folder] = frozenset(filter(None, out.split("\0"))) if rc == 0 else frozenset()
-    return _the_same(_IN_GIT[folder], relpath, folder)
+    return _the_same(names_in_git(folder), relpath, folder)
 
 
 def corpus_files(cfg):
@@ -1478,7 +1527,7 @@ class IndexView:
             if name.rsplit("/", 1)[-1] == ".gitattributes" \
                     and (os.path.islink(cfg["dir"] / name) or not os.path.isfile(cfg["dir"] / name)):
                 self.attributes_gone = True
-            if below(cfg["kb_path"], name) and is_topic_file(name) and stage == "0" \
+            if in_claims_folder(cfg, name) and is_topic_file(name) and stage == "0" \
                     and (tag in "Hh" or tag in "Ss" and name in staged) \
                     and mode != "160000":     # another repository, which holds no text here
                 self.blobs[name] = blob
@@ -1562,7 +1611,7 @@ class IndexView:
         if rel in self.links:
             there = place(self.cfg["dir"] / rel)
             if there.is_relative_to(place(self.cfg["dir"])):
-                there = there.relative_to(place(self.cfg["dir"])).as_posix()
+                there = by_its_name(self.cfg, there.relative_to(place(self.cfg["dir"])).as_posix())
                 return _the_same(self.indexed, there, self.cfg["dir"])
         return rel
 
@@ -2023,6 +2072,7 @@ def do_strip(cfg, files, outdir):
     for f in files:
         # by the key, since git may hold the claims folder in other capitals than the disk
         rel = (below(Path(cfg["kb_path"]).as_posix(), f.relative_to(cfg["dir"]).as_posix())
+               or in_claims_folder(cfg, f.relative_to(cfg["dir"]).as_posix())
                or f.relative_to(cfg["dir"] / cfg["kb_path"]))
         text = f.read_text(encoding="utf-8")
         fm_text, body_lines, body_start = split_frontmatter(text)

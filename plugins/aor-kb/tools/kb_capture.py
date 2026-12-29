@@ -561,7 +561,7 @@ def preview_lint(cfg, fp, line):
     # of the corpus is the resolution pool, so a link into another topic file resolves and a
     # pre-existing error elsewhere never refuses this write
     errs, claims, nfiles = kb_lint.run_checks(cfg, [fp], overrides={fp: cand})
-    relf = kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix()
+    relf = kb_lint.by_its_name(cfg, kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix())
     cand_ln = cand.rstrip("\n").count("\n") + 1
     errs = [e for e in errs
             if not (e.fix and e.fix[0] == "id" and e.file == relf and e.line == cand_ln)]
@@ -652,7 +652,7 @@ def cmd_add(args, manifest):
     gating = [e for e in errs if e.cls == "G"]
     if gating:
         kb_lint.report(errs, claims, nfiles, quiet=False)
-        relf = kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix()
+        relf = kb_lint.by_its_name(cfg, kb_lint.place(fp).relative_to(kb_lint.place(cfg["dir"])).as_posix())
         cand_ln = cand.rstrip("\n").count("\n") + 1
         print(f"REFUSED -- NOTHING was written to {rel}. "
               + gating_account(gating, claims, relf, cand_ln, rel), file=sys.stderr)
