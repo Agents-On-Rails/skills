@@ -122,21 +122,25 @@ them out.
 - **A topic file ends in `.md`, in any capitals.** A file named `Notes.MD` is read like any other.
 - **A knowledge base that already holds two files, or two folders, whose names differ in that way only** gets a
   line on standard error that names both and asks you to merge them. `kb-lint check` and `fix`, a capture and a
-  query print it, once a run; under `--changed --hook` the names are those in git's index, and `fix` also names
-  two that lie on the disk only. Some disks take the two names as one, so a clone there cannot hold both.
+  query print it, once a run; under `--changed --hook` the names are those in git's index and are looked at only when
+  a topic file is staged and the commit is not refused for a link or a name, and `fix` also names two that lie on
+  the disk only. Some disks take the two names as one, so a clone there cannot hold both. A Mac's disk commonly takes
+  `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there,
+  and the tools name no such pair.
   Nothing is deleted or renamed for you, and the exit status does not change. A capture whose topic fits both
   and is exactly neither exits 2 and writes nothing.
 - **After you rename a folder in capitals only, let git have the new name too**, in two steps:
   `git mv kb/topic kb/other`, then `git mv kb/other kb/Topic`, and commit. A capture prints the name git has
-  for a file it knows, so capturing into such a file works before that where the folder lies below the claims
-  folder. A new topic in a renamed folder does not: the commit of it ends in git's error
+  for a file it knows, so capturing into such a file works before that, for a folder in the claims folder and for
+  the claims folder itself. A new topic in a renamed folder does not: the commit of it ends in git's error
   `did not match any file(s) known to git`.
 - **A file name that is not UTF-8** comes from an old system and cannot be typed on Windows. `check` and `fix`
   under `--changed --hook` refuse a commit that holds such a topic file at exit 2, and print the line that takes
   what is staged of it out of the commit: a new file is then not in it, and of a file that the last commit holds,
   that version stays in git. At the end of a merge the line leaves the other branch's version of the file out.
   Such a file that was committed earlier and is not staged stops no commit by its name, and any other staged file
-  with such a name does not concern them.
+  with such a name does not concern them. But on Windows a claim that supersedes one in such a file cannot be
+  committed before the file has another name, because the link back has to be written into it; `fix` says how.
 - **`--as-of` goes by the names git had on that date.** A topic file that cannot be written on this system, because
   of such a name or because Windows does not allow it, is named on standard error as not read, and the rest is
   served. So is one in a second spelling of the claims folder itself, where this disk keeps the two apart. If two
@@ -225,9 +229,9 @@ What changes:
   they are your own earlier captures or reconfirms, commit them first, then continue. (The topic file
   the capture appends to is not checked, nor is the generated `kb/index.md`; see the capture page's
   step 5.)
-- **A capture refuses while a topic file's name cannot be written as UTF-8** (half of a surrogate pair,
-  which an earlier version's `--topic` could create). The index refresh after the write would fail on it,
-  so the capture writes nothing and names the file; rename it.
+- **A capture refuses while a topic file's name cannot be written as UTF-8** (on Windows half of a surrogate
+  pair, which an earlier version's `--topic` could create). The index refresh after the write would fail on it,
+  so the capture writes nothing and names the file; the message says how to rename it.
 - **A machine-local hook's check now gates a fixable finding.** Under `kb-lint check --changed --hook`,
   a missing back-link, a missing id or a stale status that is still there at commit time refuses the
   commit, whether the hook's fix could not write it or no fix ran (see "Not in this preview").
@@ -254,21 +258,27 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   non-zero**: read that command's own exit status, never through a pipe, whose status is the last
   command's (`fix … | tee` reports the `tee`). That fix judges the commit from the
   index and writes only files whose working tree equals their staged copy. If a file it must write has
-  unstaged changes, it writes nothing there, exits 1 and names the file; stage or stash that file, then
-  commit again. Both `check` and `fix` under `--changed --hook` also refuse a commit that holds, among its
-  staged changes, a file which a link takes out of the knowledge base, or one whose place could not be found
-  out. They name the file and say how to leave it out of the commit. A file which a link takes out and that
+  unstaged changes, it writes nothing there and exits 1; it names the file and what to do. Both `check` and `fix`
+  under `--changed --hook` also refuse a commit that holds, among its staged changes, a topic file which a link takes
+  out of the knowledge base, or one whose place could not be found out. They name the file and say how to leave
+  out of the commit what came through the link; at the end of a merge that is another way than in any other commit
+  (see "A commit refused in the middle of a merge"). Any other file behind the link is not looked at. It is neither
+  named nor counted, and goes out with the same line. A topic file which a link takes out and that
   was committed earlier is no reason to refuse. When a commit holds a claims file of your own, such a file is
   left out and named, so its claims do not count: a claim of your own that supersedes one of them is an
   error, and **one of your own with the same id is not noticed here**; a plain `kb-lint check` in another
-  clone reports it. If its link leads nowhere, `check --changed --hook` does not pass a commit of your own
+  clone reports it where git holds an ordinary file; where git holds the link itself, no check names it. If its
+  link leads nowhere, `check --changed --hook` does not pass a commit of your own
   claims until the link is mended or the file is taken out of git. **A link to a single file of your own that
   was committed earlier** counts there as a text without claims, whatever the file holds. So where claims are
   reached through such a link only, because their file lies beside the claims folder, the same two things hold:
   a staged claim that supersedes one of them is an error, though a plain `kb-lint check` passes it, and one with
   the same id is not noticed, though a plain check reports it wherever the disk has the link.
-  **A hook finds staged claims only when `.kb-lint.yml` lies at the top of the repository** and `kb_path` is
-  written without `./`. Otherwise, once it has found that config, it says "nothing to lint" and passes.
+  **A hook finds staged claims only when `.kb-lint.yml` lies at the top of the repository**, `kb_path` is
+  written without `./`, and git holds the claims folder under the name in `kb_path` or under the one that the disk
+  lists. Otherwise, once it has found that config, it says "nothing to lint" and passes. So if you change `kb_path`,
+  or rename the folder on the disk, give the folder its new name in git too, with `git mv`, in two steps where git
+  refuses one.
   As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
   fixable finding. To clear it, run `kb-lint fix --changed --hook`, stage exactly the files it names, and
   commit again; a plain `kb-lint fix` has no working-tree rule and can write into a file that holds
@@ -283,6 +293,71 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   the write but leave the real index without it. A hook can tell by the name in `GIT_INDEX_FILE`: git
   calls the repository's own index `index` (or `index.lock` under `-a` and `-i`), so treat any other name
   as such a commit, which also covers an index the user set.
-- **No POSIX support.** No release covers macOS or Linux. The repository's CI runs this plugin's smoke test on Windows, Ubuntu and macOS, but only on a push to a branch named `cross-platform/**`, never on `main`. It expects the test to pass on all three, which says that nothing moved, not that the plugin works there.
+- **An agent that may write only in its project folder.** The tools write into the knowledge base's folder, and
+  `init`, `register-workspace` and `register-work-path` into the settings folder. Where an agent is kept from
+  writing there, no promise is made that a capture works. The tool then ends with exit 1 and one line that begins
+  with `NOT PERMITTED`: it names what the system refused, and says whether the claim is on the disk and what was
+  not done, so that nobody believes a claim was saved which was not.
+- **No POSIX support.** No release covers macOS or Linux. The repository runs this plugin's checks there as well; a green one says that nothing moved, not that the plugin works there.
+
+## A commit refused in the middle of a merge
+
+`kb-lint check` and `fix` under `--changed --hook` refuse a commit that holds a topic file which a link takes out of
+the knowledge base. While a merge, a cherry-pick, a revert or a rebase is being ended, a plain `git reset` of that
+file would drop what the other side brought. The message prints the lines that fit. Here is the same way once more.
+All lines are called in the folder that holds `.kb-lint.yml`, and `<place>` is where the link stands: the first part
+of the file's path that is a link.
+
+1. Do not reset, commit or call `--abort` yet. While the link is there, `--abort` can delete a file behind it.
+2. If you moved a file of your own to where the link leads, move it back to its old name now. The one behind the link
+   may be the only one.
+3. Take the link itself away, not what is in it. If you moved the own folder or file aside, leave it there: it is
+   your copy. The next lines write `<place>` anew from git. What you resolved or edited there by hand is then in the
+   copy only, or behind the link if the link was there before you did it.
+4. Let git make the merge once more, beside what is staged. The first line of what it prints is an id; exit 1 is
+   usual and says that there are conflicts.
+
+   | Being ended | Line |
+   |---|---|
+   | a merge | `git merge-tree --write-tree HEAD MERGE_HEAD` |
+   | a cherry-pick | `git merge-tree --write-tree --merge-base=CHERRY_PICK_HEAD~1 HEAD CHERRY_PICK_HEAD` |
+   | a revert | `git merge-tree --write-tree --merge-base=REVERT_HEAD HEAD REVERT_HEAD~1` |
+   | a rebase | `git merge-tree --write-tree --merge-base=REBASE_HEAD~1 HEAD REBASE_HEAD` |
+
+   Then, with that id in the place of `<id>`:
+
+   ```
+   git --literal-pathspecs reset <id> -- "<place>"
+   git --literal-pathspecs checkout -- "<place>"
+   ```
+
+   Git and the disk then hold there what git makes of it by itself, and everything else that you resolved or staged
+   stays. If the second line answers that the name did not match any file known to git, git has nothing there: go on.
+   For a file that you moved back in step 2, call the first line with its old name in the place of `<place>`.
+5. Look at the lines of `git merge-tree` that begin with `CONFLICT`. A file named there that lies below `<place>` has the
+   conflict marks in its text again, and nothing later stops them: not git, and not this check. If your copy holds
+   the text you resolved, put it in the place of the file and stage it. An older copy lacks the other side's
+   change: then, or without a copy, settle the marks by hand, or take your text from behind the link. A file that
+   one side deleted has no marks: stage it if you want it, else take it out with `git rm`.
+6. End it without `-a`: `git commit`, `git cherry-pick --continue`, `git revert --continue` or
+   `git rebase --continue`.
+
+What else to know:
+
+- **The line needs git 2.38 or later** for a merge, and 2.40 or later for the other three. It makes the merge as git does
+  without options: if you gave `-s` or `-X`, look at the text.
+- **Where one of the two sides holds the link itself**, the lines bring it back, and the hook refuses again. Then choose
+  which of the two the knowledge base shall have. A link that leads out of it is refused each time. To have your own
+  file there, call `git --literal-pathspecs rm --cached -f -- "<place>"`, take the link away if the disk has one, put
+  your file in its place, and call `git --literal-pathspecs add -- "<place>"`. A plain `git add` is not enough: where
+  the disk has no such links, git would keep the entry a link, with your claims as its text.
+- **The other way is to stop and begin again.** It is the one for a git that does not know the line, and where the message
+  prints no lines: for a merge of more than two branches, for a commit that has not exactly one parent, while two
+  of these things are under way, for `git am`, or where git could not be asked. After steps 2 and 3 call
+  `git --literal-pathspecs reset -- "<place>"` and `git --literal-pathspecs checkout -- "<place>"`, the first also
+  for each file that you moved back, and then the command with `--abort`, such as `git merge --abort`. That gives up
+  every conflict resolved so far, in every file, and all that is staged; for a cherry-pick or a revert of several
+  commits also those already made; for a rebase also edits of tracked files that were not staged. Keep a copy of
+  what you want to have again.
 
 MIT licensed — see `LICENSE`.

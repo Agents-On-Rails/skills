@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of six things aor-kb must get right about places on the disk.
+"""Tests of eight things aor-kb must get right, most of them about places on the disk.
 
     python scripts/tests/aor-kb/test_safeguards.py [--root <copy of the repository>] [<name of a test> ...]
 
@@ -39,6 +39,13 @@
    of the claims folder does not go into one, so nothing there would find the file behind it. A link to a
    single file is tested on macOS and Linux only. There, what a commit hook does with a staged file that a
    link takes out is tested for a link to a single file, and not for one to a folder.
+   The way out that the refusal prints is followed to the letter, up to a commit that goes through, and the commit is
+   looked at: for an ordinary commit and at the end of a merge, a cherry-pick, a revert and a rebase, also with a file
+   that was moved to behind the link, and with one that was in conflict itself. That is tested on Windows, through a
+   linked folder; on macOS and Linux with a link to a single file that the other side of a merge holds. Where more
+   than one thing is being ended, or a merge of more than two, or a `git am`, or git cannot be asked, no line is
+   printed; what git keeps then is put there by hand. That an own file can take the place of a link which git holds
+   and the disk does not is tested on every system, in a repository told to write links as ordinary files.
 4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
    or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
    system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for
@@ -61,30 +68,39 @@
    one with the disk that gives no numbers. In the same way it is tested that "kb_capture.py verify-boundary" names
    a knowledge base typed in other capitals as the disk does, and blocks one of another owner in either spelling.
    Off Windows a root that is no full path is left out of that: tested on macOS and Linux with the shipped
-   template, and played on Windows, where one more test holds that such a root is compared there as before.
-6. A file of a knowledge base is the same file however its name was typed, and no file is passed over in
-   silence because of its name. A path typed in other capitals than the disk has is tested on a Mac, and on
-   Windows, where what resolve() gives on a Mac is played; no such play says anything about Linux. Topic names
-   that differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic
-   that is there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in
-   an accent. That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk takes
-   them as one. There, what is typed by the one name is the entry that has the other: the topic of a capture,
-   the folder of a new topic, a file given to "check" and the claims folder in the config. That is tested on a
-   Mac, and on Windows and Linux, where such a disk is played; on every system, none is picked where the file
-   has two listed names, or where the system does not say which file one of them is, or gives no numbers; a link
-   is not taken for what it leads to, and a capture does not go into a reserved file in this way. Where git
-   holds the claims folder under the typed name alone, the folder goes by that name; where git has the listed
-   one, or neither, by the listed one; and where git has both, a commit hook judges both. That is tested in the
-   same way, and on Windows with a real short name besides. A commit hook judges the text git's index holds, for
-   each name the index has: tested through a real commit too, for names that some disks cannot hold side by
-   side, which stand in the index alone, for a text that goes through one of git's filters, for that of a link,
-   which goes through none and need not be UTF-8, and for a file whose changes git was told not to look for.
-   Where a link has the name .gitattributes, the text goes by the attributes in the index; that is tested on
-   macOS and Linux with a real link, and played on Windows. The ending .MD, the one order of files, and names
-   that are not UTF-8 are tested on every system, but for a file that git has checked out under such a name,
-   which is tested on Windows and Linux. What the tool does with a link to a single file of the same knowledge
-   base is tested on macOS and Linux only; that such a link and the file it leads to are judged once is played
-   on every system besides.
+   template, and played on Windows, where one more test holds that such a root is compared there as before. A command
+   that is told to use such an instance quotes the root as it was written; that is tested in the same two ways.
+6. A file of a knowledge base is the same file however its name was typed, and under --hook no file is passed over
+   in silence because of its name. A path typed in other capitals than the disk has is tested on a Mac, and on
+   Windows, where what resolve() gives on a Mac is played; no such play says anything about Linux. Topic names that
+   differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic that is
+   there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in an accent.
+   That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk commonly takes them
+   as one, and that no message names such a pair is tested on every system, in git's index alone. On such a disk
+   what is typed by the one name is the entry that has the other: the topic of a capture, the folder of a new
+   topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on Windows and
+   Linux, where such a disk is played; on every system, none is picked where the file has two listed names, or
+   where the system does not say which file one of them is, or gives no numbers; a link is not taken for what it
+   leads to, and a capture does not go into a reserved file in this way. Where git holds the claims folder under
+   the typed name alone, the folder goes by that name; where git has the listed one, or neither, by the listed one;
+   and where git has both, a commit hook judges both, and of one file that stands there twice it says so and leaves
+   its claim the id it has. That is tested in the same way, and on Windows with a real short name besides. A commit
+   hook judges the text git's index holds, for each name the index has: tested through a real commit too, for names
+   that some disks cannot hold side by side, which stand in the index alone, for a text that goes through one of
+   git's filters, for that of a link, which goes through none and need not be UTF-8, and for a file whose changes
+   git was told not to look for. Where a link has the name .gitattributes, the text goes by the attributes in the
+   index; that is tested on macOS and Linux with a real link, and played on Windows. The ending .MD, the one order
+   of files, and names that are not UTF-8 are tested on every system, but for a file that git has checked out under
+   such a name, which is tested on Windows and Linux. The way out for such a name is followed on every system, that
+   for a fix which must write such a file on Windows, and that for a file which git was told not to look at on
+   every system. The line that gives a topic file a name which the index can hold is asked for by its words on
+   every system, and followed on Linux. What the tool does with a link to a single file of the same knowledge base
+   is tested on macOS and Linux only; that such a link and the file it leads to are judged once is played on every
+   system besides.
+7. Where the system refuses a tool access to a file, the tool says so in one line, with what is on the disk and what is
+   not. A file made read-only stands in for one that an agent may not write; for `init`, the refusal is made up. Every
+   other fault ends in a traceback. These tests run on every system.
+8. The marketplace, the plugin and its three skills say the same of the systems.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -103,7 +119,7 @@ every skipped test was declared in that way. So a skip that nobody declared fail
 so does a run in which every test was skipped, or none started.
 
 Standard library only, no network; the tools need strictyaml, and the tests of staged files, eight of the
-sixteen of the registry and most of those of names need git.
+sixteen of the registry, most of those of names and most of those of a refused write need git.
 """
 import argparse
 import functools
@@ -2536,9 +2552,9 @@ NOT_UTF_8 = b"kb/caf\xe9.md"       # as an old system wrote it
 IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one, as a Mac's commonly does and "
                     "Windows' does; on Linux these are commonly two names")
 TELLS_CAPITALS_APART = "it needs a disk on which two names that differ in capitals only are two files"
-TELLS_A_SHARP_S = ("it needs a disk on which \"strasse\" and \"stra\u00dfe\" are two names; a Mac's takes them as one, as "
-                   "GitHub's Macs with macOS 15 and 26 showed")
-TAKES_A_SHARP_S = "it needs a disk that takes \"strasse\" and \"stra\u00dfe\" as one name, as a Mac's does"
+TELLS_A_SHARP_S = ("it needs a disk on which \"strasse\" and \"stra\u00dfe\" are two names; a Mac's commonly takes them as "
+                   "one, as GitHub's Macs with macOS 15 and 26 showed")
+TAKES_A_SHARP_S = "it needs a disk that takes \"strasse\" and \"stra\u00dfe\" as one name, as a Mac's commonly does"
 PLAYS_A_SHARP_S = "it plays on the other systems what the test before it asks of a Mac"
 SHORT_NAMES = "short names (8.3) are Windows' own"
 TELLS_ACCENTS_APART = ("it needs a disk on which a name with an accent written in two ways is two names; a Mac's "

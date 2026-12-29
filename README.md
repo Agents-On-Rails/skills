@@ -46,9 +46,11 @@ own.
   materialises that snapshot into a temporary directory outside both the knowledge base and that
   configuration directory.
 
-**The clipboard is emptied before it is written.** `aor-comm` clears the clipboard and then writes
-the new contents. If the write fails part-way, the clipboard is already empty — whatever was on it
-before is gone. Do not run it holding something you cannot regenerate.
+**The clipboard is emptied before it is written.** On Windows and macOS `aor-comm` clears the clipboard
+and then writes the new contents. If the write fails part-way, the clipboard is already empty —
+whatever was on it before is gone. Do not run it holding something you cannot regenerate. On Linux,
+and on every other system where it does not copy, it leaves an HTML file and does not touch the
+clipboard.
 
 **An unpinned install follows this repository.** On the channels that do not pin — Copilot CLI,
 which tracks the tip of `main`, and `gh skill` or `npx skills` without a pin — the next update runs
@@ -96,7 +98,7 @@ python -m pip install strictyaml==1.7.3
 ```
 
 Install it into the same interpreter `python` resolves to. Without it, the first invocation of
-either `aor-kb` skill exits 3 and names what is missing — it does not fail at install time, and
+any of the three `aor-kb` skills exits 3 and names what is missing — it does not fail at install time, and
 **no plugin-manager check will tell you**, so do this before you try the skill. The pin is the one
 in the plugin's own `requirements.txt`; if it has moved, that file wins over this page.
 `aor-comm` has no third-party dependency and needs nothing here.
