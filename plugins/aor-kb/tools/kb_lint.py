@@ -1347,9 +1347,12 @@ def being_ended(cfg):
 def stopped_rebase(cwd, merging, applying, message):
     """Whether a rebase has stopped at a conflict that is not ended yet: False where it stopped to edit a commit, which
     is made then, and None where that cannot be told. As git was seen to do it: at a conflict it keeps the message of
-    the commit to come, and a plain `git reset` takes that away as a commit does. At a stop to edit it keeps `amend`
-    alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message, but the id
-    that HEAD had when it stopped."""
+    the commit to come, and a plain `git reset` takes that away as a commit does. A `git cherry-pick --no-commit` in the
+    same stop keeps one anew, and that one is the picked commit's: only at the conflict does it begin with what the rebase
+    keeps in `rebase-merge/message`. Where that is empty it tells nothing, since every text begins so. A pick of a commit
+    with the same message that conflicts in the same files is not told from the conflict of the rebase. At a stop to edit
+    it keeps `amend` alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message,
+    but the id that HEAD had when it stopped."""
     if not merging.is_dir():
         rc, head = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD")
         try:
@@ -1358,9 +1361,15 @@ def stopped_rebase(cwd, merging, applying, message):
             return None
         return True if rc == 0 and head.strip() == stopped_at else None
     to_edit = (merging / "amend").exists() and not (merging / "message-squash").exists()
-    if message.exists():
-        return None if to_edit else True
-    return False if to_edit else None
+    if not message.exists():
+        return False if to_edit else None
+    if to_edit:
+        return None
+    try:
+        kept = (merging / "message").read_bytes().rstrip()
+        return True if kept and message.read_bytes().startswith(kept) else None
+    except OSError:
+        return None
 
 
 def taken_out_beside(cfg, places):
