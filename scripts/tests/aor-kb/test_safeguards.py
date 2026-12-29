@@ -606,6 +606,45 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                     self.assertEqual(1, len(errors.splitlines()), errors)
                     self.assertEqual(before, listed.read_bytes())
 
+    def test_a_list_in_which_a_letter_was_lost_stops_the_tool_until_the_name_is_right(self):
+        """A program that cannot read a letter may write U+FFFD for it, and save all of the list as UTF-8. The line
+        then names another folder than it was written for."""
+        office = str(self.folder / "bl\u00e5")
+        with self.subTest("as an old program saved it"):
+            (self.folder / "settings" / SETTINGS["KB_WORKPATHS"]).write_bytes(
+                ("%s\n%s\n" % (self.elsewhere, office)).encode("cp1252"))
+            status, output, errors = self.ask(office)
+            self.assertEqual(2, status, output + errors)
+            self.assertIn("name of every folder", errors)
+        with self.subTest("saved again, with a letter lost"):
+            line = office.replace("\u00e5", "\ufffd")
+            self.list(str(self.elsewhere), line)
+            outcome = self.ask(office)
+            self.assertStopsAtLine(2, outcome)
+            self.assertIn(ascii(line), outcome[2])
+            self.assertIn("name of every folder", outcome[2])
+            self.assertEqual(1, len(outcome[2].splitlines()), outcome[2])
+        with self.subTest("written right"):
+            self.list(str(self.elsewhere), office)
+            self.assertEqual(["blocked", "blocked"], self.answers(office, office + os.sep + "below"))
+
+    def test_a_comment_in_which_a_letter_was_lost_stops_nothing(self):
+        self.list("# bl\ufffd", str(self.elsewhere))
+        self.assertEqual(["blocked", "not blocked"], self.answers(self.elsewhere, self.folder / "free"))
+
+    def test_a_listed_folder_that_has_the_sign_of_a_lost_letter_in_its_name_stops_the_tool_with_the_way_out(self):
+        """The name is right there, and the tool cannot know it."""
+        folder = self.folder / "above" / "bl\ufffd"
+        folder.mkdir(parents=True)
+        self.list(str(self.elsewhere), str(folder))
+        outcome = self.ask(folder)
+        self.assertStopsAtLine(2, outcome)
+        self.assertIn("rename it", outcome[2])
+        self.assertIn("nearest folder above", outcome[2])
+        with self.subTest("the way out"):
+            self.list(str(self.elsewhere), str(folder.parent))
+            self.assertEqual(["blocked"], self.answers(folder))
+
     @only_on("win32", "elsewhere a colon can stand in the name of a folder, so such a line is a full path there")
     def test_on_windows_two_folders_on_one_line_stop_the_tool(self):
         first, second = self.folder / "first", self.folder / "second"
@@ -733,6 +772,23 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                 self.assertEqual(1, len(errors.splitlines()), errors)
                 self.assertIn("register-work-path REFUSED", errors)
                 self.assertIn(escaped, errors)
+                self.assertEqual(before, listed.read_bytes())
+
+    def test_a_folder_with_the_sign_of_a_lost_letter_in_its_path_is_refused_and_the_list_stays_as_it_is(self):
+        """A line with that sign stops the tool, so the command must not write one."""
+        self.list(str(self.elsewhere))
+        listed = self.folder / "settings" / SETTINGS["KB_WORKPATHS"]
+        before = listed.read_bytes()
+        folder = self.folder / "above" / "bl\ufffd"
+        (folder / "below").mkdir(parents=True)
+        for label, declared in (("the folder", folder), ("a folder below it", folder / "below")):
+            with self.subTest(label):
+                status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path",
+                                                   declared, "--operator-confirm")
+                self.assertEqual(2, status, output + errors)
+                self.assertEqual(1, len(errors.splitlines()), errors)
+                self.assertIn("register-work-path REFUSED", errors)
+                self.assertIn(ascii(str(declared)), errors)
                 self.assertEqual(before, listed.read_bytes())
 
     def test_blanks_behind_a_line_do_not_hide_the_folder_and_a_comment_with_a_folder_on_its_end_stays_one(self):
@@ -1435,11 +1491,11 @@ class WhenAFolderIsRegistered(InAFolderOfItsOwn):
                                               "--operator-confirm"))
 
 
-# Registers the current folder, or asks whether a note may be saved from it, both in this process, so that a
-# disk of another kind can be played. "A disk that ignores capitals" is played on Windows, where the disk does
-# ignore them: what is made up is only that a path keeps the spelling it was given and that two paths are
-# compared with their capitals, as Python does on a Mac. "A disk without numbers" gives every folder the number
-# 0, by which os.path.samefile, which compares numbers, takes any two folders for one.
+# Registers the current folder, declares a folder a work folder, or asks whether a note may be saved from the
+# current one, all in this process, so that a disk of another kind can be played. "A disk that ignores capitals"
+# is played on Windows, where the disk does ignore them: what is made up is only that a path keeps the spelling it
+# was given and that two paths are compared with their capitals, as Python does on a Mac. "A disk without numbers"
+# gives every folder the number 0, by which os.path.samefile, which compares numbers, takes any two folders for one.
 REGISTRY = IMPORT_BOUNDARY + """
 import kb_capture
 if how == "a disk that ignores capitals":
@@ -1465,6 +1521,9 @@ elif how == "a disk without numbers":
     os.path.samefile = lambda one, other: True
 if places[0] == "register":
     sys.argv = ["kb_capture.py", "register-workspace", "--choice", places[1], "--operator-confirm"]
+    sys.exit(kb_capture.main())
+if places[0] == "declare":
+    sys.argv = ["kb_capture.py", "register-work-path", "--path", places[1], "--operator-confirm"]
     sys.exit(kb_capture.main())
 kb_boundary.enforce_workspace_policy(places[1], kb_boundary.Path.cwd(), confirm_personal=places[2] == "confirmed")
 print("allowed")
@@ -1826,6 +1885,11 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
 # of a link's own text, and two paths are compared with their capitals, while the disk ignores them. Windows' disk
 # ignores them too; what is made up is only what resolve() gives and how paths are compared. This says nothing
 # about Linux, where two such names are two files.
+#
+# Two more plays are for a disk that opens one file or folder by a name that it does not list, as a Mac's opens
+# "strasse" by "stra\u00dfe". "A listing without" a name leaves that name out of what the tools see of a folder; the
+# test has made it as a second name of a file (a hard link). A folder can have no such second name, so for "a folder
+# also called" a name, os.lstat gives for that name what it gives for "strasse", and nothing else is played.
 AS_TYPED = IMPORT_BOUNDARY + r"""
 import kb_capture, kb_lint, kb_query
 if how == "letters as typed":
@@ -1858,11 +1922,19 @@ if how == "letters as typed":
             its = type(self)(other).parts
             return self.parts[:len(its)] == its
     kb_lint.Path = kb_capture.Path = kb_query.Path = kb_boundary.Path = Spelled
+elif how.startswith("a listing without "):
+    hidden, listed, walked = how[len("a listing without "):], os.listdir, kb_lint.topic_files
+    os.listdir = lambda *folder: [name for name in listed(*folder) if name != hidden]
+    kb_lint.topic_files = lambda folder: [file for file in walked(folder) if file.name != hidden]
+elif how.startswith("a folder also called "):
+    also, os_lstat = how[len("a folder also called "):], os.lstat
+    os.lstat = lambda path, **named: os_lstat(
+        os.sep.join("strasse" if part == also else part for part in os.fspath(path).split(os.sep)), **named)
 """
 
 RUN_A_TOOL = AS_TYPED + """
 sys.argv = places
-sys.exit({"kb_lint.py": kb_lint, "kb_query.py": kb_query}[places[0]].main())
+sys.exit({"kb_lint.py": kb_lint, "kb_query.py": kb_query, "kb_capture.py": kb_capture}[places[0]].main())
 """
 
 # `add`, as the tool runs it once the current folder may write into the knowledge base: the destination is
@@ -1917,6 +1989,22 @@ sys.argv = ["kb_lint.py", "check", "--changed", "--hook"]
 sys.exit(kb_lint.main())
 """
 
+# The same check, or the fix, where a link has the name .gitattributes. It is played with no file of that name there,
+# which is how git is expected to take such a link: the tools are told that something is there, that a file is
+# behind it, and that it is a link.
+WITH_LINKED_ATTRIBUTES = """
+import os, stat, sys
+sys.path.insert(0, sys.argv[1])
+import kb_lint
+def answered(ask, answer):
+    return lambda path, **named: answer if os.path.basename(str(path)) == ".gitattributes" else ask(path, **named)
+for name in ("lexists", "exists", "isfile", "islink"):
+    setattr(os.path, name, answered(getattr(os.path, name), True))
+os.lstat = answered(os.lstat, os.stat_result((stat.S_IFLNK | 0o777,) + (0,) * 9))
+sys.argv = ["kb_lint.py", sys.argv[2], "--changed", "--hook"]
+sys.exit(kb_lint.main())
+"""
+
 # A filter under which git keeps a claim with another sign in front of it. Whoever reads the text as git keeps it
 # finds no claim there, and nothing to say against it.
 CLEAN, SMUDGE = 'sed "s/^- \\[/@ [/"', 'sed "s/^@ \\[/- [/"'
@@ -1934,6 +2022,8 @@ IGNORES_CAPITALS = ("it needs a disk that takes two spellings of a name as one, 
 TELLS_CAPITALS_APART = "it needs a disk on which two names that differ in capitals only are two files"
 TELLS_A_SHARP_S = ("it needs a disk on which \"strasse\" and \"stra\u00dfe\" are two names; a Mac's takes them as one, as "
                    "GitHub's Macs with macOS 15 and 26 showed")
+TAKES_A_SHARP_S = "it needs a disk that takes \"strasse\" and \"stra\u00dfe\" as one name, as a Mac's does"
+PLAYS_A_SHARP_S = "it plays on the other systems what the test before it asks of a Mac"
 TELLS_ACCENTS_APART = ("it needs a disk on which a name with an accent written in two ways is two names; a Mac's "
                        "takes them as one")
 
@@ -2309,6 +2399,192 @@ class ATopicInAnotherSpelling(NamesInAKnowledgeBase):
             self.assertIn("no claims for topic(s): Not\\There\n", errors)
 
 
+class ATopicTheDiskOpensByAnotherName(NamesInAKnowledgeBase):
+    """The tools take "strasse" and "stra\u00dfe" as two names, and a Mac's disk takes them as one. A topic, a file or a
+    claims folder typed by the one is the entry that has the other, by its number on the disk. On a Mac nothing is
+    played; on the other systems second_name plays such a disk."""
+
+    PLAIN, SHARP = "strasse", "stra\u00dfe"
+
+    def second_name(self, there, typed):
+        """See to it that `typed` opens the file or folder `there`, and that no listing shows it. Returns what the
+        tool's process has to play for that."""
+        if sys.platform == "darwin":
+            other = there.with_name(typed)
+            self.assertTrue(other.exists() and os.path.samefile(str(there), str(other)),
+                            "this disk tells the two names apart, so the test cannot show what it is for")
+            self.assertNotIn(typed, os.listdir(str(there.parent)))
+            return ""
+        if there.is_dir():
+            return "a folder also called " + typed
+        os.link(str(there), str(there.with_name(typed)))
+        return "a listing without " + typed
+
+    def assertCapturedInto(self, base, name, outcome, index):
+        """The claim went into `name`, which can be staged and passes a commit hook, and git's index then holds
+        these names and no other."""
+        self.assertEqual([name], self.captured(outcome))
+        self.assertIn("Captured.", (base / name).read_bytes().decode("utf-8"))
+        self.git(base, "--literal-pathspecs", "add", "--", "kb/index.md", name)
+        self.assertPasses(base, 2)
+        self.assertEqual(sorted(index), sorted(self.in_the_index(base)))
+
+    def capture_into_a_file(self):
+        for number, (there, typed) in enumerate(((self.PLAIN, self.SHARP), (self.SHARP, self.PLAIN))):
+            with self.subTest("%s is there, %s is typed" % (ascii(there), ascii(typed))):
+                base = self.instance("number-%d" % number)
+                file = self.write(base / "kb" / (there + ".md"), SECOND)
+                self.all_committed(base)
+                index = self.in_the_index(base)
+                how = self.second_name(file, typed + ".md")
+                self.assertCapturedInto(base, "kb/%s.md" % there, self.add(base, typed, how=how), index)
+                self.assertIn("c-secd", file.read_bytes().decode("utf-8"))
+
+    def capture_into_a_folder(self):
+        base = self.instance()
+        old = self.write(base / "kb" / self.PLAIN / "old.md", SECOND)
+        self.all_committed(base)
+        index = self.in_the_index(base) + [b"kb/strasse/new.md"]
+        how = self.second_name(old.parent, self.SHARP)
+        self.assertCapturedInto(base, "kb/strasse/new.md", self.add(base, self.SHARP + "/new", how=how), index)
+        self.assertEqual(["index.md", "strasse", "topic"], sorted(os.listdir(str(base / "kb"))))
+
+    def check_a_file(self):
+        for number, (there, typed) in enumerate(((self.PLAIN, self.SHARP), (self.SHARP, self.PLAIN))):
+            with self.subTest("%s is there, %s is typed" % (ascii(there), ascii(typed))):
+                base = self.knowledge_base("number-%d" % number)
+                how = self.second_name(self.write(base / "kb" / (there + ".md"), SECOND), typed + ".md")
+                status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, "kb_lint.py",
+                                                     "check", "kb/%s.md" % typed)
+                self.assertEqual(0, status, output + errors)
+                self.assertRegex(output, "^OK: 1 files - 1 claims")
+
+    def judge_a_claims_folder(self):
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                config = base / ".kb-lint.yml"
+                self.write(config, config.read_bytes().decode("utf-8").replace("\nkb_path: kb/",
+                                                                               "\nkb_path: %s/" % self.SHARP))
+                second = self.write(base / self.PLAIN / "second.md", text)
+                self.git(base, "add", "strasse/second.md")
+                how = self.second_name(second.parent, self.SHARP)
+                status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, "kb_lint.py",
+                                                     "check", "--changed", "--hook")
+                self.assertEqual(0 if passes else 1, status, output + errors)
+                self.assertIn("OK: 1 files - 1 claims" if passes else "nokind", output)
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_a_topic_typed_by_the_other_name_is_the_file_that_is_there(self):
+        self.capture_into_a_file()
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_a_topic_typed_by_the_other_name_is_the_file_that_is_there(self):
+        self.capture_into_a_file()
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_a_new_topic_in_a_folder_typed_by_the_other_name_goes_into_the_folder_that_is_there(self):
+        self.capture_into_a_folder()
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_a_new_topic_in_a_folder_typed_by_the_other_name_goes_into_the_folder_that_is_there(self):
+        self.capture_into_a_folder()
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_a_file_typed_by_the_other_name_does_not_collide_with_itself(self):
+        self.check_a_file()
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_a_file_typed_by_the_other_name_does_not_collide_with_itself(self):
+        self.check_a_file()
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_a_claims_folder_that_the_config_names_by_the_other_name_is_judged(self):
+        self.judge_a_claims_folder()
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_a_claims_folder_that_the_config_names_by_the_other_name_is_judged(self):
+        self.judge_a_claims_folder()
+
+    def test_where_the_file_that_was_typed_has_two_listed_names_none_is_picked(self):
+        """A hard link, with two names that the listing shows. Which one was meant cannot be told, so the name stays
+        as it was typed, and the refusal names it."""
+        base = self.instance()
+        file = self.write(base / "kb" / (self.PLAIN + ".md"), SECOND)
+        os.link(str(file), str(base / "kb" / "other.md"))
+        self.all_committed(base)
+        how = self.second_name(file, self.SHARP + ".md")
+        status, output, errors = self.add(base, self.SHARP, how=how)
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("REFUSED -- NOTHING was written to kb/%s.md." % self.SHARP, errors)
+        self.assertEqual(SECOND.encode("utf-8"), file.read_bytes())
+
+
+class AKnowledgeBaseNamedToACommand(NamesInAKnowledgeBase):
+    """register-work-path and verify-boundary, given a folder in other capitals than the disk has."""
+
+    def declare(self, folder):
+        return self.a_tool(self.folder, "kb_capture.py", "register-work-path", "--path", folder, "--operator-confirm")
+
+    def the_instance_below(self, folder):
+        """A knowledge base in this folder, which is the root of the instance `work`."""
+        base = self.instance("%s/knowledge" % folder)
+        self.setting("KB_MANIFEST", "work:\n  root: %s\n  remote_owner: made-up\n  identity: made.up@example.invalid\n"
+                                    % base.as_posix())
+
+    def listed(self):
+        file = self.folder / "settings" / SETTINGS["KB_WORKPATHS"]
+        return file.read_bytes().decode("utf-8").splitlines() if file.exists() else []
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_a_folder_that_holds_a_knowledge_base_is_refused_as_a_work_folder_in_any_capitals(self):
+        self.the_instance_below("outer")
+        for name in ("outer", "OUTER"):
+            with self.subTest(name):
+                status, output, errors = self.declare(self.typed(name))
+                self.assertEqual(2, status, output + errors)
+                self.assertIn("contains the 'work' KB root", errors)
+                self.assertEqual([], self.listed())
+
+    @only_on("linux", "it needs a disk on which two names that differ in capitals only are two folders")
+    def test_a_folder_beside_one_that_holds_a_knowledge_base_is_a_work_folder_of_its_own(self):
+        self.the_instance_below("outer")
+        beside = self.folder / "OUTER"
+        beside.mkdir()
+        status, output, errors = self.declare(beside)
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual([str(beside)], self.listed())
+
+    def test_on_a_disk_without_numbers_a_folder_that_holds_no_knowledge_base_can_be_a_work_folder(self):
+        self.the_instance_below("outer")
+        office = self.folder / "office"
+        office.mkdir()
+        status, output, errors = self.python(self.folder, "-c", REGISTRY, self.tools, self.folder,
+                                             "a disk without numbers", "declare", office)
+        self.assertEqual(0, status, output + errors)
+        self.assertEqual([str(office)], self.listed())
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_the_boundary_check_names_the_knowledge_base_as_the_disk_does(self):
+        self.instance("knowledge")
+        for name in ("knowledge", "KNOWLEDGE"):
+            with self.subTest(name):
+                status, output, errors = self.a_tool(self.folder, "kb_capture.py", "verify-boundary", "--repo",
+                                                     self.typed(name))
+                self.assertEqual((0, "boundary OK: knowledge is instance 'work'\n"), (status, output), errors)
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_the_boundary_check_blocks_a_knowledge_base_of_another_owner_in_any_capitals(self):
+        base = self.instance("knowledge")
+        self.git(base, "remote", "set-url", "origin", "https://github.com/somebody-else/knowledge.git")
+        for name in ("knowledge", "KNOWLEDGE"):
+            with self.subTest(name):
+                status, output, errors = self.a_tool(self.folder, "kb_capture.py", "verify-boundary", "--repo",
+                                                     self.typed(name))
+                self.assertEqual((1, ""), (status, output), errors)
+                self.assertIn("BLOCKED -- instance 'work' expects remote owner 'made-up'", errors)
+
+
 class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
     """Two files, or two folders, whose names differ in capitals or in how an accent is written only. A clone on
     another system may not be able to hold both, so the tools name them once and ask for them to be merged. The
@@ -2565,6 +2841,44 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
                 else:
                     self.assertRefusesTheUnsoundText(base)
 
+    def where_the_attributes_are_not_an_ordinary_file(self):
+        """A repository in which kb/second.md is staged through a filter that git knows of from the index alone. Gives
+        for a sound and an unsound staged text, each with another one on the disk: whether it passes, and the
+        repository."""
+        for text, disk, passes in ((UNSOUND, SECOND, False), (SECOND, UNSOUND, True)):
+            base = self.with_a_filter("sound" if passes else "unsound", False, "false", True)
+            self.write(base / "kb" / "second.md", text)
+            self.git(base, "add", "kb/second.md")
+            (base / ".gitattributes").unlink()
+            self.write(base / "kb" / "second.md", disk)
+            yield passes, base
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_staged_text_goes_by_the_attributes_in_the_index_where_the_disk_has_a_link_for_them(self):
+        """Git does not follow such a link. Git itself is asked first by which attributes it then goes."""
+        for passes, base in self.where_the_attributes_are_not_an_ordinary_file():
+            with self.subTest("sound" if passes else "unsound"):
+                self.file_link(base / ".gitattributes", self.write(base / "other-rules", "kb/second.md -filter\n"))
+                self.assertEqual("kb/second.md: filter: signs\n",
+                                 self.git(base, "check-attr", "filter", "--", "kb/second.md"),
+                                 "git does not go by the index where .gitattributes is a link, so there is nothing "
+                                 "here for the tool to do as git does")
+                if passes:
+                    self.assertPasses(base, 1)
+                    self.assertIn("OK: 1 files - 1 claims", self.hook(base)[1])
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    @only_on("win32", "it plays on Windows what the test before it asks of the other systems")
+    def test_as_with_a_link_for_the_attributes_a_staged_text_goes_by_those_in_the_index(self):
+        """What git does with such a link is not shown by this."""
+        for passes, base in self.where_the_attributes_are_not_an_ordinary_file():
+            for command in ("check", "fix"):
+                with self.subTest("%s, %s" % ("sound" if passes else "unsound", command)):
+                    status, output, errors = self.python(base, "-c", WITH_LINKED_ATTRIBUTES, self.tools, command)
+                    self.assertEqual(0 if passes else 1, status, output + errors)
+                    self.assertIn("OK: 1 files - 1 claims" if passes else "nokind", output)
+
     def with_a_filter(self, name, script, required, tracked):
         """A repository in which kb/second.md goes through a filter."""
         base = self.repository(name)
@@ -2588,6 +2902,25 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
             self.assertEqual((2, ""), (status, output), both)
             self.assertIn("`git cat-file` exited 128", errors, both)
             self.assertIn("Re-run once git is healthy", errors, both)
+
+    def test_the_text_of_a_link_goes_through_no_filter(self):
+        """As in a checkout. The filter is required, and it fails on the text of the link, which was committed earlier.
+        All in git's index, since Windows does not make such a link without special rights."""
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                for key, value in (("clean", "cat"), ("smudge", "false"), ("required", "true")):
+                    self.git(base, "config", "filter.refuses." + key, value)
+                self.write(base / ".gitattributes", "kb/linked.md filter=refuses\n")
+                self.git(base, "add", ".gitattributes")
+                self.into_the_index(base, {"kb/linked.md": "topic/claim.md"}, mode=b"120000")
+                self.git(base, "commit", "-q", "-m", "made up")
+                self.write(base / "kb" / "second.md", text)
+                self.git(base, "add", "kb/second.md")
+                if passes:
+                    self.assertPasses(base, 1)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
 
     def test_a_staged_file_whose_name_holds_a_line_end_is_judged_by_its_own_text(self):
         for text, passes in ((SECOND, True), (UNSOUND, False)):
