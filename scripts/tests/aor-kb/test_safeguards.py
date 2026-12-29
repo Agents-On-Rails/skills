@@ -177,6 +177,8 @@ FOREIGN = CLAIM % ("A claim from somewhere else.", "id: c-forn, ")
 FOREIGN_WITHOUT_ID = CLAIM % ("A claim from somewhere else.", "")
 SECOND = CLAIM % ("A second claim of its own.", "id: c-secd, ")
 SUPERSEDING = CLAIM % ("A claim that follows another.", "id: c-ownn, supersedes: c-forn, ")
+THIRD = CLAIM % ("A third claim of its own.", "id: c-thrd, ")
+NEAR = CLAIM % ("A claim from beside the claims folder.", "id: c-near, ")
 
 # The start of every script below that imports kb_boundary.
 IMPORT_BOUNDARY = """
@@ -296,6 +298,17 @@ def environment(folder, **more):
 
 def names(folder):
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
+
+
+def in_one_line(said):
+    """What a tool said, without the name in front of each line and the line ends, so that words can be looked for
+    wherever the lines are broken."""
+    return " ".join(" ".join(re.sub(r"^kb-lint: ", "", line).split()) for line in said.splitlines())
+
+
+def lines_of_git(said):
+    """The lines of git's that a tool printed to be called, as they stand there."""
+    return [line[line.index("git "):] for line in said.splitlines() if re.match(r"(kb-lint: {5}| {8})git ", line)]
 
 
 def served(output):
@@ -1145,22 +1158,26 @@ class TheCommitHook(InAFolderOfItsOwn):
         if foreign:
             self.assertEqual(before, foreign.read_bytes(), both)
         self.assertNotIn("Traceback", errors, both)
-        said = [line for line in errors.splitlines() if name in line]
+        said = [line for line in errors.splitlines() if name in line and not re.match(r"kb-lint: +git ", line)]
         self.assertEqual(1, len(said), both)
         self.assertRegex(said[0], "(?i)not read", both)
         self.assertEqual(status, got, both)
         return output, errors, both
 
     def refused(self, base, command, name, foreign, why):
-        """The same, and the commit is refused: one line says why, and the lines after it how to leave the file
-        out, what to save before, what to do in a merge, and that a mended file has to be staged again."""
+        """The same, and the commit is refused: one line says why, and the lines after it how to leave out what the
+        link brought in, how to keep a copy before, and that a mended file has to be staged again. Nothing is being
+        ended here, so there is no word of a merge."""
         _, errors, both = self.hook(1, base, command, name, foreign)
         refusal = [line for line in errors.splitlines() if "REFUSING" in line]
         self.assertEqual(1, len(refusal), both)
         self.assertIn(why, refusal[0], both)
-        for words in ('git --literal-pathspecs reset -- "<file>"', "without -a and without paths",
-                      'git show ":./<file>"', "a merge is being ended, do not reset", "(git add)"):
-            self.assertIn(words, errors, both)
+        place = "kb/joined" if name.startswith("kb/joined/") else name
+        self.assertEqual(['git --literal-pathspecs checkout-index --temp -- "<file>"',
+                          'git --literal-pathspecs reset -- "%s"' % place], lines_of_git(errors), both)
+        for words in ("without -a and without paths", "(git add)", "Everything staged below that name goes"):
+            self.assertIn(words, in_one_line(errors), both)
+        self.assertNotIn("is being ended", in_one_line(errors), both)
         self.assertEqual([], [line for line in errors.splitlines() if not line.startswith("kb-lint: ")], both)
 
     def foreign_staged(self):
@@ -1265,7 +1282,7 @@ class TheCommitHook(InAFolderOfItsOwn):
         was, and the next commit passes. Git no longer holds the file then, so no line names it."""
         self.refused(base, "check", "kb/joined/foreign.md", foreign, "a link takes out")
         before = foreign.read_bytes()
-        self.git(base, "--literal-pathspecs", "reset", "--", "kb/joined/foreign.md")
+        self.git(base, "--literal-pathspecs", "reset", "--", "kb/joined")
         self.assertEqual(before, foreign.read_bytes())
         self.write(base / "kb" / "topic" / "second.md", SECOND)
         self.staged(base, "kb/topic/second.md")
@@ -1383,6 +1400,443 @@ class TheCommitHook(InAFolderOfItsOwn):
         for command in ("check", "fix"):
             with self.subTest(command):
                 self.refused(base, command, "kb/topic/linked.md", None, "could not be found out")
+
+
+# The check as a commit hook calls it, where the system does not say where kb/second.md leads, though it is an
+# ordinary file. No test here knows a disk that gives this answer for a path without a link on it.
+CHECK_WITHOUT_AN_ANSWER = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import kb_lint
+resolve = type(Path()).resolve
+def played(self, strict=False):
+    if strict and self.name == "second.md":
+        raise OSError("made up: the system does not say")
+    return resolve(self, strict)
+type(Path()).resolve = played
+sys.argv = ["kb_lint.py", "check", "--changed", "--hook"]
+sys.exit(kb_lint.main())
+"""
+
+# A topic file that both sides of a merge have changed: one has a claim more before the text in the middle, the other
+# one after it.
+HERE = CLAIM % ("An own claim in the folder that a link hides.", "id: c-here, ")
+MIDDLE = "\nOne.\n\nTwo.\n\nThree.\n\n"
+OF_THIS_SIDE = '- [fact] From this side. {id: c-this, v: ran-tool 2020-01-01, conf: high, src: "made up"}\n'
+OF_THE_OTHER = '- [fact] From the other side. {id: c-othr, v: ran-tool 2020-01-01, conf: high, src: "made up"}\n'
+
+
+class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
+    """The way out that a refused commit prints goes by what git is doing. Each line of git's is taken from the
+    message and called as it stands there, with the id that the line before it gave in the place of <id>, up to a
+    commit that goes through. The foreign file is staged through a junction, kb/joined, on Windows."""
+
+    PICKED = {"merge": "HEAD MERGE_HEAD", "cherry-pick": "--merge-base=CHERRY_PICK_HEAD~1 HEAD CHERRY_PICK_HEAD",
+              "revert": "--merge-base=REVERT_HEAD HEAD REVERT_HEAD~1",
+              "rebase": "--merge-base=REBASE_HEAD~1 HEAD REBASE_HEAD"}
+    BOTH = HERE + OF_THIS_SIDE + MIDDLE + OF_THE_OTHER
+    PART = '"A commit refused in the middle of a merge"'
+
+    def try_git(self, base, *args):
+        """Git, as the user calls it: its exit status and what it printed on both streams."""
+        status, output, errors = self.start(base, "git", "-c", "user.name=Made Up", "-c", "core.editor=true",
+                                            "-c", "user.email=made.up@example.invalid", *args)
+        return status, output + errors
+
+    def in_git(self, base, what):
+        status, output, _ = self.start(base, "git", "show", what)
+        return output if status == 0 else None
+
+    def repository(self, name, **files):
+        """A repository with own files in kb/joined and a file outside the claims folder, all committed."""
+        base = self.knowledge_base(name)
+        for file, text in dict({"kb/joined/own.md": HERE + MIDDLE, "kb/joined/second.md": SECOND, "note.txt": "one\n"},
+                               **files).items():
+            self.write(base / file, text)
+        self.git(base, "init", "-q", "-b", "main")
+        self.commit_all(base)
+        return base
+
+    def commit_all(self, base):
+        self.git(base, "add", "-A")
+        self.git(base, "commit", "-q", "-m", "made up")
+
+    def stopped(self, name, what, this=None, other=None, **files):
+        """A repository in which `what` has stopped at a conflict in note.txt. Both sides changed kb/joined/own.md:
+        git merged the two texts by itself, unless others are given. A revert takes OF_THE_OTHER out again."""
+        own = "kb/joined/own.md"
+        if what == "revert":
+            base = self.repository(name, **files)
+            self.write(base / own, HERE + MIDDLE + OF_THE_OTHER)
+            self.write(base / "note.txt", "other\n")
+            self.commit_all(base)
+            self.write(base / own, self.BOTH)
+            self.write(base / "note.txt", "this\n")
+            self.commit_all(base)
+            status, said = self.try_git(base, "revert", "--no-edit", "HEAD~1")
+        else:
+            base = self.repository(name, **files)
+            self.git(base, "switch", "-q", "-c", "other")
+            self.write(base / own, other or HERE + MIDDLE + OF_THE_OTHER)
+            self.write(base / "note.txt", "other\n")
+            if "kb/moved.md" in files:
+                self.write(base / "kb" / "moved.md", files["kb/moved.md"] + "\nFrom the other side.\n")
+            self.commit_all(base)
+            self.git(base, "switch", "-q", "main")
+            self.write(base / own, this or HERE + OF_THIS_SIDE + MIDDLE)
+            self.write(base / "note.txt", "this\n")
+            self.commit_all(base)
+            if what == "rebase":
+                self.git(base, "switch", "-q", "other")
+            status, said = self.try_git(base, what, "main" if what == "rebase" else "other")
+        self.assertEqual(1, status, said)
+        self.assertIn("note.txt", said)
+        return base
+
+    def linked(self, base, own=FOREIGN):
+        """kb/joined is moved aside, and a junction to a folder outside has its place. Returns that folder and the
+        copy. The test itself takes the link away (away); one that is left goes before the temporary folder does."""
+        import _winapi
+        outside, aside = self.folder / (base.name + "-outside"), self.folder / (base.name + "-aside")
+        self.write(outside / "own.md", own)
+        self.write(outside / "extra.md", CLAIM % ("One more from somewhere else.", "id: c-xtra, "))
+        link = base / "kb" / "joined"
+        if link.exists():
+            link.rename(aside)
+        _winapi.CreateJunction(str(outside), str(link))
+        self.addCleanup(self.away, base)
+        return outside, aside
+
+    def away(self, base):
+        link = base / "kb" / "joined"
+        if link.exists() and link.resolve() == (self.folder / (base.name + "-outside")).resolve():
+            os.rmdir(link)
+
+    def check(self, base):
+        status, output, errors = self.tool(base, "kb_lint.py", "check", "--changed", "--hook")
+        self.assertNotIn("Traceback", errors)
+        return status, output, errors, "exit %s, standard output:\n%sstandard error:\n%s" % (status, output, errors)
+
+    def refused(self, base):
+        status, _, errors, both = self.check(base)
+        self.assertEqual(1, status, both)
+        self.assertIn("REFUSING", errors, both)
+        return errors, both
+
+    def follow(self, base, errors, both, what, *left_out):
+        """Call the lines that are printed for `what`, but the last one, which ends it, and those in `left_out`. The
+        link is away. Returns what git's merge-tree printed."""
+        first, *lines, end = lines_of_git(errors)
+        self.assertEqual("git merge-tree --write-tree " + self.PICKED[what], first, both)
+        self.assertEqual("git commit" if what == "merge" else "git %s --continue" % what, end, both)
+        status, told = self.try_git(base, *shlex.split(first)[1:])
+        self.assertIn(status, (0, 1), told)
+        tree = told.splitlines()[0]
+        self.assertRegex(tree, "^[0-9a-f]{40}$")
+        self.assertEqual([], [line for line in left_out if line not in lines], both)
+        for line in lines:
+            if line not in left_out:
+                self.git(base, *shlex.split(line.replace("<id>", tree))[1:])
+        return told
+
+    def ended(self, base, errors):
+        """The commit hook passes, and the last printed line ends what git was doing."""
+        status, _, _, both = self.check(base)
+        self.assertEqual(0, status, both)
+        status, said = self.try_git(base, *shlex.split(lines_of_git(errors)[-1])[1:])
+        self.assertEqual(0, status, said)
+        self.assertEqual("", self.git(base, "status", "--porcelain"))
+
+    def assertNamesWhatIsEnded(self, errors, both, what):
+        said = in_one_line(errors)
+        self.assertIn("a %s is being ended, do not reset, commit or call --abort yet" % what, said, both)
+        self.assertEqual(1, said.count("--abort"), both)
+        self.assertNotIn("git --literal-pathspecs reset -- ", said, both)
+        for words in ("Take the link itself away, not what is in it", "that begin with CONFLICT",
+                      "nothing later stops them", "An older copy lacks the other side's change",
+                      "did not match any file known to git", self.PART, "without -a:"):
+            self.assertIn(words, said, both)
+
+    def the_way_out_keeps_what_both_sides_brought(self, what):
+        """With the foreign file staged by `git add .`, and with nothing of the folder staged by hand. The last commit
+        then holds what git merged, and the own file that the link hid."""
+        for by_hand in (True, False):
+            with self.subTest("after git add ." if by_hand else "nothing staged by hand"):
+                base = self.stopped("by-hand" if by_hand else "by-git", what)
+                outside, _aside = self.linked(base)
+                before = {name: (outside / name).read_bytes() for name in names(outside)}
+                self.write(base / "note.txt", "both, by hand\n")
+                self.git(base, "add", "." if by_hand else "note.txt")
+                if by_hand:
+                    self.assertEqual((FOREIGN, None), (self.in_git(base, ":kb/joined/own.md"),
+                                                       self.in_git(base, ":kb/joined/second.md")))
+                errors, both = self.refused(base)
+                self.assertNamesWhatIsEnded(errors, both, what)
+                self.away(base)
+                self.follow(base, errors, both, what)
+                self.ended(base, errors)
+                self.assertEqual((self.BOTH if what != "revert" else HERE + OF_THIS_SIDE + MIDDLE, SECOND, None,
+                                  "both, by hand\n"),
+                                 tuple(self.in_git(base, "HEAD:" + name) for name in
+                                       ("kb/joined/own.md", "kb/joined/second.md", "kb/joined/extra.md", "note.txt")))
+                self.assertEqual(before, {name: (outside / name).read_bytes() for name in names(outside)})
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_in_a_merge_keeps_what_both_sides_brought(self):
+        self.the_way_out_keeps_what_both_sides_brought("merge")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_in_a_cherry_pick_keeps_what_both_sides_brought(self):
+        self.the_way_out_keeps_what_both_sides_brought("cherry-pick")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_in_a_revert_keeps_what_both_sides_brought(self):
+        self.the_way_out_keeps_what_both_sides_brought("revert")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_in_a_rebase_keeps_what_both_sides_brought(self):
+        self.the_way_out_keeps_what_both_sides_brought("rebase")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_goes_on_where_git_has_nothing_in_the_place_of_the_link(self):
+        base = self.stopped("knowledge-base", "merge")
+        self.git(base, "merge", "--abort")
+        self.git(base, "rm", "-q", "-r", "kb/joined")
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "switch", "-q", "other")
+        self.git(base, "rm", "-q", "-r", "kb/joined")
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "switch", "-q", "main")
+        self.assertEqual(1, self.try_git(base, "merge", "other")[0])
+        self.linked(base)
+        self.write(base / "note.txt", "both, by hand\n")
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.away(base)
+        checkout = 'git --literal-pathspecs checkout -- "kb/joined"'
+        self.follow(base, errors, both, "merge", checkout)
+        status, said = self.try_git(base, *shlex.split(checkout)[1:])
+        self.assertEqual(1, status, said)
+        self.assertIn("did not match any file(s) known to git", said)
+        self.ended(base, errors)
+        self.assertEqual("", self.git(base, "ls-tree", "-r", "--name-only", "HEAD", "--", "kb/joined"))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_for_a_file_that_was_in_conflict_itself(self):
+        """The text with the marks is back, merge-tree names the file, and the copy has the text that was resolved."""
+        base = self.stopped("knowledge-base", "merge", this=HERE + OF_THIS_SIDE, other=HERE + OF_THE_OTHER)
+        resolved = HERE + OF_THIS_SIDE + OF_THE_OTHER
+        self.write(base / "kb" / "joined" / "own.md", resolved)
+        _outside, aside = self.linked(base)
+        self.write(base / "note.txt", "both, by hand\n")
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.away(base)
+        told = self.follow(base, errors, both, "merge")
+        self.assertRegex(told, "(?m)^CONFLICT .*kb/joined/own.md$")
+        self.assertIn("<<<<<<<", self.in_git(base, ":kb/joined/own.md"))
+        self.assertIn("<<<<<<<", (base / "kb" / "joined" / "own.md").read_bytes().decode("utf-8"))
+        (aside / "own.md").replace(base / "kb" / "joined" / "own.md")
+        self.git(base, "add", "kb/joined/own.md")
+        self.ended(base, errors)
+        self.assertEqual(resolved, self.in_git(base, "HEAD:kb/joined/own.md"))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_of_an_ordinary_commit_also_after_a_rebase_that_has_ended(self):
+        """Git keeps REBASE_HEAD then, and nothing is being ended. The line is for the place of the link, so the
+        own file that the link hides stays in git too; the copy that is kept first is the staged text."""
+        for rebased in (False, True):
+            with self.subTest("after a rebase" if rebased else "no rebase"):
+                if rebased:
+                    base = self.stopped("after-a-rebase", "rebase")
+                    self.write(base / "note.txt", "both, by hand\n")
+                    self.git(base, "add", "note.txt")
+                    self.assertEqual(0, self.try_git(base, "rebase", "--continue")[0])
+                    self.git(base, "rev-parse", "--verify", "REBASE_HEAD")
+                else:
+                    base = self.repository("no-rebase")
+                held = self.in_git(base, "HEAD:kb/joined/own.md")
+                outside, _aside = self.linked(base)
+                self.git(base, "add", ".")
+                self.assertIsNone(self.in_git(base, ":kb/joined/second.md"))
+                errors, both = self.refused(base)
+                self.assertNotIn("is being ended", in_one_line(errors), both)
+                self.assertIn("git merge --squash, a --no-commit or git stash pop", in_one_line(errors), both)
+                copy, reset = lines_of_git(errors)
+                printed = self.git(base, *shlex.split(copy.replace("<file>", "kb/joined/own.md"))[1:])
+                kept = base / printed.split("\t")[0]
+                self.assertEqual(FOREIGN.encode("utf-8"), kept.read_bytes())
+                kept.replace(self.folder / (base.name + "-kept"))
+                self.assertEqual('git --literal-pathspecs reset -- "kb/joined"', reset, both)
+                self.git(base, *shlex.split(reset)[1:])
+                self.assertEqual((held, SECOND, None), tuple(self.in_git(base, ":kb/joined/" + name)
+                                                             for name in ("own.md", "second.md", "extra.md")))
+                self.assertEqual("", self.git(base, "diff", "--cached", "--name-only"))
+                self.assertEqual(FOREIGN.encode("utf-8"), (outside / "own.md").read_bytes())
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_no_lines_are_printed_where_it_cannot_be_told_which_fit(self):
+        """What git keeps in the middle of each of these is put there by hand."""
+        base = self.repository("knowledge-base")
+        first = self.git(base, "rev-parse", "HEAD").strip()
+        tree = self.git(base, "rev-parse", "HEAD^{tree}").strip()
+        one, two = (self.git(base, "commit-tree", "-p", first, "-m", message, tree).strip() for message in ("one", "two"))
+        merged = self.git(base, "commit-tree", "-p", one, "-p", two, "-m", "made up", tree).strip()
+        self.linked(base)
+        self.git(base, "add", ".")
+        for name, files, words in (
+                ("a merge of more than two", {"MERGE_HEAD": one + "\n" + two + "\n"}, "more than two branches"),
+                ("two at a time", {"MERGE_HEAD": one + "\n", "REVERT_HEAD": two + "\n"}, "MERGE_HEAD and REVERT_HEAD"),
+                ("a merge is picked", {"CHERRY_PICK_HEAD": merged + "\n"}, "not exactly one parent"),
+                ("the first commit is picked", {"CHERRY_PICK_HEAD": first + "\n"}, "not exactly one parent"),
+                ("git am", {"REBASE_HEAD": one + "\n", "rebase-apply/applying": ""}, "`git am`")):
+            with self.subTest(name):
+                for file, content in files.items():
+                    self.write(base / ".git" / file, content)
+                errors, both = self.refused(base)
+                self.assertEqual([], lines_of_git(errors), both)
+                for wanted in (words, "Do not reset, commit or abort yet", self.PART):
+                    self.assertIn(wanted, in_one_line(errors), both)
+                for file in files:
+                    (base / ".git" / file).unlink()
+                if (base / ".git" / "rebase-apply").exists():
+                    (base / ".git" / "rebase-apply").rmdir()
+        with self.subTest("git cannot be asked"):
+            status, output, errors = self.python(base, "-c", CHECK_WITHOUT_LS_FILES.replace("ls-files", "rev-parse"),
+                                                 self.tools)
+            self.assertEqual((1, []), (status, lines_of_git(errors)), output + errors)
+            for wanted in ("could not be found out", "Do not reset, commit or abort yet", self.PART):
+                self.assertIn(wanted, in_one_line(errors))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_file_that_was_moved_to_behind_the_link_stays_in_git(self):
+        """`git add` stages the move as a deletion of the old name, which lies beside the link. A deletion that was
+        meant is named in the same way, and goes through when its line is left out."""
+        base = self.repository("knowledge-base", **{"kb/moved.md": THIRD, "kb/meant.md": NEAR})
+        outside, _aside = self.linked(base)
+        (base / "kb" / "moved.md").replace(outside / "moved.md")
+        (base / "kb" / "meant.md").unlink()
+        self.git(base, "add", "-A")
+        errors, both = self.refused(base)
+        said = in_one_line(errors)
+        for words in ("also takes the topic files named in the next lines out of git",
+                      "move it back to its old name now, before the next git add", "only if you mean to delete"):
+            self.assertIn(words, said, both)
+        _copy, place, meant, moved = lines_of_git(errors)
+        self.assertEqual(['git --literal-pathspecs reset -- "kb/%s"' % name for name in ("joined", "meant.md", "moved.md")],
+                         [place, meant, moved], both)
+        (outside / "moved.md").replace(base / "kb" / "moved.md")
+        for line in (place, moved):
+            self.git(base, *shlex.split(line)[1:])
+        status, _, _, both = self.check(base)
+        self.assertEqual(0, status, both)
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.assertEqual((THIRD, None), (self.in_git(base, "HEAD:kb/moved.md"), self.in_git(base, "HEAD:kb/meant.md")))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_in_a_merge_a_file_that_was_moved_to_behind_the_link_keeps_what_the_other_side_brought(self):
+        base = self.stopped("knowledge-base", "merge", **{"kb/moved.md": THIRD})
+        merged = self.in_git(base, ":kb/moved.md")
+        self.assertIn("From the other side.", merged)
+        outside, _aside = self.linked(base)
+        (base / "kb" / "moved.md").replace(outside / "moved.md")
+        self.write(base / "note.txt", "both, by hand\n")
+        self.git(base, "add", "-A")
+        errors, both = self.refused(base)
+        said = in_one_line(errors)
+        self.assertNamesWhatIsEnded(errors, both, "merge")
+        self.assertIn("kb/moved.md", said, both)
+        self.assertLess(-1, said.find("move it back to its old name now"), both)
+        self.assertLess(said.index("move it back to its old name now"), said.index("Take the link itself away"), both)
+        self.assertIn('git --literal-pathspecs reset <id> -- "kb/moved.md"', lines_of_git(errors), both)
+        (outside / "moved.md").replace(base / "kb" / "moved.md")
+        self.away(base)
+        self.follow(base, errors, both, "merge")
+        self.ended(base, errors)
+        self.assertEqual(merged, self.in_git(base, "HEAD:kb/moved.md"))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_name_that_a_shell_would_change_stands_beside_the_line(self):
+        base = self.repository("knowledge-base")
+        outside = self.write(self.folder / "outside" / "foreign.md", FOREIGN).parent
+        self.link(base / "kb" / "jo$ined", outside)
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.assertEqual('git --literal-pathspecs reset -- "<place>"', lines_of_git(errors)[-1], both)
+        self.assertIn("(<place> is kb/jo$ined)", in_one_line(errors), both)
+
+    def test_without_a_link_on_the_path_the_lines_are_for_the_file(self):
+        base = self.repository("knowledge-base")
+        self.write(base / "kb" / "second.md", THIRD)
+        self.git(base, "add", "kb/second.md")
+        for merging in (False, True):
+            with self.subTest("in a merge" if merging else "nothing is being ended"):
+                if merging:
+                    self.write(base / ".git" / "MERGE_HEAD", self.git(base, "rev-parse", "HEAD"))
+                status, output, errors = self.python(base, "-c", CHECK_WITHOUT_AN_ANSWER, self.tools)
+                self.assertEqual(1, status, output + errors)
+                self.assertIn("could not be found out", errors)
+                self.assertIn('git --literal-pathspecs reset %s-- "kb/second.md"' % ("<id> " if merging else ""),
+                              lines_of_git(errors), errors)
+                self.assertNotIn("Take the link itself away", in_one_line(errors))
+
+    def test_an_own_file_can_take_the_place_of_a_link_that_a_merge_brings(self):
+        """The other side holds kb/own-link.md as a link, and this repository is one that writes links as ordinary
+        files, as Git for Windows does. A plain `git add` would keep the entry a link, with the claims as its text."""
+        base = self.repository("knowledge-base")
+        self.git(base, "config", "core.symlinks", "false")
+        self.git(base, "switch", "-q", "-c", "other")
+        blob = self.start(self.write(self.folder / "text", "../../somewhere-else/foreign.md").parent, "git", "-C", base,
+                          "hash-object", "-w", self.folder / "text")[1].strip()
+        self.git(base, "update-index", "--add", "--cacheinfo", "120000,%s,kb/own-link.md" % blob)
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "switch", "-q", "-f", "main")
+        self.write(base / "note.txt", "this\n")
+        self.commit_all(base)
+        self.git(base, "merge", "-q", "--no-commit", "--no-ff", "other")
+        status, output, _, both = self.check(base)
+        self.assertEqual(1, status, both)
+        self.assertIn("Git holds a link under this name. To have your own file there instead:", output, both)
+        self.assertNotIn("missing frontmatter", output, both)
+        out, back = lines_of_git(output)
+        self.git(base, *shlex.split(out)[1:])
+        self.write(base / "kb" / "own-link.md", THIRD)
+        self.git(base, *shlex.split(back)[1:])
+        status, _, _, both = self.check(base)
+        self.assertEqual(0, status, both)
+        self.git(base, "commit", "-q", "--no-edit")
+        self.assertEqual("100644", self.git(base, "ls-tree", "HEAD", "kb/own-link.md").split()[0])
+        self.assertEqual(THIRD, self.in_git(base, "HEAD:kb/own-link.md"))
+
+    @only_on(("darwin", "linux"), FILE_LINK)
+    def test_a_link_to_a_single_file_that_the_other_side_holds_can_give_way_to_an_own_file(self):
+        """The lines bring the link back, since the other side holds it, and the message says how to choose the file."""
+        base = self.repository("knowledge-base")
+        foreign = self.write(self.folder / "somewhere-else" / "foreign.md", FOREIGN)
+        link = base / "kb" / "linked.md"
+        self.git(base, "switch", "-q", "-c", "other")
+        os.symlink(foreign, link)
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "main")
+        self.write(base / "note.txt", "this\n")
+        self.commit_all(base)
+        self.git(base, "merge", "-q", "--no-commit", "--no-ff", "other")
+        errors, both = self.refused(base)
+        self.assertNamesWhatIsEnded(errors, both, "merge")
+        self.assertIn("one of the two sides holds it", in_one_line(errors), both)
+        out, back = ('git --literal-pathspecs rm --cached -f -- "kb/linked.md"',
+                     'git --literal-pathspecs add -- "kb/linked.md"')
+        link.unlink()
+        self.follow(base, errors, both, "merge", out, back)
+        self.assertTrue(link.is_symlink())
+        self.git(base, *shlex.split(out)[1:])
+        link.unlink()
+        self.write(link, THIRD)
+        self.git(base, *shlex.split(back)[1:])
+        self.ended(base, errors)
+        self.assertEqual("100644", self.git(base, "ls-tree", "HEAD", "kb/linked.md").split()[0])
+        self.assertEqual(FOREIGN.encode("utf-8"), foreign.read_bytes())
 
 
 class TheSettingsFolder(InAFolderOfItsOwn):
@@ -2011,7 +2465,8 @@ given = dict.fromkeys(name.replace("-", "_") for name in kb_capture.FIELD_ORDER)
 given.update(instance="work", topic=topic, kind="fact", text=text, v="unverified", verified_in_session=False,
              confirm_personal=False, dry_run=False, quiet=False)
 given.update(pair.split("=", 1) for pair in more)
-sys.exit(kb_capture.cmd_add(types.SimpleNamespace(**given), manifest))
+run = getattr(kb_capture, "as_permitted", lambda command, *given: command(*given))
+sys.exit(run(kb_capture.cmd_add, types.SimpleNamespace(**given), manifest))
 """
 
 # `reconfirm`, in the same way.
@@ -2022,7 +2477,8 @@ kb_boundary.resolve_instance_guarded = lambda instance, manifest, **named: kb_bo
                                                                                                        manifest)
 given = dict(claim_id=places[1], instance="work", confirm_personal=False, v=None, src=None, conf=None,
              verified_in_session=False, again=False, dry_run=False, quiet=False)
-sys.exit(kb_capture.cmd_reconfirm(types.SimpleNamespace(**given), manifest))
+run = getattr(kb_capture, "as_permitted", lambda command, *given: command(*given))
+sys.exit(run(kb_capture.cmd_reconfirm, types.SimpleNamespace(**given), manifest))
 """
 
 INSTANCE_ROOT = AS_TYPED + """
@@ -2072,8 +2528,6 @@ sys.exit(kb_lint.main())
 CLEAN, SMUDGE = 'sed "s/^- \\[/@ [/"', 'sed "s/^@ \\[/- [/"'
 
 UNSOUND = CLAIM.replace("[fact]", "[nokind]") % ("A claim of a kind there is none of.", "id: c-unsd, ")
-THIRD = CLAIM % ("A third claim of its own.", "id: c-thrd, ")
-NEAR = CLAIM % ("A claim from beside the claims folder.", "id: c-near, ")
 
 # One name as a reader sees it, and two on a disk of Windows or Linux: one letter, or a letter and a mark.
 COMPOSED, DECOMPOSED = "caf\u00e9", "cafe\u0301"
@@ -2745,6 +3199,50 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
                 base, typed, shown, how = self.laid_out(way, "typed and listed", which)
                 self.assertJudges(base, how, "%s/second.md" % (typed if which == "typed" else shown), UNSOUND, False)
 
+    def git_has_one_file_twice(self, way):
+        """One file on the disk, and its claim in git under both names. The claim stays as it is, and the name that
+        the disk does not list goes."""
+        base, typed, shown, how = self.laid_out(way, "typed and listed", "twice")
+        text = OWN + "\nMore.\n"
+        gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
+        self.write(base / kept, text)
+        for name in (kept, gone):
+            self.stage(base, name, how)
+        for command in ("check", "fix"):
+            status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
+            self.assertEqual(1, status, both)
+            self.assertIn("git holds this one file under two names, %s and %s" % (kept, gone), output, both)
+            self.assertNotIn("remove the `id:`", output, both)
+        line, = set(re.findall(r"`(git [^`]+)`", output))
+        self.assertEqual('git --literal-pathspecs rm --cached -- "%s"' % gone, line)
+        self.git(base, *shlex.split(line)[1:])
+        status, output, both = self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")
+        self.assertEqual(0, status, both)
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.assertEqual(text, self.git(base, "show", "HEAD:" + kept))
+        self.assertNotIn(gone.encode("utf-8"), self.in_the_index(base))
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_one_file_that_git_holds_under_both_names_of_the_folder_keeps_its_claim(self):
+        self.git_has_one_file_twice("a Mac's")
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_one_file_that_git_holds_under_both_names_of_the_folder_keeps_its_claim(self):
+        self.git_has_one_file_twice("played")
+
+    @only_on("win32", SHORT_NAMES)
+    def test_one_file_that_git_holds_under_the_short_name_of_the_folder_too_keeps_its_claim(self):
+        self.git_has_one_file_twice("short")
+
+    def test_of_two_files_that_have_one_id_a_claim_gets_a_new_one_as_before(self):
+        base = self.repository()
+        self.write(base / "kb" / "second.md", OWN)
+        self.git(base, "add", "kb/second.md")
+        status, output, _, both = self.hook(base)
+        self.assertEqual(1, status, both)
+        self.assertIn("remove the `id:` from the claim that should get a new one and stage that file", output, both)
+        self.assertNotIn("under two names", output, both)
+
     @only_on("darwin", TAKES_A_SHARP_S)
     def test_on_a_mac_the_claims_folder_goes_by_the_typed_name_where_git_has_that_alone(self):
         self.git_has_the_typed_name("a Mac's")
@@ -2879,6 +3377,15 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         self.said_by_each_tool(base, "kb/Topic", "kb/topic")
 
     @only_on(("win32", "linux"), TELLS_A_SHARP_S)
+    def test_a_commit_hook_says_nothing_of_two_files_that_differ_in_ss_and_a_sharp_s(self):
+        """A Mac's disk commonly takes them as one, and the tools name no such pair. In git's index alone, so that this
+        can be asked on every system."""
+        base = self.repository()
+        self.into_the_index(base, {"kb/strasse.md": SECOND, "kb/stra\u00dfe.md": THIRD})
+        status, output, errors, both = self.hook(base)
+        self.assertEqual((0, ""), (status, errors), both)
+        self.assertRegex(output, "(?m)^OK: 2 files ", both)
+
     def test_a_knowledge_base_without_such_names_gets_no_word_of_them(self):
         """Two of its names differ in more than their spelling, though some comparisons take them as one."""
         base = self.knowledge_base()
@@ -3259,6 +3766,110 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
                         self.assertEqual((1, before), (status, after), both)
                         self.assertIn("REFUSED -- the fix must write kb/second.md", errors, both)
 
+    FOLLOWS_THIRD = CLAIM % ("It follows another.", "id: c-secd, supersedes: c-thrd, ")
+    FOLLOWS_OWN = CLAIM % ("It follows another.", "id: c-secd, supersedes: c-ownn, ")
+
+    def a_fix_that_must_write_an_odd_name(self, name, *beside, on_the_disk=True):
+        """A staged claim follows one in a file whose name is not UTF-8. That file was committed earlier, together
+        with the ones named in `beside`, and git has checked them out."""
+        base = self.with_a_real_hook(name)
+        self.into_the_index(base, {NOT_UTF_8: THIRD})
+        for number, other in enumerate(beside):
+            self.into_the_index(base, {other: CLAIM % ("Another.", "id: c-bsd%d, " % number)})
+        self.git(base, "commit", "-q", "-m", "made up", "--no-verify")
+        if on_the_disk:
+            self.git(base, "checkout", "--", "kb")
+        self.write(base / "kb" / "second.md", self.FOLLOWS_THIRD)
+        self.git(base, "add", "kb/second.md")
+        status, output, _, both = self.hook(base)
+        self.assertEqual(1, status, both)
+        self.assertIn("still fixable at commit time", output, both)
+        self.assertIn("If it refuses a file, it names the file and what to do", output, both)
+        return base
+
+    def the_fix_refuses(self, base, *words):
+        status, _, errors, both = self.hook(base, "fix")
+        self.assertEqual(1, status, both)
+        for wanted in ("REFUSED -- the fix must write ",) + words:
+            self.assertIn(wanted, in_one_line(errors), both)
+        return errors, both
+
+    @only_on("win32", "elsewhere the disk has the file under git's own name, or cannot hold it")
+    def test_a_fix_says_how_a_file_gets_a_name_that_this_disk_and_git_can_hold(self):
+        """Git calls the file unchanged, so there is nothing to stage. A new name goes in, and then the old one out:
+        with both in git, the claim's id would stand there twice. Each printed line is called as it stands."""
+        for edited in (False, True):
+            with self.subTest("edited" if edited else "as it was checked out"):
+                base = self.a_fix_that_must_write_an_odd_name("edited" if edited else "unchanged")
+                file, = [base / "kb" / name for name in os.listdir(str(base / "kb")) if name.startswith("caf")]
+                if edited:
+                    self.write(file, THIRD + "\nMore.\n")
+                errors, both = self.the_fix_refuses(base, "kb/caf\\xe9.md", "under another name than git",
+                                                    "rename the file on the disk; stage it under the new name (git add); "
+                                                    "take the old name out of git")
+                self.assertNotIn("Stage or stash", in_one_line(errors), both)
+                self.assertIn("changes on the disk that are not staged" if edited else "There is nothing to stage",
+                              in_one_line(errors), both)
+                line, = lines_of_git(errors)
+                file.rename(base / "kb" / "new-name.md")
+                self.git(base, "add", "kb/new-name.md")
+                self.git(base, *shlex.split(line)[1:])
+                status, output, _, both = self.hook(base, "fix")
+                self.assertEqual(0, status, both)
+                self.assertIn("wrote: kb/new-name.md", output, both)
+                self.git(base, "add", "kb/new-name.md")
+                status, said = self.commit(base)
+                self.assertEqual(0, status, said)
+                held = self.git(base, "show", "HEAD:kb/new-name.md")
+                self.assertIn("superseded-by: c-secd", held)
+                self.assertEqual(edited, "More." in held)
+                self.assertNotIn(NOT_UTF_8, self.in_the_index(base))
+
+    @only_on("win32", "elsewhere the disk has the file under git's own name, or cannot hold it")
+    def test_a_fix_names_the_other_files_that_the_line_for_the_old_name_takes_out(self):
+        base = self.a_fix_that_must_write_an_odd_name("knowledge-base", b"kb/caf\xe8.md")
+        self.the_fix_refuses(base, "their names are not UTF-8 either", "kb/caf\\xe8.md")
+
+    def test_a_fix_says_that_a_file_whose_name_is_not_utf_8_is_not_on_this_disk(self):
+        base = self.a_fix_that_must_write_an_odd_name("knowledge-base", on_the_disk=False)
+        errors, both = self.the_fix_refuses(base, "kb/caf\\xe9.md", "this disk does not hold the file",
+                                            "A checkout on a disk that can hold it has to make this change")
+        self.assertEqual([], lines_of_git(errors), both)
+        self.assertNotIn("Stage or stash", errors, both)
+
+    @only_on("linux", "it needs a disk that has the file under git's own name")
+    def test_a_fix_that_must_write_an_edited_file_whose_name_is_not_utf_8_says_what_it_says_of_any_other(self):
+        base = self.a_fix_that_must_write_an_odd_name("knowledge-base")
+        with open(os.fsencode(str(base)) + b"/" + NOT_UTF_8, "ab") as file:
+            file.write(b"\nMore.\n")
+        errors, both = self.the_fix_refuses(base, "Stage or stash its changes, then commit again",
+                                            "the fix must write kb/caf[^ -~].md, but")
+        self.assertEqual([], lines_of_git(errors), both)
+
+    def test_a_fix_says_how_to_stage_a_file_that_git_was_told_not_to_look_at(self):
+        """Two marks, and neither line ends the other one. A file with skip-worktree takes part only while it is
+        itself staged, so it is staged first in each case here."""
+        for number, marks in enumerate((["assume-unchanged"], ["skip-worktree"], ["assume-unchanged", "skip-worktree"])):
+            with self.subTest(" and ".join(marks)):
+                base = self.repository("number-%d" % number)
+                claim = self.write(base / "kb" / "topic" / "claim.md", OWN + "\nStaged.\n")
+                self.write(base / "kb" / "second.md", self.FOLLOWS_OWN)
+                self.git(base, "add", "kb")
+                for mark in marks:
+                    self.git(base, "update-index", "--" + mark, "kb/topic/claim.md")
+                self.write(claim, OWN + "\nEdited.\n")
+                self.assertEqual("", self.git(base, "diff", "--name-only"))
+                errors, both = self.the_fix_refuses(base, "kb/topic/claim.md, but its working-tree copy differs",
+                                                    "Git was told not to look at this file")
+                self.assertEqual(['git update-index --no-%s -- "kb/topic/claim.md"' % mark for mark in marks],
+                                 lines_of_git(errors), both)
+                for line in lines_of_git(errors):
+                    self.git(base, *shlex.split(line)[1:])
+                self.git(base, "add", "kb/topic/claim.md")
+                status, output, _, both = self.hook(base, "fix")
+                self.assertEqual(0, status, both)
+                self.assertIn("wrote: kb/topic/claim.md", output, both)
+
     @only_on(("win32", "linux"), CHECKED_OUT)
     def test_a_topic_whose_name_is_not_utf_8_does_not_stop_a_real_commit_where_git_has_checked_it_out(self):
         """Git for Windows writes such a file under another name and calls it unchanged. The hook knows the file by
@@ -3620,6 +4231,59 @@ class NamesThatGitHands(NamesInAKnowledgeBase):
         self.assertIn("kb/x\\xe9\\xe9.md", errors, both)
         self.assertIn("kb/x\u00e9.md", errors, both)
 
+    def test_the_way_out_takes_the_old_name_out_only_after_a_rename(self):
+        """The file is in the last commit, and it is not renamed. What the text orders without a condition is done: it
+        stays in git."""
+        base = self.repository()
+        self.into_the_index(base, {NOT_UTF_8: SECOND})
+        self.git(base, "commit", "-q", "-m", "made up")
+        held = self.odd_entry(base)
+        self.into_the_index(base, {NOT_UTF_8: SECOND + "\nMore.\n"})
+        status, _, errors, both = self.hook(base)
+        self.assertEqual(2, status, both)
+        self.follow_the_way_out(base, errors)
+        sentence, = [one for one in re.split(r"(?<=\.) ", in_one_line(errors)) if "take its old name out too" in one]
+        if not sentence.startswith("If you did that and the last commit holds the file, "):
+            self.follow_the_way_out(base, errors, ("reset", "rm --cached"))
+        self.assertEqual(held, self.odd_entry(base), "the commit would take the file out of git")
+        self.assertIn("If you did not rename the file, do not call that", in_one_line(errors), both)
+
+    @only_on(("win32", "linux"), CHECKED_OUT)
+    def test_the_way_out_brings_back_another_file_whose_name_is_not_utf_8_under_a_new_one(self):
+        """The line fits three names. The one that is UTF-8 is added again; of the other two each gets a new name."""
+        base = self.repository()
+        odd, other, fine = b"kb/x\xe9\xe9.md", b"kb/x\xe8\xe8.md", "kb/x\u00e9.md"
+        texts = {odd: SECOND + "\nAs it was.\n", other: THIRD, fine: NEAR}
+        self.into_the_index(base, texts)
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "checkout", "--", "kb")
+        self.into_the_index(base, {odd: SECOND})
+        self.git(base, "checkout-index", "-a", "-f")
+        status, _, errors, both = self.hook(base)
+        self.assertEqual(2, status, both)
+        said = in_one_line(errors)
+        self.assertIn("their names are not UTF-8 either", said, both)
+        again, new = said.index("Add them again after it"), said.index("their names are not UTF-8 either")
+        self.assertLess(again, new, both)
+        self.assertIn("kb/x\u00e9.md", said[again:new], both)
+        self.assertNotIn("kb/x\\xe8", said[again:new], both)
+        self.assertIn("kb/x\\xe8\\xe8.md", said[new:], both)
+        for words in ("rename each on the disk and add it in the same commit", "do not call `rm --cached` here"):
+            self.assertIn(words, said[new:], both)
+        self.follow_the_way_out(base, errors)
+        for number, text in enumerate((SECOND, THIRD)):
+            file, = [path for path in (base / "kb").iterdir() if path.is_file()
+                     and path.read_bytes() == text.encode("utf-8")]
+            file.rename(base / "kb" / ("new-%d.md" % number))
+            self.git(base, "add", "kb/new-%d.md" % number)
+        self.follow_the_way_out(base, errors, ("reset", "rm --cached"))
+        self.git(base, "add", fine)
+        self.assertPasses(base, 2)
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.assertEqual([SECOND, THIRD, NEAR], [self.git(base, "show", "HEAD:" + name)
+                                                 for name in ("kb/new-0.md", "kb/new-1.md", fine)])
+        self.assertEqual("", self.git(base, "status", "--porcelain"))
+
     def test_a_text_that_is_not_utf_8_does_not_pass_on_in_silence(self):
         base = self.repository()
         with self.subTest("an answer of git's that is no name"):
@@ -3639,6 +4303,290 @@ class NamesThatGitHands(NamesInAKnowledgeBase):
         self.into_the_index(base, {"kb/second.md": "one\r\ntwo\n"})
         status, output, errors = self.python(base, "-c", ASK_GIT, self.tools, base, "show", ":kb/second.md")
         self.assertEqual((0, "(0, 'one\\ntwo\\n')\n"), (status, output), errors)
+
+
+# Prints what a capture says of topic files whose names cannot be written as UTF-8, by the rules of this system or of
+# those off Windows. The names are made up, and two arguments are enough for the text.
+SAY_WHO_IS_UNNAMED = IMPORT_BOUNDARY + """
+import kb_capture
+if how == "the rules off Windows":
+    sys.platform = "linux"
+print(kb_capture.unnamed_account(["(names)"], "kb"))
+"""
+
+
+class ATopicFileThatNoIndexCanName(NamesInAKnowledgeBase):
+    """Such a file stops every capture, and the message has the line that gives it another name: for PowerShell on
+    Windows, and elsewhere for the shell, with the Python that runs the tool."""
+
+    def said(self, how):
+        status, output, errors = self.python(self.folder, "-c", SAY_WHO_IS_UNNAMED, self.tools, self.folder, how)
+        self.assertEqual(0, status, output + errors)
+        return output
+
+    def test_the_line_for_powershell_is_printed_on_windows_alone(self):
+        off_windows = self.said("the rules off Windows")
+        for words in ("PowerShell", "Get-ChildItem", "surrogate"):
+            self.assertNotIn(words, off_windows)
+        self.assertIn(" -E -B -c ", off_windows)
+        self.assertIn("a topic file whose name is not UTF-8", off_windows)
+        if sys.platform == "win32":
+            self.assertIn("rename it with a tool that lists the folder, for example from the repository root in "
+                          "PowerShell: Get-ChildItem -LiteralPath kb -Recurse | ", self.said(""))
+
+    def refused_for_a_name(self, base):
+        status, output, errors = self.add(base, "topic/claim")
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("REFUSED -- NOTHING was written", errors)
+        return errors
+
+    def rename_as_it_says(self, base, errors):
+        line, = [line.strip() for line in errors.splitlines() if " -E -B -c " in line]
+        status, output, said = self.start(base, "sh", "-c", line)
+        self.assertEqual((0, "", ""), (status, output, said))
+
+    def odd(self, base, name, text):
+        """A file whose name is bytes, below the knowledge base."""
+        full = os.fsencode(str(base)) + b"/" + name
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as file:
+            file.write(text.encode("utf-8"))
+
+    @only_on("linux", "it needs a disk that holds a name which is not UTF-8 as it is")
+    def test_the_line_for_the_shell_renames_the_file_and_the_next_capture_goes_through(self):
+        for committed in (False, True):
+            with self.subTest("committed before" if committed else "not in git"):
+                base = self.instance("committed" if committed else "not-in-git")
+                self.write(base / "kb" / (COMPOSED + ".md"), NEAR)
+                self.write(base / "kb" / "\U0001f600.md", CLAIM % ("A face for a name.", "id: c-face, "))
+                self.all_committed(base)
+                self.odd(base, b"kb/th\xe9.md", SECOND)
+                self.odd(base, b"kb/f\xe9/inside.md", THIRD)
+                if committed:
+                    self.all_committed(base)
+                before = {path: path.read_bytes() for path in (base / "kb" / name for name in (
+                    COMPOSED + ".md", "\U0001f600.md", "index.md", "topic/claim.md"))}
+                errors = self.refused_for_a_name(base)
+                self.rename_as_it_says(base, errors)
+                self.assertEqual(before, {path: path.read_bytes() for path in before})
+                self.assertEqual(SECOND.encode("utf-8"), (base / "kb" / "th_.md").read_bytes())
+                self.assertEqual(THIRD.encode("utf-8"), (base / "kb" / "f_" / "inside.md").read_bytes())
+                lines = lines_of_git(errors)
+                self.assertEqual(['git rm --cached -- "kb/f[^ -~]/inside.md"', 'git rm --cached -- "kb/th[^ -~].md"']
+                                 if committed else [], sorted(lines), errors)
+                self.git(base, "add", "kb/th_.md", "kb/f_/inside.md")
+                for line in lines:
+                    self.git(base, *shlex.split(line)[1:])
+                self.assertEqual(["kb/topic/claim.md"], self.captured(self.add(base, "topic/claim")))
+                self.git(base, "add", "kb/index.md", "kb/topic/claim.md")
+                status, _, _, both = self.hook(base)
+                self.assertEqual(0, status, both)
+
+    @only_on("linux", "it needs a disk that holds a name which is not UTF-8 as it is")
+    def test_of_two_files_that_would_get_one_name_the_second_stays_and_is_named_again(self):
+        base = self.instance()
+        self.odd(base, b"kb/th\xe9.md", SECOND)
+        self.odd(base, b"kb/th\xe8.md", THIRD)
+        self.all_committed(base)
+        errors = self.refused_for_a_name(base)
+        self.assertIn("Of two that would get one name the second stays", in_one_line(errors))
+        self.rename_as_it_says(base, errors)
+        texts = sorted(path.read_bytes() for path in (base / "kb").glob("th*.md"))
+        self.assertEqual(sorted(text.encode("utf-8") for text in (SECOND, THIRD)), texts)
+        self.rename_as_it_says(base, self.refused_for_a_name(base))
+        self.assertEqual(texts, sorted(path.read_bytes() for path in (base / "kb").glob("th*.md")))
+
+
+# Resolves the root of the instance `work`, given as the place, by the rules of this system or of those off Windows.
+THE_ROOT = IMPORT_BOUNDARY + """
+if how == "the rules off Windows":
+    sys.platform = "linux"
+print(kb_boundary.resolve_instance("work", {"work": {"root": places[0], "remote_owner": "made-up",
+                                                     "identity": "made.up@example.invalid"}})[0])
+"""
+
+
+class ARootThatIsNoFullPath(NamesInAKnowledgeBase):
+    """Off Windows a root such as the template's `C:/path/to/...` names no folder. It is quoted as it was written,
+    and not as a place below the current folder."""
+
+    @only_on(("darwin", "linux"), "on Windows the template's root is a full path")
+    def test_the_root_of_the_template_is_quoted_as_it_is_written(self):
+        self.setting("KB_MANIFEST", (ROOT / "plugins" / "aor-kb" / "instances.yml.example").read_bytes().decode("utf-8"))
+        status, output, errors = self.tool(self.folder, "kb_query.py", "--instance", "work")
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("'C:/path/to/your-work-kb-repo'", errors)
+        self.assertIn(str(self.folder / "settings" / SETTINGS["KB_MANIFEST"]), errors)
+        self.assertIn("full path", errors)
+        self.assertNotIn(str(self.folder / "C:"), errors)
+
+    @only_on("win32", "it plays on Windows what the test above asks of the other systems")
+    def test_by_the_rules_off_windows_a_root_is_quoted_as_it_is_written(self):
+        base = self.instance("knowledge")
+        with self.subTest("the rules off Windows"):
+            status, output, errors = self.python(self.folder, "-c", THE_ROOT, self.tools, self.folder,
+                                                 "the rules off Windows", "knowledge")
+            self.assertEqual((2, ""), (status, output), errors)
+            self.assertIn("'knowledge'", errors)
+            self.assertIn(str(self.folder / "settings" / SETTINGS["KB_MANIFEST"]), errors)
+            self.assertIn("full path", errors)
+        with self.subTest("a control: on Windows such a root is taken as before"):
+            status, output, errors = self.python(self.folder, "-c", THE_ROOT, self.tools, self.folder, "", "knowledge")
+            self.assertEqual((0, [str(base)]), (status, output.splitlines()), errors)
+
+
+# Runs a tool in this process, where the system refuses to let one file be written, or fails in another way: `how`
+# is the file's name, or "a full disk at " and the name.
+WHERE_A_WRITE_IS_REFUSED = IMPORT_BOUNDARY + """
+import errno
+import kb_capture, kb_lint
+number = errno.ENOSPC if how.startswith("a full disk at ") else errno.EACCES
+name, write = how.replace("a full disk at ", ""), kb_lint.write_utf8
+def played(path, text):
+    if os.path.basename(str(path)) == name:
+        raise OSError(number, "made up", str(path))
+    write(path, text)
+kb_lint.write_utf8 = played
+sys.argv = places
+sys.exit({"kb_lint.py": kb_lint, "kb_capture.py": kb_capture}[places[0]].main())
+"""
+
+
+class AWriteThatTheSystemRefuses(NamesInAKnowledgeBase):
+    """An agent can be kept from writing outside its project folder. The tool says in one line which file the system
+    refused and whether a claim is on the disk, and ends with exit 1. A file made read-only stands in for such a
+    file."""
+
+    def locked(self, path):
+        """The file may not be written until the test ends."""
+        os.chmod(str(path), stat.S_IREAD)
+        self.addCleanup(os.chmod, str(path), stat.S_IREAD | stat.S_IWRITE)
+        return path
+
+    def assertNotPermitted(self, outcome, path, *words):
+        status, output, errors = outcome
+        said = [line for line in errors.splitlines() if "NOT PERMITTED" in line]
+        self.assertNotIn("Traceback", output + errors)
+        self.assertEqual((1, 1), (status, len(said)), output + errors)
+        self.assertIn("the system refused access to %s" % path, said[0])
+        for wanted in words:
+            self.assertIn(wanted, said[0])
+        return said[0]
+
+    def test_a_topic_file_that_may_not_be_written_leaves_no_claim(self):
+        base = self.instance()
+        claim = self.locked(base / "kb" / "topic" / "claim.md")
+        outcome = self.add(base, "topic/claim")
+        said = self.assertNotPermitted(outcome, claim, "No claim was written.", "the knowledge base's folder")
+        self.assertNotIn("is on the disk", said)
+        self.assertNotIn("wrote", outcome[1])
+        self.assertEqual("", self.git(base, "status", "--porcelain"))
+
+    def test_an_index_that_may_not_be_written_leaves_the_claim_on_the_disk_and_the_line_says_so(self):
+        base = self.instance()
+        index = self.locked(base / "kb" / "index.md")
+        said = self.assertNotPermitted(self.add(base, "topic/claim"), index,
+                                       "The claim is on the disk, in kb/topic/claim.md. Do not capture it again, it would "
+                                       "stand there twice.", "Not done: ", "the index, which the next capture makes anew",
+                                       "git -C %s status --porcelain" % base)
+        self.assertNotIn("No claim was written", said)
+        self.assertNotIn("`kb-lint fix`", said)
+        self.assertIn("Captured.", (base / "kb" / "topic" / "claim.md").read_bytes().decode("utf-8"))
+
+    def test_a_linked_file_that_may_not_be_written_leaves_the_link_and_the_index_undone(self):
+        base = self.instance()
+        self.write(base / "kb" / "second.md", SECOND)
+        self.all_committed(base)
+        second = self.locked(base / "kb" / "second.md")
+        self.assertNotPermitted(self.add(base, "topic/claim", "supersedes=c-secd"), second,
+                                "The claim is on the disk, in kb/topic/claim.md.", "`kb-lint fix`",
+                                "the index, which the next capture makes anew")
+        self.assertEqual(SECOND.encode("utf-8"), second.read_bytes())
+
+    def test_a_reconfirmed_claim_that_may_not_be_written_and_one_whose_link_may_not(self):
+        base = self.instance()
+        claim = self.write(base / "kb" / "topic" / "claim.md",
+                           CLAIM % ("It follows another.", "id: c-ownn, supersedes: c-secd, "))
+        second = self.write(base / "kb" / "second.md", SECOND)
+        self.all_committed(base)
+        with self.subTest("the claim itself"):
+            self.locked(claim)
+            before = claim.read_bytes()
+            outcome = self.python(self.folder, "-c", RECONFIRM, self.tools, self.folder, "", base, "c-ownn")
+            self.assertNotPermitted(outcome, claim, "No claim was written.")
+            self.assertEqual(before, claim.read_bytes())
+            os.chmod(str(claim), stat.S_IREAD | stat.S_IWRITE)
+        with self.subTest("the link in another file"):
+            self.locked(second)
+            outcome = self.python(self.folder, "-c", RECONFIRM, self.tools, self.folder, "", base, "c-ownn")
+            said = self.assertNotPermitted(outcome, second, "The claim is on the disk, in kb/topic/claim.md",
+                                           "Do not reconfirm it again", "`kb-lint fix`")
+            self.assertNotIn("the index", said)
+            self.assertNotIn(before, claim.read_bytes())
+
+    def test_a_list_or_a_registry_that_may_not_be_written_registers_nothing(self):
+        folder = self.folder / "office"
+        folder.mkdir()
+        for name, command in (("KB_WORKPATHS", ("register-work-path", "--path", folder)),
+                              ("KB_WORKSPACES", ("register-workspace", "--choice", "work"))):
+            with self.subTest(command[0]):
+                self.setting(name, "")
+                file = self.locked(self.folder / "settings" / SETTINGS[name])
+                self.assertNotPermitted(self.tool(folder, "kb_capture.py", *command, "--operator-confirm"), file,
+                                        "Nothing was registered.", "the settings folder")
+                self.assertEqual(b"", file.read_bytes())
+
+    def test_init_says_which_of_its_files_it_has_made(self):
+        for refused, words in (("instances.yml", "init has made none of its three files."),
+                               ("workspaces.jsonl", "init has made instances.yml of its three files.")):
+            with self.subTest(refused):
+                root = self.folder / ("without-" + refused)
+                outcome = self.python(self.folder, "-c", WHERE_A_WRITE_IS_REFUSED, self.tools, self.folder, refused,
+                                      "kb_capture.py", "init", "--root", root)
+                self.assertNotPermitted(outcome, root / refused, words, "the settings folder")
+
+    def test_a_fix_says_which_files_it_has_written_so_far(self):
+        base = self.repository()
+        first = self.write(base / "kb" / "a.md", OWN_WITHOUT_ID)
+        second = self.locked(self.write(base / "kb" / "b.md", OWN_WITHOUT_ID))
+        self.assertNotPermitted(self.tool(base, "kb_lint.py", "fix"), second, "Written so far: kb/a.md.")
+        self.assertIn("{id: c-", first.read_bytes().decode("utf-8"))
+        self.assertNotPermitted(self.tool(base, "kb_lint.py", "fix"), second, "Nothing was written.")
+
+    def test_another_fault_of_the_system_ends_as_before(self):
+        """A control: what is not a refusal is not called one, so that a fault of the tool stays in sight."""
+        for tool in ("kb_capture.py init", "kb_lint.py fix"):
+            with self.subTest(tool):
+                name = "instances.yml" if "init" in tool else "a.md"
+                base = self.repository(tool.split()[1])
+                self.write(base / "kb" / "a.md", OWN_WITHOUT_ID)
+                more = ["--root", self.folder / "new-settings"] if "init" in tool else []
+                status, output, errors = self.python(base, "-c", WHERE_A_WRITE_IS_REFUSED, self.tools, self.folder,
+                                                     "a full disk at " + name, *tool.split(), *more)
+                self.assertEqual(1, status, output + errors)
+                self.assertIn("Traceback", errors)
+                self.assertNotIn("NOT PERMITTED", errors)
+
+
+class WhatIsSaidOfTheSystems(unittest.TestCase):
+    """The plugin's texts name one and the same systems."""
+
+    def test_the_marketplace_and_the_plugin_end_in_the_same_sentence_about_the_systems(self):
+        marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_bytes().decode("utf-8"))
+        entry, = [one for one in marketplace["plugins"] if one["name"] == "aor-kb"]
+        plugin = json.loads((ROOT / "plugins" / "aor-kb" / ".claude-plugin" / "plugin.json").read_bytes().decode("utf-8"))
+        ours, theirs = (re.split(r"(?<=\.) ", one["description"])[-1] for one in (plugin, entry))
+        self.assertIn("Windows", ours)
+        self.assertEqual(ours, theirs)
+
+    def test_the_three_skills_say_the_same_of_the_systems(self):
+        lines = []
+        for name in ("aor-kb-capture", "aor-kb-query", "aor-kb-setup"):
+            page = (ROOT / "plugins" / "aor-kb" / "skills" / name / "SKILL.md").read_bytes().decode("utf-8")
+            lines += [line for line in page.splitlines() if line.startswith("compatibility: ")]
+        self.assertEqual(3, len(lines))
+        self.assertEqual(1, len(set(lines)), "\n".join(lines))
+        self.assertIn("Windows", lines[0])
 
 
 class Result(unittest.TextTestResult):
