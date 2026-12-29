@@ -348,16 +348,18 @@ class InAFolderOfItsOwn(unittest.TestCase):
         self.write(base / "kb" / "topic" / "claim.md", OWN)
         return base
 
-    def link(self, link, target):
+    def link(self, link, target, written=False):
         """Make a link to a folder: a junction on Windows, a symbolic link elsewhere. It is removed, itself
         and not what it leads to, before the temporary folder is, and what it leads to must then still be
         there. A junction is removed as a folder is and a symbolic link as a file is; neither call goes
-        through the link."""
+        through the link. With `written`, the test itself puts files into that folder, and what it holds is
+        noted when the link is about to go."""
         before = names(target)
 
         def remove():
+            held = names(target) if written else before
             (os.rmdir if sys.platform == "win32" else os.unlink)(link)
-            self.assertEqual(before, names(target), "removing the link changed the folder it led to")
+            self.assertEqual(held, names(target), "removing the link changed the folder it led to")
         if sys.platform == "win32":
             import _winapi
             _winapi.CreateJunction(str(target), str(link))
@@ -652,9 +654,16 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
         self.assertStopsAtLine(2, outcome)
         self.assertIn("rename it", outcome[2])
         self.assertIn("nearest folder above", outcome[2])
+        for words in ("its new name", "knowledge base", "gone for good", "every command that reads this list"):
+            with self.subTest("the message", words=words):
+                self.assertIn(words, outcome[2])
         with self.subTest("the way out"):
             self.list(str(self.elsewhere), str(folder.parent))
             self.assertEqual(["blocked"], self.answers(folder))
+        with self.subTest("the first way out"):
+            renamed = folder.rename(folder.with_name("bl\u00e5"))
+            self.list(str(self.elsewhere), str(renamed))
+            self.assertEqual(["blocked", "not blocked"], self.answers(renamed, renamed.parent))
 
     @only_on("win32", "elsewhere a colon can stand in the name of a folder, so such a line is a full path there")
     def test_on_windows_two_folders_on_one_line_stop_the_tool(self):
@@ -801,6 +810,17 @@ class TheListOfWorkFolders(InAFolderOfItsOwn):
                 self.assertIn("register-work-path REFUSED", errors)
                 self.assertIn(ascii(str(declared)), errors)
                 self.assertEqual(before, listed.read_bytes())
+
+    def test_a_folder_whose_letter_was_lost_in_the_typing_is_refused_with_the_word_to_type_it_again(self):
+        """No folder has the name that arrived, so to rename one is not the first thing to do."""
+        (self.folder / "bl\u00e5").mkdir()
+        status, output, errors = self.tool(self.folder, "kb_capture.py", "register-work-path", "--path",
+                                           self.folder / "bl\ufffd", "--operator-confirm")
+        self.assertEqual(2, status, output + errors)
+        self.assertEqual(1, len(errors.splitlines()), errors)
+        self.assertRegex(errors, "type its name again.*rename the folder.*new name.*nearest folder above.*"
+                                 "knowledge base")
+        self.assertFalse((self.folder / "settings" / SETTINGS["KB_WORKPATHS"]).exists())
 
     def test_blanks_behind_a_line_do_not_hide_the_folder_and_a_comment_with_a_folder_on_its_end_stays_one(self):
         """The folders are not there: Windows finds one that is there in spite of a blank behind its name, and
@@ -1901,6 +1921,9 @@ class WhoMayReadTheSettings(InAFolderOfItsOwn):
 # "strasse" by "stra\u00dfe". "A listing without" a name leaves that name out of what the tools see of a folder; the
 # test has made it as a second name of a file (a hard link). A folder can have no such second name, so for "a folder
 # also called" a name, os.lstat gives for that name what it gives for "strasse", and nothing else is played.
+# "A folder of two names" really opens by the second one too: the test has made a link of that name, the listing
+# leaves it out, and os.lstat gives for it what it gives for the first name, so that nothing tells that it is a link.
+# To "a listing without" a name can be added that the disk gives no numbers, or no answer for one more file.
 AS_TYPED = IMPORT_BOUNDARY + r"""
 import kb_capture, kb_lint, kb_query
 if how == "letters as typed":
@@ -1934,9 +1957,30 @@ if how == "letters as typed":
             return self.parts[:len(its)] == its
     kb_lint.Path = kb_capture.Path = kb_query.Path = kb_boundary.Path = Spelled
 elif how.startswith("a listing without "):
-    hidden, listed, walked = how[len("a listing without "):], os.listdir, kb_lint.topic_files
+    hidden, _, besides = how[len("a listing without "):].partition(", and ")
+    listed, walked, lstat_of = os.listdir, kb_lint.topic_files, os.lstat
     os.listdir = lambda *folder: [name for name in listed(*folder) if name != hidden]
     kb_lint.topic_files = lambda folder: [file for file in walked(folder) if file.name != hidden]
+    class WithoutANumber:
+        st_ino = 0
+        def __init__(self, real):
+            self.real = real
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+    def played(path, **named):
+        if besides == "no answer for " + os.path.basename(os.fspath(path)):
+            raise OSError("made up: the system does not say")
+        found = lstat_of(path, **named)
+        return WithoutANumber(found) if besides == "no numbers" else found
+    os.lstat = played
+elif how.startswith("a folder of two names: "):
+    shown, hidden = how[len("a folder of two names: "):].split(" and ")
+    listed, walked, lstat_of = os.listdir, kb_lint.topic_files, os.lstat
+    os.listdir = lambda *folder: [name for name in listed(*folder) if name != hidden]
+    kb_lint.topic_files = lambda folder: [file for file in walked(folder)
+                                          if hidden not in file.relative_to(folder).parts]
+    os.lstat = lambda path, **named: lstat_of(
+        os.sep.join(shown if part == hidden else part for part in os.fspath(path).split(os.sep)), **named)
 elif how.startswith("a folder also called "):
     also, os_lstat = how[len("a folder also called "):], os.lstat
     os.lstat = lambda path, **named: os_lstat(
@@ -2035,6 +2079,7 @@ TELLS_A_SHARP_S = ("it needs a disk on which \"strasse\" and \"stra\u00dfe\" are
                    "GitHub's Macs with macOS 15 and 26 showed")
 TAKES_A_SHARP_S = "it needs a disk that takes \"strasse\" and \"stra\u00dfe\" as one name, as a Mac's does"
 PLAYS_A_SHARP_S = "it plays on the other systems what the test before it asks of a Mac"
+SHORT_NAMES = "short names (8.3) are Windows' own"
 TELLS_ACCENTS_APART = ("it needs a disk on which a name with an accent written in two ways is two names; a Mac's "
                        "takes them as one")
 
@@ -2070,8 +2115,9 @@ class NamesInAKnowledgeBase(InAFolderOfItsOwn):
         return done.stdout.strip()
 
     def into_the_index(self, base, files, mode=b"100644"):
-        """Put files into git's index by name, which may be bytes, and leave the disk alone."""
-        lines = [mode + b" " + self.git_given(base, text.encode("utf-8"), "hash-object", "-w", "--stdin") + b"\t"
+        """Put files into git's index by name, which may be bytes, as the text may, and leave the disk alone."""
+        lines = [mode + b" " + self.git_given(base, text if isinstance(text, bytes) else text.encode("utf-8"),
+                                              "hash-object", "-w", "--stdin") + b"\t"
                  + (name if isinstance(name, bytes) else name.encode("utf-8")) + b"\0" for name, text in files.items()]
         self.git_given(base, b"".join(lines), "update-index", "-z", "--index-info")
 
@@ -2531,6 +2577,204 @@ class ATopicTheDiskOpensByAnotherName(NamesInAKnowledgeBase):
         self.assertEqual(SECOND.encode("utf-8"), file.read_bytes())
 
 
+    def test_where_one_of_two_files_that_may_be_meant_cannot_be_asked_none_is_picked(self):
+        """The same hard link. The system does not say of other.md which file it is."""
+        base = self.instance()
+        file = self.write(base / "kb" / (self.PLAIN + ".md"), SECOND)
+        os.link(str(file), str(base / "kb" / "other.md"))
+        self.all_committed(base)
+        self.second_name(file, self.SHARP + ".md")
+        status, output, errors = self.add(base, self.SHARP, how="a listing without %s.md, and no answer for other.md"
+                                                                % self.SHARP)
+        self.assertEqual(1, status, output + errors)
+        self.assertIn("REFUSED -- NOTHING was written to kb/%s.md." % self.SHARP, errors)
+
+    def test_on_a_disk_without_numbers_a_name_that_no_listing_shows_stays_as_it_was_typed(self):
+        """Two files, of which the listing shows one. Every number is 0, so by the numbers they would be one."""
+        base = self.instance()
+        other = self.write(base / "kb" / "single" / "other.md", SECOND)
+        self.write(base / "kb" / "single" / (self.SHARP + ".md"), THIRD)
+        self.all_committed(base)
+        outcome = self.add(base, "single/" + self.SHARP, how="a listing without %s.md, and no numbers" % self.SHARP)
+        self.assertEqual(["kb/single/%s.md" % self.SHARP], self.captured(outcome))
+        self.assertEqual(SECOND.encode("utf-8"), other.read_bytes())
+
+    def test_a_linked_folder_typed_by_the_other_name_is_not_taken_for_the_one_it_leads_to(self):
+        base = self.instance()
+        old = self.write(base / "kb" / "other" / "old.md", SECOND)
+        self.all_committed(base)
+        link = self.link(base / "kb" / self.PLAIN, old.parent, written=True)
+        how = ""
+        if sys.platform == "darwin":
+            self.assertTrue(link.with_name(self.SHARP).exists(), "this disk tells the two names apart, so the test "
+                                                                 "cannot show what it is for")
+        else:
+            self.link(link.with_name(self.SHARP), old.parent, written=True)
+            how = "a folder of two names: %s and %s" % (self.PLAIN, self.SHARP)
+        self.assertEqual(["kb/strasse/new.md"], self.captured(self.add(base, self.SHARP + "/new", how=how)))
+
+    def test_a_capture_does_not_go_into_a_reserved_file_that_the_disk_opens_by_another_name(self):
+        base = self.instance()
+        config = base / ".kb-lint.yml"
+        self.write(config, config.read_bytes().decode("utf-8").replace("\nreserved_files: [index.md, log.md]",
+                                                                       "\nreserved_files: [index.md, strasse.md]"))
+        reserved = self.write(base / "kb" / (self.PLAIN + ".md"), "# Made up\n")
+        self.all_committed(base)
+        before = (base / "kb" / "index.md").read_bytes()
+        status, output, errors = self.add(base, self.SHARP, how=self.second_name(reserved, self.SHARP + ".md"))
+        self.assertEqual(2, status, output + errors)
+        self.assertIn("reserved file 'strasse.md'", errors)
+        self.assertEqual((b"# Made up\n", before), (reserved.read_bytes(), (base / "kb" / "index.md").read_bytes()))
+
+
+class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
+    """The config names the claims folder by a name that the disk opens and does not list, and git may hold the
+    folder under either name, or under both. On a Mac this is asked of the disk itself, on Windows also of a short
+    name (8.3) where the disk gives one. Elsewhere the second name is a link that no listing shows; git cannot be
+    asked to stage a file behind it, so there the text is put into its index under the name."""
+
+    PLAIN, SHARP = "strasse", "stra\u00dfe"
+
+    def laid_out(self, way, state, name):
+        """A knowledge base, all committed, whose claims folder git holds under the names `state` has: "typed",
+        "listed" or both. Returns it with the two names and what the tool's process has to play."""
+        base = self.instance(name)
+        shown = "knowledge-claims" if way == "short" else self.PLAIN
+        (base / "kb").rename(base / shown)
+        typed, how = self.SHARP, ""
+        if way == "short":
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1000)
+            ctypes.windll.kernel32.GetShortPathNameW(str(base / shown), buffer, 1000)
+            typed = Path(buffer.value).name
+            if typed.lower() in ("", shown):
+                DECLARED.append(self.id())
+                self.skipTest("this disk gives no short names")
+        elif way == "a Mac's":
+            self.assertTrue((base / typed).exists(), "this disk tells the two names apart, so the test cannot show "
+                                                     "what it is for")
+        else:
+            self.link(base / typed, base / shown, written=True)
+            how = "a folder of two names: %s and %s" % (shown, typed)
+        config = base / ".kb-lint.yml"
+        self.write(config, config.read_bytes().decode("utf-8").replace("\nkb_path: kb/", "\nkb_path: %s/" % typed))
+        self.git(base, "rm", "-q", "-r", "--cached", "kb")
+        self.git(base, "add", ".kb-lint.yml")
+        for folder in ([typed] if "typed" in state else []) + ([shown] if "listed" in state else []):
+            self.into_the_index(base, {"%s/%s" % (folder, one): (base / shown / one).read_bytes()
+                                       for one in ("index.md", "topic/claim.md")})
+        self.git(base, "commit", "-q", "-m", "made up")
+        return base, typed, shown, how
+
+    def stage(self, base, name, how):
+        if how:
+            self.into_the_index(base, {name: (base / name).read_bytes()})
+        else:
+            self.git(base, "--literal-pathspecs", "add", "--", name)
+
+    def run_tool(self, base, how, *args):
+        status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, *args)
+        self.assertNotIn("Traceback", errors)
+        return status, output, output + errors
+
+    def assertJudges(self, base, how, name, text, passes):
+        """The hook's answer to this text, staged as a new file of this name."""
+        self.write(base / name, text)
+        self.stage(base, name, how)
+        for command in ("check", "fix"):
+            status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
+            self.assertEqual(0 if passes else 1, status, both)
+            self.assertIn("OK: 1 files - 1 claims" if passes else "nokind", output, both)
+
+    def assertCapturedOnce(self, base, how, folder):
+        """A capture prints the names git has, and git holds each file once when they are staged."""
+        before = self.in_the_index(base)
+        outcome = self.add(base, "topic/claim", how=how)
+        self.assertEqual(["%s/topic/claim.md" % folder], self.captured(outcome))
+        printed = re.findall(r"(?m)^refreshed (\S+)$", outcome[1])
+        self.assertEqual(["%s/index.md" % folder], printed)
+        for name in printed + ["%s/topic/claim.md" % folder]:
+            self.stage(base, name, how)
+        self.assertEqual(before, self.in_the_index(base))
+        self.assertIn("Captured.", self.git(base, "show", ":%s/topic/claim.md" % folder))
+
+    def git_has_the_typed_name(self, way):
+        base, typed, _shown, how = self.laid_out(way, "typed", "typed")
+        with self.subTest("a sound staged text"):
+            self.assertJudges(base, how, typed + "/second.md", SECOND, True)
+        with self.subTest("an unsound one"):
+            self.assertJudges(base, how, typed + "/second.md", UNSOUND, False)
+        self.git(base, "rm", "-q", "--cached", "--", typed + "/second.md")
+        (base / typed / "second.md").unlink()
+        with self.subTest("a capture"):
+            self.assertCapturedOnce(base, how, typed)
+        with self.subTest("--as-of"):
+            status, output, both = self.run_tool(base, how, "kb_query.py", "--as-of", "2099-01-01")
+            self.assertEqual((0, ["c-ownn"]), (status, served(output)), both)
+        with self.subTest("the whole folder, by each of its names"):
+            for name in (typed, _shown, "."):
+                status, _output, both = self.run_tool(base, how, "kb_lint.py", "check", name)
+                self.assertEqual(0, status, both)
+
+    def git_has_the_listed_name(self, way):
+        base, typed, shown, how = self.laid_out(way, "listed", "listed")
+        with self.subTest("a sound staged text"):
+            self.assertJudges(base, how, shown + "/second.md", SECOND, True)
+        with self.subTest("an unsound one"):
+            self.assertJudges(base, how, shown + "/second.md", UNSOUND, False)
+        self.git(base, "rm", "-q", "--cached", "--", shown + "/second.md")
+        (base / shown / "second.md").unlink()
+        with self.subTest("a capture"):
+            self.assertCapturedOnce(base, how, shown)
+        with self.subTest("without a repository"):
+            (base / ".git").rename(base / "no-repository")
+            status, output, both = self.run_tool(base, how, "kb_query.py")
+            self.assertEqual(0, status, both)
+            self.assertIn("c-ownn", served(output), both)
+
+    def git_has_both_names(self, way):
+        for which in ("typed", "listed"):
+            with self.subTest("an unsound text staged under the %s name" % which):
+                base, typed, shown, how = self.laid_out(way, "typed and listed", which)
+                self.assertJudges(base, how, "%s/second.md" % (typed if which == "typed" else shown), UNSOUND, False)
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_the_claims_folder_goes_by_the_typed_name_where_git_has_that_alone(self):
+        self.git_has_the_typed_name("a Mac's")
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_the_claims_folder_goes_by_the_typed_name_where_git_has_that_alone(self):
+        self.git_has_the_typed_name("played")
+
+    @only_on("win32", SHORT_NAMES)
+    def test_a_claims_folder_typed_by_its_short_name_goes_by_that_where_git_has_it_alone(self):
+        self.git_has_the_typed_name("short")
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_the_claims_folder_goes_by_the_listed_name_where_git_has_that_or_neither(self):
+        self.git_has_the_listed_name("a Mac's")
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_the_claims_folder_goes_by_the_listed_name_where_git_has_that_or_neither(self):
+        self.git_has_the_listed_name("played")
+
+    @only_on("win32", SHORT_NAMES)
+    def test_a_claims_folder_typed_by_its_short_name_goes_by_the_listed_one_where_git_has_that_or_neither(self):
+        self.git_has_the_listed_name("short")
+
+    @only_on("darwin", TAKES_A_SHARP_S)
+    def test_on_a_mac_a_commit_hook_judges_the_claims_folder_under_both_names_where_git_has_both(self):
+        self.git_has_both_names("a Mac's")
+
+    @only_on(("win32", "linux"), PLAYS_A_SHARP_S)
+    def test_as_on_a_mac_a_commit_hook_judges_the_claims_folder_under_both_names_where_git_has_both(self):
+        self.git_has_both_names("played")
+
+    @only_on("win32", SHORT_NAMES)
+    def test_a_commit_hook_judges_the_claims_folder_under_its_short_name_too_where_git_has_both(self):
+        self.git_has_both_names("short")
+
+
 class AKnowledgeBaseNamedToACommand(NamesInAKnowledgeBase):
     """register-work-path and verify-boundary, given a folder in other capitals than the disk has."""
 
@@ -2925,6 +3169,20 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
                 self.write(base / ".gitattributes", "kb/linked.md filter=refuses\n")
                 self.git(base, "add", ".gitattributes")
                 self.into_the_index(base, {"kb/linked.md": "topic/claim.md"}, mode=b"120000")
+                self.git(base, "commit", "-q", "-m", "made up")
+                self.write(base / "kb" / "second.md", text)
+                self.git(base, "add", "kb/second.md")
+                if passes:
+                    self.assertPasses(base, 1)
+                else:
+                    self.assertRefusesTheUnsoundText(base)
+
+    def test_a_link_whose_text_is_not_utf_8_does_not_end_a_commit_hook(self):
+        """It leads to a name that an old system wrote. It was committed earlier, and it holds no claims."""
+        for text, passes in ((SECOND, True), (UNSOUND, False)):
+            with self.subTest("sound" if passes else "unsound"):
+                base = self.repository("sound" if passes else "unsound")
+                self.into_the_index(base, {"kb/linked.md": b"topic/caf\xe9.md"}, mode=b"120000")
                 self.git(base, "commit", "-q", "-m", "made up")
                 self.write(base / "kb" / "second.md", text)
                 self.git(base, "add", "kb/second.md")
