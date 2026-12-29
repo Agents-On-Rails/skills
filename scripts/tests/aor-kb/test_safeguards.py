@@ -3155,6 +3155,16 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
         else:
             self.git(base, "--literal-pathspecs", "add", "--", name)
 
+    def unstage(self, base, name):
+        """Take a file that is staged as it lies on the disk out of git's index, and leave the disk alone. `git rm`
+        without -f asks the disk whether the two texts are the same. On Linux, where a symbolic link plays the folder's
+        second name, it said that they are not, and a run was red here. So that is asked here, and git is told to go on."""
+        on_the_disk = (base / name).read_bytes()
+        self.assertEqual(on_the_disk.decode("utf-8"), self.git(base, "show", ":" + name))
+        self.git(base, "rm", "-q", "--cached", "-f", "--", name)
+        self.assertNotIn(name.encode("utf-8"), self.in_the_index(base))
+        self.assertEqual(on_the_disk, (base / name).read_bytes())
+
     def run_tool(self, base, how, *args):
         status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, *args)
         self.assertNotIn("Traceback", errors)
@@ -3187,7 +3197,7 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
             self.assertJudges(base, how, typed + "/second.md", SECOND, True)
         with self.subTest("an unsound one"):
             self.assertJudges(base, how, typed + "/second.md", UNSOUND, False)
-        self.git(base, "rm", "-q", "--cached", "--", typed + "/second.md")
+        self.unstage(base, typed + "/second.md")
         (base / typed / "second.md").unlink()
         with self.subTest("a capture"):
             self.assertCapturedOnce(base, how, typed)
@@ -3205,7 +3215,7 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
             self.assertJudges(base, how, shown + "/second.md", SECOND, True)
         with self.subTest("an unsound one"):
             self.assertJudges(base, how, shown + "/second.md", UNSOUND, False)
-        self.git(base, "rm", "-q", "--cached", "--", shown + "/second.md")
+        self.unstage(base, shown + "/second.md")
         (base / shown / "second.md").unlink()
         with self.subTest("a capture"):
             self.assertCapturedOnce(base, how, shown)
@@ -3223,26 +3233,32 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
 
     def git_has_one_file_twice(self, way):
         """One file on the disk, and its claim in git under both names. The claim stays as it is, and the name that
-        the disk does not list goes."""
-        base, typed, shown, how = self.laid_out(way, "typed and listed", "twice")
-        text = OWN + "\nMore.\n"
-        gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
-        self.write(base / kept, text)
-        for name in (kept, gone):
-            self.stage(base, name, how)
-        for command in ("check", "fix"):
-            status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
-            self.assertEqual(1, status, both)
-            self.assertIn("git holds this one file under two names, %s and %s" % (kept, gone), output, both)
-            self.assertNotIn("remove the `id:`", output, both)
-        line, = set(re.findall(r"`(git [^`]+)`", output))
-        self.assertEqual('git --literal-pathspecs rm --cached -- "%s"' % gone, line)
-        self.git(base, *shlex.split(line)[1:])
-        status, output, both = self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")
-        self.assertEqual(0, status, both)
-        self.git(base, "commit", "-q", "-m", "made up")
-        self.assertEqual(text, self.git(base, "show", "HEAD:" + kept))
-        self.assertNotIn(gone.encode("utf-8"), self.in_the_index(base))
+        the disk does not list goes, by the line as it is printed. The change is staged under the listed name, and then
+        under both. The second is not asked on Linux: git is expected to refuse the line there, for a text that is new
+        under a name which a symbolic link plays (unstage). No link plays the name where a disk really has two."""
+        for number, staged in enumerate((["listed"], ["listed", "typed"])):
+            if len(staged) == 2 and this_system() == "linux":
+                continue
+            with self.subTest("staged under the %s name" % " and the ".join(staged)):
+                base, typed, shown, how = self.laid_out(way, "typed and listed", "twice-%d" % number)
+                text = OWN + "\nMore.\n"
+                gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
+                self.write(base / kept, text)
+                for name in [kept, gone][:len(staged)]:
+                    self.stage(base, name, how)
+                for command in ("check", "fix"):
+                    status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
+                    self.assertEqual(1, status, both)
+                    self.assertIn("git holds this one file under two names, %s and %s" % (kept, gone), output, both)
+                    self.assertNotIn("remove the `id:`", output, both)
+                line, = set(re.findall(r"`(git [^`]+)`", output))
+                self.assertEqual('git --literal-pathspecs rm --cached -- "%s"' % gone, line)
+                self.git(base, *shlex.split(line)[1:])
+                status, output, both = self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")
+                self.assertEqual(0, status, both)
+                self.git(base, "commit", "-q", "-m", "made up")
+                self.assertEqual(text, self.git(base, "show", "HEAD:" + kept))
+                self.assertNotIn(gone.encode("utf-8"), self.in_the_index(base))
 
     @only_on("darwin", TAKES_A_SHARP_S)
     def test_on_a_mac_one_file_that_git_holds_under_both_names_of_the_folder_keeps_its_claim(self):
