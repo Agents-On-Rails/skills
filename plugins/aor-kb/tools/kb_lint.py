@@ -197,10 +197,10 @@ def _the_same(names, name, folder):
 
 def _opened_by(folder, name):
     """The one entry of `folder` that the disk opens by `name`, which no entry has as its name, or None. A disk can
-    take more names as one than name_key does: a Mac's opens `strasse` by `straße`. The entry is known by its number
-    on the disk, asked of the name itself, so that a link is not taken for what it leads to. Where two entries are
-    that file, or one cannot be asked and may be it too, or the disk gives no numbers, nothing tells which one was
-    meant."""
+    take more names as one than name_key does: a Mac's commonly opens `strasse` by `straße`. The entry is known by
+    its number on the disk, asked of the name itself, so that a link is not taken for what it leads to. Where two
+    entries are that file, or one cannot be asked and may be it too, or the disk gives no numbers, nothing tells which
+    one was meant."""
     try:
         asked = os.lstat(os.path.join(str(folder), name))
     except (OSError, ValueError):
@@ -909,11 +909,15 @@ def dup_id_hint(cfg, one, other):
     for listed, second in ((one, other), (other, one)):
         rest = below(typed, second) if typed else None
         if rest and rest == below(cfg["kb_path"], listed):
-            line = git_line("git --literal-pathspecs rm --cached", second, "<that name>")[0].strip()
+            command, name = "git --literal-pathspecs rm --cached", in_quotes(second)
+            line = (f"`{command} -- {name}`" if name and "`" not in name else
+                    f"`{command}`, then ` -- ` and the name, which is "
+                    + " and ".join(f"{form} in {shell}" for shell, form in for_each_shell(second)))
             return (f"git holds this one file under two names, {shown(listed)} and {shown(second)}, and the disk does "
                     "not list the second. The claim stays as it is: in the folder that holds .kb-lint.yml, take that "
-                    f"name out of git with `{line}`, stage the file under the first name if you changed it (git add), "
-                    "then commit again")
+                    f"name out of git with {line}. If git refuses that because of its staged content, put -f behind "
+                    "--cached: the disk stays as it is. If git still calls the first name changed after that (git "
+                    "status), stage it (git add). Then commit again")
     return DUP_ID_HINT
 
 
@@ -1190,18 +1194,72 @@ def whole_or_1(status, under_hook=False):
 
 def said(words):
     """A text for say_on_stderr, as lines of one width. No line but the first begins with the word git, so that none
-    looks like one to be called."""
-    lines = textwrap.wrap(words.replace(" git ", "\0git "), 74, break_long_words=False, break_on_hyphens=False)
+    looks like one to be called, and a command between backticks stays on one line."""
+    words = re.sub("`[^`]+`", lambda found: found.group().replace(" ", "\0"), words).replace(" git ", "\0git ")
+    lines = textwrap.wrap(words, 74, break_long_words=False, break_on_hyphens=False)
     return [line.replace("\0", " ") for line in lines]
 
 
-def git_line(command, name, stands="<place>"):
-    """The lines that show a command of git's with this name behind it, ready to be copied. A shell can change a name
-    with one of a few signs in it, even between double quotes, and a name can hold what does not print: then the
-    command has `stands` in the place of the name, and the name stands beside it."""
-    if name.isprintable() and is_utf_8(name) and not set(name) & set('"$`\\!'):
-        return [f'    {command} -- "{name}"']
-    return [f'    {command} -- "{stands}"', f"    ({stands} is {shown(name)})"]
+# What PowerShell takes for a single quote and for a double one.
+SINGLE_QUOTES, DOUBLE_QUOTES = "'\u2018\u2019\u201a\u201b", '"\u201c\u201d\u201e'
+
+
+def as_git_reads(name):
+    """The name as it reaches git from Git Bash. That shell takes what follows `=/` for a place of its own and puts its
+    folder in front; git on Windows takes `\\` as `/`."""
+    return name.replace("=/", "=\\") if sys.platform == "win32" else name
+
+
+def in_quotes(name):
+    """The name between quotes that carry it to git unchanged in Git Bash, in PowerShell 7 and in the shells of other
+    systems, or None where no quotes do, or where it holds what does not show."""
+    if not (name.isprintable() and is_utf_8(name)):
+        return None
+    name = as_git_reads(name)
+    if not set(name) & set("$`!\\" + DOUBLE_QUOTES):
+        return f'"{name}"'
+    return None if set(name) & set(SINGLE_QUOTES) else f"'{name}'"
+
+
+def for_each_shell(name):
+    """[(a shell, the name as it has to be written there)], for a name that in_quotes has none for."""
+    name, plain = as_git_reads(name), name.isprintable() and is_utf_8(name)
+    if plain:
+        bash = "'" + name.replace("'", "'\\''") + "'"
+        powershell = "'" + re.sub(f"([{SINGLE_QUOTES}])", r"\1\1", name) + "'"
+    else:       # a character that does not show, by its number
+        bash = "$'" + "".join(
+            "\\" + ch if ch in "'\\" else ch if ch.isprintable() else
+            "".join(f"\\x{byte:02x}" for byte in ch.encode("utf-8", "surrogateescape")) for ch in name) + "'"
+        powershell = '"' + "".join("`" + ch if ch in "$`" + DOUBLE_QUOTES else ch if ch.isprintable() else
+                                   f"`u{{{ord(ch):x}}}" for ch in name) + '"'
+    return [("Git Bash" if sys.platform == "win32" else "a POSIX shell", bash)] + (
+        [("PowerShell", powershell)] if is_utf_8(name) else [])
+
+
+def git_lines(commands, name):
+    """The lines that show each of these commands of git's with this name behind it, ready to be copied. Each acts on
+    exactly this name in Git Bash and in PowerShell. Where no quotes do that, no line is shown, but why, and how the
+    name is written in each of the two. No command line on Windows can carry a name that is not UTF-8: it gets a
+    pattern (as_a_pattern), but for `update-index`, which takes none."""
+    quoted = in_quotes(name)
+    if quoted:
+        return [f"    {command} -- {quoted}" for command in commands]
+    if not is_utf_8(name) and "update-index" not in commands[0]:
+        each = " and then ".join(f'`{command.replace(" --literal-pathspecs", "")} -- "{as_a_pattern(name)[0]}"`'
+                                 for command in commands)
+        return said(f"No line is printed for {shown(name)}, whose name is not UTF-8. Call {each} for it: each [^ -~] "
+                    "stands for one byte that cannot be typed, so look first whether another file fits that too.")
+    why = "holds what does not show" if not name.isprintable() else (
+        "has signs that no quotes carry unchanged through Git Bash and PowerShell alike")
+    return [*said(f"No line is printed for {shown(name)}, because that name {why}. Call "
+                  + " and then ".join(f"`{command}`" for command in commands)
+                  + " for it yourself, with ` -- ` and the name behind it. The name is written so:"),
+            *(f"    in {shell}: {form}" for shell, form in for_each_shell(name))]
+
+
+HOW_TO_QUOTE = ("Put a name that holds a $, a backtick, a ! or a curly double quote between single quotes, since a "
+                "shell can change it between double ones; one with an apostrophe stays between the double ones.")
 
 
 def is_a_link(path):
@@ -1243,7 +1301,8 @@ def being_ended(cfg):
     ordinary commit both are None.
 
     REBASE_HEAD stays behind when a rebase has ended, so it counts only while git keeps a folder for a rebase.
-    `git am` keeps one of the same name, with a file `applying` in it."""
+    `git am` keeps one of the same name, with a file `applying` in it. And it is there at a stop of a rebase that ends
+    no conflict too (stopped_rebase)."""
     cwd, there = cfg["dir"], []
     unasked = "it could not be found out whether git is in the middle of a merge or the like"
     for name in ENDINGS:
@@ -1252,17 +1311,23 @@ def being_ended(cfg):
             return None, unasked
         there += [name] if rc == 0 else []
     rc, out = run_git(cwd, "rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply", "--git-path",
-                      "MERGE_HEAD", names=True)
+                      "MERGE_HEAD", "--git-path", "MERGE_MSG", names=True)
     paths = [cwd / one for one in re.split(r"\r?\n", out)[:-1]]
-    if rc != 0 or len(paths) != 3:
+    if rc != 0 or len(paths) != 4:
         return None, unasked
-    merging, applying, merged = paths
+    merging, applying, merged, message = paths
     if (applying / "applying").exists():
         return None, "a `git am` is being ended"
     if "REBASE_HEAD" in there and not (merging.is_dir() or applying.is_dir()):
         there.remove("REBASE_HEAD")
     if len(there) > 1:
         return None, "more than one thing is being ended: git has " + " and ".join(there)
+    if there == ["REBASE_HEAD"]:
+        conflict = stopped_rebase(cwd, merging, applying, message)
+        if conflict is None:
+            return None, ("a rebase has stopped, and it cannot be told whether the commit at which it stopped is made "
+                          "already")
+        there = there if conflict else []
     if not there:
         return None, None
     if there == ["MERGE_HEAD"]:
@@ -1277,6 +1342,25 @@ def being_ended(cfg):
     if len(out.split()) != 2:
         return None, f"{ENDINGS[there[0]][0]} of a commit that has not exactly one parent is being ended"
     return there[0], None
+
+
+def stopped_rebase(cwd, merging, applying, message):
+    """Whether a rebase has stopped at a conflict that is not ended yet: False where it stopped to edit a commit, which
+    is made then, and None where that cannot be told. As git was seen to do it: at a conflict it keeps the message of
+    the commit to come, and a plain `git reset` takes that away as a commit does. At a stop to edit it keeps `amend`
+    alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message, but the id
+    that HEAD had when it stopped."""
+    if not merging.is_dir():
+        rc, head = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD")
+        try:
+            stopped_at = (applying / "abort-safety").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+        return True if rc == 0 and head.strip() == stopped_at else None
+    to_edit = (merging / "amend").exists() and not (merging / "message-squash").exists()
+    if message.exists():
+        return None if to_edit else True
+    return False if to_edit else None
 
 
 def taken_out_beside(cfg, places):
@@ -1296,12 +1380,20 @@ OWN_FILE_FOR_A_LINK = "Git holds a link under this name. To have your own file t
 def own_file_for_a_link(place):
     """The lines that put an ordinary file in the place of a link that git holds. A plain `git add` is not enough:
     where the disk has no links git keeps the entry as a link, and the user's claims would be the link's text."""
-    return [*git_line("git --literal-pathspecs rm --cached -f", place),
+    return [*git_lines(["git --literal-pathspecs rm --cached -f"], place),
             *said("Take the link away if the disk has one, put your file in its place, then:"),
-            *git_line("git --literal-pathspecs add", place)]
+            *git_lines(["git --literal-pathspecs add"], place)]
 
 
 MERGE_PART = '"A commit refused in the middle of a merge"'
+LIST_WHAT_IS_STAGED = "git -c core.quotePath=false --literal-pathspecs diff --cached --name-only --diff-filter=d"
+KEEP_A_COPY = ['    git --literal-pathspecs checkout-index --temp -- "<file>"',
+               *said("That writes it under a name that it prints (.merge_file_...). Move that copy out of the "
+                     "repository before the next git add. " + HOW_TO_QUOTE)]
+OWN_FOLDER_ASIDE = ("If you moved the own folder or file aside, it is your copy, and it has to lie outside the "
+                    "repository: inside it git add stages it like any other file, and its claims would count twice. "
+                    "If that has happened, move it out and call `git --literal-pathspecs rm -r --cached -- "
+                    "\"<copy>\"`.")
 
 
 def way_out_of_a_commit(places, gone):
@@ -1309,16 +1401,15 @@ def way_out_of_a_commit(places, gone):
     place and not by the file, since `git add .` stages the deletion of every own file that a linked folder hides."""
     lines = [*said("To leave out what came through the link, call these lines in the folder that holds "
                    ".kb-lint.yml. If a staged text is nowhere else, first keep a copy of it:"),
-             '    git --literal-pathspecs checkout-index --temp -- "<file>"',
-             *said("That writes it under a name that it prints (.merge_file_...). Move that copy out of the "
-                   "repository before the next git add. Then:")]
+             *KEEP_A_COPY, "Then:"]
     for one in places:
-        lines += git_line("git --literal-pathspecs reset", one)
+        lines += git_lines(["git --literal-pathspecs reset"], one)
     lines += said("Everything staged below that name goes with the line, whether it is named here or not, and git then "
                   "holds there what the last commit holds. No file on the disk changes, but the staged text goes.")
-    lines += said("If the staged changes came from git merge --squash, a --no-commit or git stash pop, this line also "
-                  "drops what they brought there. Bring them in again once the link is away, and do not stage a "
-                  "copy that is older than they are.")
+    lines += said("If the staged changes came from git merge --squash, a --no-commit or git stash pop, this line "
+                  f"also drops what they brought there. Then do not commit yet: {MERGE_PART} in the plugin's README "
+                  "says how git brings it in again. Do not stage a copy that is older than they are.")
+    lines += said(OWN_FOLDER_ASIDE)
     if gone:
         lines += said("This commit also takes the topic files named in the next lines out of git. If you moved one to "
                       "where the link leads, move it back to its old name now, before the next git add: that would "
@@ -1326,10 +1417,23 @@ def way_out_of_a_commit(places, gone):
                       "in git, and stage the file again if you edited it. Leave the line out only if you mean to "
                       "delete or rename the file.")
         for one in gone:
-            lines += git_line("git --literal-pathspecs reset", one, "<old name>")
+            lines += git_lines(["git --literal-pathspecs reset"], one)
     return lines + said("Then commit again without -a and without paths: with them git can stage it again. A file that "
                         "was mended or put in the place of the link has to be staged again (git add) before you "
                         "commit.")
+
+
+def take_a_link_away(places):
+    """How the links at these places are taken away, and not what they lead to, in either sort of shell. PowerShell
+    reads a name as a pattern unless it is told not to, and Git Bash's rmdir does not take a junction."""
+    forms = [[in_quotes(one)] * 2 if in_quotes(one) else [form for _shell, form in for_each_shell(one)]
+             for one in places]
+    return [*said("Take the link itself away, not what is in it: while it is there, the next lines write through "
+                  "it, into what it leads to. In Git Bash and other shells that are not PowerShell:"),
+            *(f"    rm -- {bash}" for bash, _powershell in forms), "In PowerShell:",
+            *(f"    Remove-Item -LiteralPath {powershell}" for _bash, powershell in forms),
+            *said("From then on this check does not see what came through the link, and passes a commit that holds it: "
+                  "so do not stop before the last step. " + OWN_FOLDER_ASIDE)]
 
 
 def way_out_of_a_merge(cfg, head, places, gone):
@@ -1345,46 +1449,73 @@ def way_out_of_a_merge(cfg, head, places, gone):
                             "behind it may be the only one."),
                       *(f"    {shown(one)}" for one in gone)])
     if linked:
-        steps.append(said("Take the link itself away, not what is in it. If you moved the own folder or file aside, "
-                          "leave it there: it is your copy. The next lines write the place anew from git. What you "
-                          "resolved or edited there by hand is then in the copy only, or behind the link if the link "
-                          "was there before you did it."))
-    lines = [*said("Call, in the folder that holds .kb-lint.yml:"),
+        steps.append(take_a_link_away(linked))
+    lines = said("The step after this one writes the place anew, in git and on the disk. What you resolved or "
+                 "edited there by hand is then only in a copy that you made"
+                 + (", behind the link if the link was there before you did it," if linked else "")
+                 + " or in what is staged now, and the staged text goes: everything below these names, whether it is "
+                   "named here or not. This lists it:")
+    for one in places:
+        lines += git_lines([LIST_WHAT_IS_STAGED], one)
+    steps.append([*lines, *said("If one of these texts is nowhere else, keep a copy of it first:"), *KEEP_A_COPY])
+    lines = [*said("Let git make it once more, beside what is staged:"),
              f"    git merge-tree --write-tree {sides}",
              *said(f"Its first line is an id. Exit 1 is usual, it says that the {what[2:]} has conflicts. If the "
                    f"first line is no id, your git is older than {oldest} or cannot do it again: see {MERGE_PART} in "
                    "the plugin's README. Then, with that id in the place of <id>:")]
     for one in places:
-        lines += git_line("git --literal-pathspecs reset <id>", one)
-        lines += git_line("git --literal-pathspecs checkout", one)
+        lines += git_lines(["git --literal-pathspecs reset <id>", "git --literal-pathspecs checkout"], one)
     for one in gone or ():
-        lines += git_line("git --literal-pathspecs reset <id>", one, "<old name>")
+        lines += git_lines(["git --literal-pathspecs reset <id>"], one)
     lines += said("Git and the disk then hold there what git makes of it by itself, and everything else that you "
-                  "resolved or staged stays. If checkout answers that the name did not match any file known to git, "
-                  "git has nothing there: go on.")
+                  "resolved or staged stays. If checkout answers that a name did not match any file known to git, look "
+                  "at the name in that answer. If it is the whole name, as it stands in this message, git has nothing "
+                  "there: go on. If it is not, a shell has changed it, and neither line has done its work: call both "
+                  "again, with the name as your shell needs it.")
+    if head == "REVERT_HEAD":
+        lines += said("After git revert --no-commit git keeps the name of the last one only. If you called it more "
+                      "than once, these lines drop what the others did there: call those once more when this is "
+                      "committed.")
     if gone:
         lines += said("The last of these lines keep the files that were moved. Such a file stays on the disk as it is: "
-                      "stage it only if it has the other side's change in it. Leave its line out if you mean to delete "
-                      "or rename the file.")
+                      "stage it only if it has the other side's change in it. If you did not edit it, call `git "
+                      "--literal-pathspecs checkout` for it too, which takes git's text. Leave its line out if you "
+                      "mean to delete or rename the file.")
     steps.append(lines)
-    steps.append(said("Look at the lines of merge-tree that begin with CONFLICT. A file named there that lies below "
-                      "such a name has the conflict marks in its text again, and nothing later stops them. If your "
-                      "copy holds the text you resolved, put it in the place of the file and stage it (git add). An "
-                      "older copy lacks the other side's change: then, or without a copy, settle the marks by hand, or "
-                      "take your text from behind the link. A file that one side deleted has no marks: stage it if you "
-                      "want it, else take it out with git rm."))
+    steps.append(said("Look at the lines of merge-tree that begin with CONFLICT, a word that git may write in your "
+                      "language. A file named there that is one of these names, or lies below one, has the conflict "
+                      "marks in its text again: lines that begin with <<<<<<<, ======= and >>>>>>>. This check does "
+                      "not look for them and can pass them. If it says that an id is found twice in such a file, "
+                      "that means the marks, and not that a claim needs a new id. If your copy holds the text you "
+                      "resolved, put it in the place of the file and stage it (git add). An older copy lacks the "
+                      "other side's change: then, or without a copy, settle the marks by hand, or take your text "
+                      "from behind the link. "
+                      + ("Of a file that you moved back git has the marks, and the disk has your text without them. "
+                         if gone else "")
+                      + "A file that one side deleted has no marks, and it is staged: if you do not want it, take "
+                        "it out with `git rm -f`."))
     # a junction is nothing that git can hold
     for one in linked:
         if os.path.islink(cfg["dir"] / one):
             steps.append([*said(f"If the link {shown(one)} is back on the disk now, one of the two sides holds it, and "
                                 "this commit would be refused again. " + OWN_FILE_FOR_A_LINK),
                           *own_file_for_a_link(one)])
+    if head == "REBASE_HEAD":
+        steps.append([*said("git rebase --continue does not call the commit hook. So call the check yourself first, "
+                            "and go on only if it passes:"), *the_check()])
     steps.append([*said("End it, without -a:"), f"    {end}"])
     lines = said(f"Here {what} is being ended, do not reset, commit or call --abort yet: each of these can lose a "
-                 "text. Do this, in this order:")
+                 "text. Do this, in this order, and call every line in the folder that holds .kb-lint.yml:")
     for number, (first, *others) in enumerate(steps, 1):
         lines += [f"{number}. {first}", *(one if one.startswith("    ") else "   " + one for one in others)]
     return lines
+
+
+def the_check():
+    """The line that calls this check as a commit hook does."""
+    tool = in_quotes(Path(__file__).resolve().as_posix())
+    return ([f"    python -E -B {tool} check --changed --hook"] if tool else
+            said("`python -E -B`, then the plugin's tools/kb_lint.py, and `check --changed --hook`"))
 
 
 def refuse_commit(cfg):
@@ -1408,13 +1539,18 @@ def refuse_commit(cfg):
                       "judged. They may be the knowledge base's own: mend the path or the link",
                       "of each, or go by what follows.")
     head, why_not = being_ended(cfg)
-    if why_not:
-        say_on_stderr(*said(f"No lines are printed here, because {why_not}. Do not reset, commit or abort yet: "
-                            f"see {MERGE_PART} in the plugin's README."))
-        return True
     places = places_of_links(cfg, _NAMED_AS_NOT_READ)
     gone = taken_out_beside(cfg, places)
-    say_on_stderr(*(way_out_of_a_merge(cfg, head, places, gone) if head else way_out_of_a_commit(places, gone)))
+    if why_not:
+        say_on_stderr(*said(f"No lines are printed here, because {why_not}. Do not reset, commit or abort yet: "
+                            f"see {MERGE_PART} in the plugin's README. What it calls <place> is here:"),
+                      *(f"    {shown(one)}" for one in places))
+        if gone:
+            say_on_stderr(*said("This commit also takes these topic files out of git. If you moved one to where the "
+                                "link leads, move it back to its old name before you take the link away:"),
+                          *(f"    {shown(one)}" for one in gone))
+    else:
+        say_on_stderr(*(way_out_of_a_merge(cfg, head, places, gone) if head else way_out_of_a_commit(places, gone)))
     if gone is None:
         say_on_stderr(*said("It could not be found out whether this commit also takes other topic files out of git. If "
                             "you moved one to where the link leads, move it back before you take the link away."))
@@ -1827,7 +1963,8 @@ class IndexView:
         each a line end of its own. The size that git could print there is that of the text before the filters.
 
         Where a .gitattributes is gone from the disk, `git add` goes by the one in the index. Where a link has its
-        name, which git ignores since 2.32, `git add` is expected to do the same; no run has shown it. This call does
+        name, which git ignores since 2.32 by its release notes, `git check-attr` went by the one in the index too, with
+        git 2.56 on Ubuntu and macOS. For `git add` git's source says the same, and no run has asked it. This call does
         so only once it has read the index, so it is then asked first for an entry that is not there, and says so."""
         rels, cwd = sorted(set(rels) - set(self.texts)), self.cfg["dir"]
         by_id = [rel for rel in rels if "\n" in rel or rel in self.links]
@@ -1863,7 +2000,12 @@ class IndexView:
         return relpath
 
     def is_gone(self, rel):
-        """Whether git misses this file on the disk, by whatever name it would look for it there."""
+        """Whether the disk lacks this file, whose own name it does not have. On Windows it can have it under another
+        name, and git knows: it misses the file or not. Elsewhere there is no other name. Git is not asked there,
+        since a disk that cannot hold such a name can answer with another error than "not there", and git then says
+        nothing of the file."""
+        if sys.platform != "win32":
+            return True
         if rel not in self.dirty:
             return False
         rc, out = run_git(self.cfg["dir"], "--no-optional-locks", "diff", "--name-only", "-z", "--no-renames",
@@ -2073,16 +2215,19 @@ def refused_access(exc):
     return f"NOT PERMITTED -- the system refused access to {shown(path)}."
 
 
-def fix_as_permitted(command, *args):
+def fix_as_permitted(command, args, cfg):
     """Run the fix. Where the system refuses it access to a file, say in one line which, and what was written before,
     and end with 1: an agent can be kept from writing outside its project folder. Every other fault stays one."""
     try:
-        return command(*args)
+        return command(args, cfg)
     except OSError as exc:
         refused = refused_access(exc)
         if refused is None:
             raise
         so_far = f"Written so far: {', '.join(map(shown, _WRITTEN))}." if _WRITTEN else "Nothing was written."
+        if _WRITTEN and args.changed and args.hook:
+            so_far += (" Stage what was written (git add): the next fix refuses a file that differs from its staged "
+                       "copy.")
         print(f"kb-lint: {refused} {so_far} An agent may be allowed to write in its project folder only: the fix needs "
               "the knowledge base's folder. What is not fixed yet, the next fix does.", file=sys.stderr)
         return 1
@@ -2142,42 +2287,58 @@ class FixRun:
 
 
 def say_why_not_written(view, rel):
-    """Name a file that the fix had to write and did not (OR4: its working-tree copy is not its staged one), and what
-    to do. "Stage or stash its changes" is no help for a file that git was told not to look at, nor on a disk that has
-    the file under another name than git, or not at all, because the name is not UTF-8."""
-    changes = ("but its working-tree copy differs from its staged copy (or it has no staged copy), so nothing was "
-               "written to it. Stage or stash its changes, then commit again.")
-    mark = view.marks.get(rel, "H")
-    pattern = as_a_pattern(rel)[0]
+    """Name a file that the fix had to write and did not (its working-tree copy is not its staged one), and what to do.
+    "Stage or stash its changes" is no help for a file that git was told not to look at, nor for one whose name is not
+    UTF-8, which no commit can hold and some disks have under another name. And for a file that is not on the disk it
+    would do harm: staging that stages the deletion."""
+    mark, there = view.marks.get(rel, "H"), os.path.lexists(view.cfg["dir"] / rel)
     refused = "REFUSED -- the fix must write "
-    if is_utf_8(rel):
-        say_on_stderr(f"{refused}{rel}, {changes}")
-    elif os.path.lexists(view.cfg["dir"] / rel):
-        say_on_stderr(f"{refused}{pattern}, {changes} The pattern stands for {shown(rel)}, whose name is not UTF-8.")
-    elif mark == "H" and not view.is_gone(rel):
-        say_on_stderr(f"{refused}{shown(rel)}, and nothing was written to it.",
-                      *said("This disk has the file under another name than git, because that name is not UTF-8. "
-                            + ("The file also has changes on the disk that are not staged, and git add of the new "
-                               "name takes them in: look at them first. " if rel in view.dirty else
-                               "There is nothing to stage. ")
-                            + "Do this, in this order: rename the file on the disk; stage it under the new name (git "
-                            "add); take the old name out of git, in the folder that holds .kb-lint.yml:"),
-                      f'    git rm --cached -- "{pattern}"',
-                      *said(f"Then call {HOOK_FIX} again, stage what it names, and commit."))
-        say_who_else_fits(who_else_fits([rel], sorted(names_in_git(str(view.cfg["dir"])), key=in_order)))
+    ends = [f"git update-index {end}" for end, marked in (("--no-assume-unchanged", mark.islower()),
+                                                          ("--no-skip-worktree", mark in "Ss")) if marked]
+    if not is_utf_8(rel):
+        say_of_an_odd_name(view, rel, there, mark, refused)
+    elif not there:
+        say_on_stderr(f"{refused}{shown(rel)}, but this disk does not have the file, so nothing was written.",
+                      *said("Bring it back first, with the text that is staged, in the folder that holds "
+                            ".kb-lint.yml:"),
+                      *git_lines(["git --literal-pathspecs checkout"
+                                  + (" --ignore-skip-worktree-bits" if mark in "Ss" else "")], rel),
+                      *(said("Git was told not to look at this file. End that when the file is back, and not before: "
+                             "the other way round a commit with -a can take the file out of git in between.")
+                        + git_lines(ends, rel) if ends else []),
+                      *said(f"Then call {HOOK_FIX} again, and go on as it says."))
         return
     else:
+        say_on_stderr(f"{refused}{rel}, but its working-tree copy differs from its staged copy (or it has no staged "
+                      "copy), so nothing was written to it. Stage or stash its changes, then commit again.")
+    if ends and there:
+        say_on_stderr(*said("Git was told not to look at this file, so git add passes over it or stops, and git status "
+                            "says nothing of its changes. End that first, in the folder that holds .kb-lint.yml:"),
+                      *git_lines(ends, rel),
+                      *said("Then look at its changes (git diff), since git status did not show them, and stage them."))
+
+
+def say_of_an_odd_name(view, rel, there, mark, refused):
+    """The same for a file whose name is not UTF-8. A commit that holds it is refused for the name alone
+    (refuse_names), so the way out is another name, on every system."""
+    if not there and (mark != "H" or view.is_gone(rel)):
         say_on_stderr(f"{refused}{shown(rel)}, and nothing was written to it.",
                       *said("Its name is not UTF-8, and this disk does not hold the file"
                             + (" under that name, and git was told not to look at it, so whether it is here under "
-                               "another one could not be found out" if mark != "H" else "")
+                               "another one could not be found out" if mark != "H" and sys.platform == "win32" else "")
                             + ". A checkout on a disk that can hold it has to make this change."))
         return
-    ends = (["--no-assume-unchanged"] if mark.islower() else []) + (["--no-skip-worktree"] if mark in "Ss" else [])
-    if ends:
-        say_on_stderr(*said("Git was told not to look at this file, so git add passes over it or stops. End that "
-                            "first, in the folder that holds .kb-lint.yml, and then stage it:"),
-                      *(line for end in ends for line in git_line("git update-index " + end, rel, "<file>")))
+    say_on_stderr(f"{refused}{shown(rel)}, and nothing was written to it.",
+                  *said(("Its name is not UTF-8, and no commit can hold it under that name. " if there else
+                         "This disk has the file under another name than git, because that name is not UTF-8. ")
+                        + ("The file also has changes on the disk that are not staged, and git add of the new "
+                           "name takes them in: look at them first. " if there or rel in view.dirty else
+                           "There is nothing to stage. ")
+                        + "Do this, in this order: rename the file on the disk; stage it under the new name (git "
+                        "add); take the old name out of git, in the folder that holds .kb-lint.yml:"),
+                  f'    git rm --cached -- "{as_a_pattern(rel)[0]}"',
+                  *said(f"Then call {HOOK_FIX} again, stage what it names, and commit."))
+    say_who_else_fits(who_else_fits([rel], sorted(names_in_git(str(view.cfg["dir"])), key=in_order)))
 
 
 def apply_fixes(cfg, files, do_format=False, quiet=False, view=None, announce=False,
@@ -2527,8 +2688,8 @@ def index_topic_files(cfg):
 def unwritable_index_names(cfg):
     """The relpaths (from the instance root) of topic files the index would list whose NAME cannot be written as UTF-8:
     on Windows half of a surrogate pair, which an earlier --topic could create, elsewhere a name of bytes that are
-    not UTF-8. refresh_index would meet it after a capture had already written its claim (round 4, W4 = the round-3
-    check's V13), so kb_capture asks first and writes nothing."""
+    not UTF-8. refresh_index would meet it after a capture had already written its claim, so kb_capture asks first and
+    writes nothing."""
     return [f"{cfg['kb_path']}/{rel}" for _f, rel in index_topic_files(cfg) if not is_utf_8(rel)]
 
 

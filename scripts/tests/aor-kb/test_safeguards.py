@@ -4866,7 +4866,7 @@ class ATopicFileThatNoIndexCanName(NamesInAKnowledgeBase):
         with self.subTest("a file that this disk does not have"):
             output = self.python(self.folder, "-c", SAY_WHAT_GIT_HOLDS, self.tools, self.folder, "", "kb/th\u00ea.md")[1]
             self.assertNotIn("out of git too", output)      # a letter in UTF-8 is two bytes, and the pattern has one
-            self.assertNotIn("(W4)", output)
+            self.assertNotRegex(output, r"\([A-Z]+\d+\)")       # no label that only its author can look up
 
     def refused_for_a_name(self, base):
         status, output, errors = self.add(base, "topic/claim")

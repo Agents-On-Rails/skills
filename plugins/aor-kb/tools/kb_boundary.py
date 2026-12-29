@@ -705,8 +705,10 @@ def load_workpaths():
                     "folder in this file, since a letter can also have become another one. If a folder is "
                     "really called so, rename it and write its new name here, or else write the nearest folder above "
                     "it whose path is free of the character: that one blocks everything in it, so it may not hold a "
-                    "knowledge base. A line whose folder is gone for good can be taken out. Until then every command "
-                    "that reads this list stops. Stopping, because the line may not block the folder it is meant to")
+                    "knowledge base. A line can be taken out only if the folder itself, under its right name, is gone "
+                    "for good, and that none is found under the name in this line does not show that. Until then every "
+                    "command that reads this list stops. Stopping, because the line may not block the folder it is "
+                    "meant to")
             if "\0" in ln:
                 die(f"work-path list {wp}, line {lineno}: {ascii(ln)} holds a NUL character, which no "
                     "folder's name can -- write the folder's full path instead. Stopping, because the line "

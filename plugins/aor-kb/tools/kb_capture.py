@@ -42,7 +42,9 @@ also a --dry-run that would be refused, and `reconfirm` the same way; and, for `
 rebuilds the index, a topic file the index lists has a name that cannot be written as UTF-8, so the index
 refresh would fail after the write), or WROTE
 and then the post-append fix pass failed on a named file; or, for every command, NOT PERMITTED: the system
-refused access to the file named, and the same line says what is on the disk and what was not done
+refused access to the file named, and the same line says what is on the disk and what was not done. (Not so for
+a manifest or a .kb-lint.yml that is there and may not be read: the run then stops with 2, or `verify-boundary`
+with 1, and says that the file has a fault or lacks a key.)
 - 2 usage/routing/boundary HALT, including an
 input refused before anything is written: an empty or whitespace-only --text, a control or line-break
 character, text that cannot be encoded as UTF-8, a double quote in a brace value, a line that would not
@@ -370,19 +372,21 @@ def append_claim(fp: Path, line, profile):
 # ---------------------------------------------------------------- a write that the system refuses
 
 # What this run has done, for the one line that a refused access gets: the files that init has made; the claim that
-# is on the disk, with its file, the root and what is not done yet; and whether it was one already there.
-_DONE = {"made": [], "claim": None, "root": None, "undone": (), "again": False}
+# is on the disk, with its file, the root and what is not done yet; the kind of a claim that was there already; and
+# what a `register` command was about to write: the file, the folder, and what a line of that file says of it.
+_DONE = {"made": [], "claim": None, "root": None, "undone": (), "again": None, "line": None}
 
 FIX_UNDONE = "a missing id or the link in another file, which `kb-lint fix` writes"
 INDEX_UNDONE = "the index, which the next capture makes anew"
 
 
-def as_permitted(command, *args):
-    """Run a command. Where the system refuses it access to a file, say so in one line, and whether a claim was saved:
-    an agent can be kept from writing outside its project folder, and nobody may believe that a claim was saved which
-    was not. Every other fault ends as it did, so that a fault of the tool stays in sight."""
+def as_permitted(command, *args, with_manifest=False):
+    """Run a command, with the manifest behind its arguments if it wants that. Where the system refuses it access to a
+    file, say so in one line, and whether a claim was saved: an agent can be kept from writing outside its project
+    folder, and nobody may believe that a claim was saved which was not. Every other fault ends as it did, so that a
+    fault of the tool stays in sight."""
     try:
-        return command(*args)
+        return command(*args, *([kb_boundary.load_manifest()] if with_manifest else []))
     except OSError as exc:
         refused = kb_lint.refused_access(exc)
         if refused is None:
@@ -397,17 +401,37 @@ def what_was_done(command):
     if command is cmd_init:
         return f"init has made {', '.join(_DONE['made']) or 'none'} of its three files."
     if command in (cmd_register, cmd_register_workpath):
-        return "Nothing was registered."
+        return what_was_registered()
     if command in (cmd_route, cmd_verify_boundary):
         return "Nothing was written."
     if not _DONE["claim"]:
         return "No claim was written."
+    twice = ", it would count twice" if _DONE["again"] in ("lesson", "procedure") else ""
     text = f"The claim is on the disk, in {_DONE['claim']}" + (
-        ", reconfirmed. Do not reconfirm it again, it would count twice." if _DONE["again"] else
+        f", reconfirmed. Do not reconfirm it again{twice}." if _DONE["again"] else
         ". Do not capture it again, it would stand there twice.")
     if _DONE["undone"]:
         text += f" Not done: {'; and '.join(_DONE['undone'])}."
-    return text + f" `git -C \"{_DONE['root']}\" status --porcelain` shows what was written."
+    root = kb_lint.in_quotes(Path(_DONE["root"]).as_posix())
+    line = (f"`git -C {root} status --porcelain`" if root and "`" not in root else
+            "`git status --porcelain`, called in the folder of that knowledge base,")
+    return f"{text} {line} shows what was written."
+
+
+def what_was_registered():
+    """The refusal can come after the write, when the file is read again. So the file is asked, and not the run."""
+    if not _DONE["line"]:
+        return "Nothing was registered."
+    file, folder, says_so = _DONE["line"]
+    try:
+        there = any(map(says_so, file.read_bytes().decode("utf-8-sig", "replace").splitlines()))
+    except FileNotFoundError:
+        there = False
+    except OSError:
+        return (f"Whether {folder} was registered could not be found out, since {file} may not be read either: look "
+                "whether that folder stands there.")
+    return (f"But {folder} stands in {file} now, so it is registered." if there else
+            f"Nothing was registered. {file} does not name {folder}.")
 
 
 # ---------------------------------------------------------------- subcommands
@@ -529,6 +553,13 @@ def cmd_register(args):
     if clash:
         die(f"register REFUSED: {cwd} overlaps the registered workspace {clash} -- "
             "workspaces must be flat, non-nested (SEC-002 §6)")
+    def says_so(line):
+        try:
+            found = json.loads(line)
+            return (found["path"], found["choice"]) == (str(cwd), args.choice)
+        except (ValueError, TypeError, KeyError):
+            return False
+    _DONE["line"] = kb_boundary.registry_path(), cwd, says_so
     kb_boundary.append_registry(cwd, args.choice, args.ts or date.today().isoformat())
     print(f"registered {cwd} -> {args.choice}")
     return 0
@@ -573,6 +604,7 @@ def cmd_register_workpath(args):
             die(f"register-work-path REFUSED: {p} contains the '{inst}' KB root {root} -- too "
                 "broad; list the specific work directory, not an ancestor of a KB (SEC-002)")
     kb_boundary.load_workpaths()    # stops here at a line that stops the tool, before anything is written
+    _DONE["line"] = kb_boundary.workpaths_path(), p, lambda line: line == str(p)
     kb_boundary.append_workpath(p)
     if not kb_boundary.work_path_match(p):
         die(f"register-work-path FAILED: the work-path list {kb_boundary.workpaths_path()} was read again "
@@ -684,8 +716,10 @@ def cmd_add(args, manifest):
     # whose name cannot be written as UTF-8 made refresh_index raise after the append: a traceback, the claim on disk.
     unnamed = kb_lint.unencodable_index_names(cfg)
     if unnamed:
-        account = unnamed_account(unnamed, cfg["kb_path"], kb_lint.unwritable_index_names(cfg),
-                                  kb_lint.names_in_git(str(cfg["dir"])))
+        held = sorted(kb_lint.names_in_git(str(cfg["dir"])), key=kb_lint.in_order)
+        account = unnamed_account(unnamed, cfg["kb_path"], [
+            name for name in held if not kb_lint.is_utf_8(name) and kb_lint.in_claims_folder(cfg, name)
+            and os.path.lexists(cfg["dir"] / name)], held)
     if args.dry_run:
         created = "new file" if not fp.is_file() else "append"
         print(f"[dry-run] {args.instance} -> {root / rel} ({created})")
@@ -833,32 +867,37 @@ RENAME_OFF_WINDOWS = (
     "m in t if not n == m and not os.path.lexists(os.path.join(d, m))]")
 
 
-def unnamed_off_windows(unnamed, kb_path, raw, held):
+def unnamed_off_windows(unnamed, kb_path, renamed, held):
     line = " ".join(map(shlex.quote, (sys.executable, "-E", "-B", "-c", RENAME_OFF_WINDOWS, kb_path)))
     text = (f"Every capture rebuilds the index, which would list {'; '.join(unnamed)} -- a topic file whose name is "
-            "not UTF-8. The index write would fail after the claim was written (W4). Rename it with this line, called "
-            "from the repository root, which puts `_` in the place of each byte that is not UTF-8:\n"
-            f"    {line}\n"
-            f"It renames every such file and folder below {kb_path}, and writes over none. Of two that would get one "
-            "name the second stays as it is, and the next capture names it: give one of the two another name by hand "
-            "before you call the line again, since otherwise it does nothing each time.")
-    in_git = [name for name in raw if name in held]
-    if in_git:
-        text += ("\nGit holds these under their old names, and their claims would count twice. So after the renaming "
-                 "add each file under its new name (git add), and take the old one out:\n"
-                 + "\n".join(f'    git rm --cached -- "{kb_lint.as_a_pattern(name)[0]}"' for name in in_git))
-        for one in kb_lint.who_else_fits(in_git, sorted(held, key=kb_lint.in_order)):
-            if one not in in_git:
-                text += (f"\nSuch a line takes {kb_lint.shown(one)} out of git too: add that file again after it (git "
-                         + ("add)." if kb_lint.is_utf_8(one) else "add), under its new name."))
+            "not UTF-8. The index write would fail after the claim was written. Rename it with this line, called "
+            f"from the repository root, which puts `_` in the place of each byte that is not UTF-8:\n    {line}\nIt "
+            f"renames every such file and folder below {kb_path}, and writes over none. Of two that would get one "
+            "name the second stays as it is: give the first, which has the name with `_` now, another name by hand "
+            "and call the line again, until no such name is left.")
+    lines = {}      # {a line: the files that it takes out}, since two names can give one pattern
+    for name in renamed:
+        lines.setdefault(f'git rm --cached -- "{kb_lint.as_a_pattern(name)[0]}"', []).append(kb_lint.shown(name))
+    if lines:
+        text += ("\nGit holds these under their old names, and their claims would count twice. When no such name is "
+                 "left on the disk, add each file under its new name (git add). Only then take the old names out, "
+                 "each line once:\n"
+                 + "\n".join(f"    {one}\n      which takes out {' and '.join(names)}" for one, names in lines.items()))
+        for one in kb_lint.who_else_fits(renamed, held):
+            if one not in renamed:
+                text += (f"\nSuch a line takes {kb_lint.shown(one)} out of git too: "
+                         + ("add that file again after it (git add)." if kb_lint.is_utf_8(one) else
+                            "this disk does not have that file, so leave the line to a checkout that has it."))
+        text += "\nThen commit the renames."
     return text + "\nThen capture again."
 
 
-def unnamed_account(unnamed, kb_path, raw=(), held=()):
+def unnamed_account(unnamed, kb_path, renamed=(), held=()):
     """What a capture says of topic files whose names cannot be written as UTF-8, `unnamed` as a message can show them.
-    `raw` has the same names as they are, and `held` the names in git's index."""
+    `held` has the names in git's index, and `renamed` those of them that the line off Windows gives another name: more
+    than the topic files, since it renames folders too."""
     if sys.platform != "win32":
-        return unnamed_off_windows(unnamed, kb_path, raw, held)
+        return unnamed_off_windows(unnamed, kb_path, renamed, held)
     # The route (round 5, X8 = the round-4 check's K4-10, cost 2): the name cannot be typed, so the rename must come
     # from a tool that LISTS the folder. Measured on Windows 11 with PowerShell 7: one run renames such a file and
     # such a directory, and leaves an emoji-named file alone (capture-selftest Z2-1 runs it).
@@ -1160,7 +1199,7 @@ def cmd_reconfirm(args, manifest):
         return 1
 
     kb_lint.write_utf8(fp, "\n".join(candidate))   # OR13-1: encoded before the file is opened
-    _DONE.update(claim=relfp, root=root, undone=(FIX_UNDONE,), again=True)
+    _DONE.update(claim=relfp, root=root, undone=(FIX_UNDONE,), again=c.kind)
     print(f"reconfirmed {args.claim_id} ({c.kind}) in {relfp} (instance '{args.instance}', boundary OK)")
 
     # Post-write lint gate, deliberately WITHOUT the format pass and WITHOUT refresh_index
@@ -1265,7 +1304,7 @@ def main():
                                        "deliberately not environment-overridable.")
 
     args = ap.parse_args()
-    # init MUST dispatch before load_manifest() below: it exists to create the file that call
+    # init MUST run without load_manifest(): it exists to create the file that call
     # fail-closes on (OPS-008). The development test suite pins this ordering.
     if args.cmd == "init":
         return as_permitted(cmd_init, args)
@@ -1275,13 +1314,12 @@ def main():
         return as_permitted(cmd_register, args)
     if args.cmd == "register-work-path":
         return as_permitted(cmd_register_workpath, args)
-    manifest = kb_boundary.load_manifest()
     if args.cmd == "route":
-        return as_permitted(cmd_route, args, manifest)
+        return as_permitted(cmd_route, args, with_manifest=True)
     if args.cmd == "add":
-        return as_permitted(cmd_add, args, manifest)
+        return as_permitted(cmd_add, args, with_manifest=True)
     if args.cmd == "reconfirm":
-        return as_permitted(cmd_reconfirm, args, manifest)
+        return as_permitted(cmd_reconfirm, args, with_manifest=True)
 
 
 if __name__ == "__main__":
