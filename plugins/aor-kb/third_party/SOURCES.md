@@ -10,7 +10,7 @@ theirs is edited in this repository: a change comes with a new wheel.
 | `six` | 1.17.0 | `six-1.17.0-py2.py3-none-any.whl` | `4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274` | <https://pypi.org/project/six/1.17.0/> | MIT | `six-1.17.0.dist-info/LICENSE` |
 
 Each wheel brings a `RECORD` in its `.dist-info` folder, a list of its files with their hashes. A test in this repository
-holds every file here against it.
+holds every file of the three packages against it.
 
 **python-dateutil is offered under two licences.** This plugin takes all of it under the BSD 3-Clause licence.
 
@@ -22,5 +22,8 @@ copy: the author of strictyaml renamed the package inside its files. The `RECORD
 they lie here. Its licence is MIT. strictyaml's wheel leaves the text out, so it is in `LICENSE-ruamel.yaml.txt`, taken
 from `ruamel.yaml-0.16.13.tar.gz` (<https://pypi.org/project/ruamel.yaml/0.16.13/>), sha256
 `bb48c514222702878759a05af96f4b7ecdba9b33cd4efcf25c86b882cef3a942`. That archive is the source of the licence text only.
+The documentation of `ruamel.yaml` calls it a derivative of PyYAML 3.11. PyYAML's licence, MIT too, asks that its notice
+goes along, and the text of `ruamel.yaml` does not have it: so it is in `LICENSE-PyYAML.txt`, taken from PyYAML's tag 3.11
+(<https://raw.githubusercontent.com/yaml/pyyaml/3.11/LICENSE>).
 
 Do not ask `strictyaml.__version__` for the version: 1.7.3 says 1.6.2 there. Its `METADATA` has the right one.

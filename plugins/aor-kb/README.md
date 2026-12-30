@@ -20,11 +20,13 @@ never authority — only `- [kind] … {…}` list items are claims.
 - **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
   Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
   commands on this page, `python` stands for that name.
-- **Nothing to install.** The plugin carries unchanged copies of `strictyaml` 1.7.3, `python-dateutil`
+- **`git`**, on `PATH`. The tools start it, and a knowledge base is a git repository.
+- **No Python package to install.** The plugin carries unchanged copies of `strictyaml` 1.7.3, `python-dateutil`
   3.0.0 and `six` 1.17.0, and its tools read YAML with these and no others;
   [`third_party/SOURCES.md`](third_party/SOURCES.md) says where they come from. If you installed
   `strictyaml` for this plugin before: the tools no longer use that copy and do not change it. It can
-  stay, or go if nothing else needs it.
+  stay, or go if nothing else needs it. A commit hook of your own that still names the folder of an older
+  version needs it: point the hook at the new folder first.
 
   When a tool ends with exit **3**, the plugin's own copy of its library cannot be loaded, or this
   Python is older than 3.9. Its message says which, and what mends it. Exit 3 is distinct from
@@ -364,7 +366,11 @@ always say so.
    ```
 
    Git and the disk then hold there what git makes of it by itself, and everything else that you resolved or staged
-   stays. If the second line answers that a name did not match any file known to git, look at the name in that answer.
+   stays. What any other command has brought to `<place>` is dropped, be it `git merge --squash`, a `--no-commit`,
+   `git stash pop` or `git checkout <branch> -- <file>`: call that command once more when the merge, the cherry-pick,
+   the revert or the rebase has ended, and not before (for `git stash pop`: `git stash apply` with the id that git
+   printed when it dropped the stash). A conflict that you had settled for it can come back then, and is to be settled
+   again. If the second line answers that a name did not match any file known to git, look at the name in that answer.
    If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a shell has changed it, and
    neither line has done its work: call both again, with the name in other quotes.
 
@@ -378,7 +384,8 @@ always say so.
    needs a new id. If your copy holds the text you resolved, put it in the place of the file and stage it. An older
    copy lacks the other side's change: then, or without a copy, settle the marks by hand, or take your text from behind
    the link. A file that one side deleted has no marks, and it is staged: if you do not want it, take it out with
-   `git rm -f`.
+   `git rm -f`. If such a line names a file whose text is now nowhere, neither staged nor on the disk, under no name, put
+   it back by hand, from your copy or from the commit that brought it, and stage it.
 7. For a rebase, call `kb-lint check --changed --hook` yourself now, and go on only if it passes:
    `git rebase --continue` does not call the commit hook. Then end it without `-a`: `git commit`,
    `git cherry-pick --continue`, `git revert --continue` or `git rebase --continue`.
@@ -390,16 +397,23 @@ What else to know:
 - **A rebase that stopped to edit a commit** has made that commit already: there the way out of any other commit is
   right, and the message prints it. If you have undone that commit since, to split it (`git reset HEAD^`), its change at
   `<place>` is not in the last commit, and this way leaves it out: stage it again from your own copy for the commit that
-  is to hold it. Where a rebase stopped at a conflict and what git keeps does not show that it is still open, or where
-  it stopped because a file that git does not know lies in the way, the check cannot tell which way fits, and prints no
-  lines. You can. If you have committed all of the conflict yourself with `git commit`, or if such a file lies in the
-  way, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other commit. If the
+  is to hold it. Where a rebase stopped at a conflict and what git keeps does not show that it is still open, the check
+  cannot tell which way fits, and prints no lines. You can. If you have committed all of the conflict yourself with
+  `git commit`, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other commit. If the
   conflict is still open, go by the steps above with the line for a rebase: so if you have committed nothing of it yet
   (a `git commit` that was refused has committed nothing), also after you edited git's message or called `git reset`,
-  and if you have committed a part. Either way drops what a `git cherry-pick --no-commit` has brought to `<place>` since
-  the stop: the next point says how to have it again.
+  and if you have committed a part. Either way drops what another command, such as `git cherry-pick --no-commit`, has
+  brought to `<place>` since the stop. Where you went by the line for a rebase, call that command once more when the
+  rebase has ended, and not the lines of the next point; where you called the plain reset, the next point says how to
+  have it again.
+- **A rebase that stopped because a file that git does not know lies in the way** has begun nothing of that commit. Take
+  that file out of the way. The newer kind of rebase takes the commit up again: take the link away and call the plain
+  reset of the point above. `git rebase --apply` does not take it up again, and would leave it out or commit the part at
+  `<place>` alone: there begin again as the last point says, with `git rebase --abort`, whatever the message prints.
 - **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line
-  of that message drops what they brought to `<place>`. To have it again, call these before you commit, once the
+  of that message drops what they brought to `<place>`. This point is for a commit of its own, and not for the middle of a
+  merge, a cherry-pick, a revert or a rebase whose conflict is still open, where these lines would take out what step 5
+  brought: there step 5 says how to have it again. For a commit of its own, call these before you commit, once the
   link is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,
   `git merge-tree --write-tree --merge-base=<commit>~1 HEAD <commit>`. For a stash the same line, with the id that git
   printed when it dropped the stash. Then the two lines of step 5. Steps 4 and 6 hold here too: keep a copy of what you
