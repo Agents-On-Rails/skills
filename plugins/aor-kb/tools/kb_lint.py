@@ -902,7 +902,7 @@ def dup_id_hint(cfg, one, other):
                     "`rm --cached` in that line. It prints the name of the copy, which has to go out of the repository "
                     "before the next git add. Then put -f behind --cached: the disk stays as it is, and that staged text "
                     "goes. If git still calls the first name changed after that (git status), stage it (git add). Then "
-                    "commit again")
+                    "commit again, without paths and without -a: that takes everything that is staged")
     return DUP_ID_HINT
 
 
@@ -1163,17 +1163,27 @@ def whole_or_1(status, under_hook=False):
     long), so a check that did not read it must not pass. A file that a link takes out does not count.
 
     `under_hook` is for --changed --hook. A staged file of that sort was refused before (refuse_commit), so
-    these were committed earlier, and the way out is printed. `git rm --cached` is right for them: what the
-    index holds is what the last commit holds, so no staged text is lost."""
+    these were committed earlier, and the way out is printed. In a whole commit the index holds of them what the
+    last commit holds, so `git rm --cached` loses no staged text. For `git commit -- <paths>` git gives the hook an
+    index of its own, made from the last commit and these paths. A newer text that is staged of such a file is not
+    in it, so it was not refused, and `git rm --cached` would lose it: a copy comes first. And with paths the file
+    is in that index again after it was taken out of the other one, so the commit that follows goes without them."""
     if not _PLACE_NOT_FOUND_OUT:
         return status
     say_on_stderr(f"{len(_PLACE_NOT_FOUND_OUT)} of the files named above could not be read, so this "
                   "check is not whole")
     if under_hook:
-        say_on_stderr("Mend the path or the link of each, or take it out of git, which",
-                      "leaves the disk alone. In the folder that holds .kb-lint.yml:",
+        say_on_stderr(*said("Mend the link of each: a drive may not be connected, or a folder may have moved. If the "
+                            "claims in the file are yours, that is the way that keeps them."),
+                      *said("The other way is to take the file out of git. That leaves this disk alone, but the file "
+                            "goes from every other clone at its next pull. A newer text of it that is staged goes "
+                            "too. If there is one, first keep a copy of it, in the folder that holds .kb-lint.yml:"),
+                      *KEEP_A_COPY, "Then:",
                       '    git --literal-pathspecs rm --cached -- "<file>"',
-                      "and commit that.")
+                      *said("If git refuses that because of the staged content, put -f behind --cached once the copy "
+                            "is out of the repository. Then commit without paths and without -a. That takes "
+                            "everything that is staged, so stage first (git add) what you had named by its path. "
+                            "With paths the commit would be refused again."))
     return status or 1
 
 
@@ -1282,6 +1292,22 @@ ENDINGS = {
 }
 
 
+UNTOLD_STOP = "a rebase has stopped, and it cannot be told whether the commit at which it stopped is made already"
+A_FILE_IN_THE_WAY = ("If the rebase stopped because a file that git does not know lies in the way, and not at a conflict, "
+                     "the lines from git merge-tree on do not fit. Then do not end or undo anything before the link is "
+                     "away, and go by the point of the plugin's README that begins \"A rebase that stopped because a "
+                     "file that git does not know lies in the way\".")
+
+
+def is_an_older_rebase(cfg):
+    """Whether a rebase of the older kind, `git rebase --apply`, is under way. It does not take up again a commit that a
+    file in the way has stopped, and the signs it keeps do not tell that stop from a conflict (stopped_rebase).
+    `git am` keeps a folder of the same name, with a file `applying` in it."""
+    rc, out = run_git(cfg["dir"], "rev-parse", "--git-path", "rebase-apply", names=True)
+    folder = cfg["dir"] / re.sub(r"\r?\n\Z", "", out)
+    return rc == 0 and folder.is_dir() and not (folder / "applying").exists()
+
+
 def being_ended(cfg):
     """(the name in ENDINGS of what is being ended, or None; why it cannot be said which lines fit, or None). For an
     ordinary commit both are None.
@@ -1311,8 +1337,7 @@ def being_ended(cfg):
     if there == ["REBASE_HEAD"]:
         conflict = stopped_rebase(cwd, merging, applying, message)
         if conflict is None:
-            return None, ("a rebase has stopped, and it cannot be told whether the commit at which it stopped is made "
-                          "already")
+            return None, UNTOLD_STOP
         there = there if conflict else []
     if not there:
         return None, None
@@ -1464,8 +1489,10 @@ def way_out_of_a_merge(cfg, head, places, gone):
     """Where a merge, a cherry-pick, a revert or a rebase is being ended. A reset to the last commit would drop the
     other branch's change, and git no longer has the merged text once `git add` has staged the one from behind the
     link. So git makes the merge once more, beside the index, and the place is taken from there. What any other command
-    brought to the place is not in that merge: it comes back when the command is called once more at the end, and not
-    before, since a second tree for the same place would take out what the first one brought."""
+    brought to the place is not in that merge. What git merges, as merge --squash, a --no-commit and a stash do, comes back
+    when the command is called once more at the end, and not before, since a second tree for the same place would take out
+    what the first one brought. `git checkout <branch> -- <file>` and `git restore --source` merge nothing: called once
+    more they write the whole file over, so what is wanted of it is taken by hand, at the end too."""
     what, sides, end, oldest = ENDINGS[head]
     linked = [one for one, link in places.items() if link]
     steps = []
@@ -1488,7 +1515,9 @@ def way_out_of_a_merge(cfg, head, places, gone):
                         f"or git stash pop, call it once more when the {what[2:]} has ended, and not before; in the place "
                         "of git stash pop call git stash apply with the id that git printed when it dropped the stash. Do "
                         "not call git checkout <branch> -- <file> again: it writes the whole file over what came into it "
-                        "since. Take what you want of it by hand, from git show \"<branch>:./<file>\".")])
+                        "since, and git restore --source=<branch> --staged --worktree -- <file> writes it over in the "
+                        f"same way. Once the {what[2:]} has ended, take what you want of it by hand, from git show "
+                        "\"<branch>:./<file>\".")])
     lines = [*said("Let git make it once more, beside what is staged:"),
              f"    git merge-tree --write-tree {sides}",
              *said(f"Its first line is an id. Exit 1 is usual, it says that the {what[2:]} has conflicts. If the "
@@ -1538,7 +1567,10 @@ def way_out_of_a_merge(cfg, head, places, gone):
                             "and go on only if it passes:"), *the_check()])
     steps.append([*said("End it, without -a:"), f"    {end}"])
     lines = said(f"Here {what} is being ended, do not reset, commit or call --abort yet: each of these can lose a "
-                 "text. Do this, in this order, and call every line in the folder that holds .kb-lint.yml:")
+                 "text. " + (A_FILE_IN_THE_WAY + " Otherwise do this" if head == "REBASE_HEAD" and is_an_older_rebase(cfg)
+                             else "Do this") +
+                 ", in this order, in the folder that holds .kb-lint.yml. Call every line in PowerShell, in Git Bash or "
+                 "in a shell of macOS or Linux, not in cmd:")
     for number, (first, *others) in enumerate(steps, 1):
         lines += [f"{number}. {first}", *(one if one.startswith("    ") else "   " + one for one in others)]
     return lines
@@ -1586,6 +1618,8 @@ def refuse_commit(cfg):
         say_on_stderr(*said(f"No lines are printed here, because {why_not}. Do not reset, commit or abort yet: "
                             f"see {MERGE_PART} in the plugin's README. What it calls <place> is here:"),
                       *(f"    {shown(one)}" for one in places))
+        if why_not == UNTOLD_STOP and is_an_older_rebase(cfg):
+            say_on_stderr(*said(A_FILE_IN_THE_WAY))
         if gone:
             say_on_stderr(*said("This commit also takes these topic files out of git. If you moved one to where the "
                                 "link leads, move it back to its old name before you take the link away:"),
@@ -1697,8 +1731,7 @@ def collect_files(cfg, paths, changed=False, hook=False):
                 die(f"REFUSING -- `git diff --cached` exited {rc} in {cfg['dir']}. In hook "
                     "context a staged-file list that could not be read is a FAILURE, not an "
                     "empty list: linting zero files would report this commit clean without "
-                    "having looked at it. Re-run once git is healthy, or bypass deliberately "
-                    "with `git commit --no-verify`.")
+                    "having looked at it. Re-run once git is healthy.")
             print(f"kb-lint: WARNING -- `git diff --cached` exited {rc} in {cfg['dir']}; "
                   "the staged-file list is empty because git could not be read, NOT "
                   "because nothing is staged. Anything below covers zero files.",
