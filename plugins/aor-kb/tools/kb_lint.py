@@ -1339,7 +1339,9 @@ def stopped_rebase(cwd, merging, applying, message):
     same message that conflicts in the same files is told by the merge itself (the_stopped_merge). At a stop to edit git
     keeps `amend` alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message, but
     the id that HEAD had when it stopped. HEAD has it after a `git reset --hard` and a pick as well, so the merge made last
-    must not be another one: it is that of the stopped commit, or a reset has taken it away."""
+    must not be another one: it is that of the stopped commit, or there is none. Then a reset has taken it away, or none was
+    made at all: a file that git does not know lies in the way, or the last command made none, such as a pick with a
+    strategy of its own. What such a command brought is not told by the signs, but by the message (way_out_of_a_merge)."""
     if not merging.is_dir():
         rc, head = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD")
         try:
@@ -1461,7 +1463,9 @@ def take_a_link_away(places):
 def way_out_of_a_merge(cfg, head, places, gone):
     """Where a merge, a cherry-pick, a revert or a rebase is being ended. A reset to the last commit would drop the
     other branch's change, and git no longer has the merged text once `git add` has staged the one from behind the
-    link. So git makes the merge once more, beside the index, and the place is taken from there."""
+    link. So git makes the merge once more, beside the index, and the place is taken from there. What any other command
+    brought to the place is not in that merge: it comes back when the command is called once more at the end, and not
+    before, since a second tree for the same place would take out what the first one brought."""
     what, sides, end, oldest = ENDINGS[head]
     linked = [one for one, link in places.items() if link]
     steps = []
@@ -1479,7 +1483,11 @@ def way_out_of_a_merge(cfg, head, places, gone):
                    "named here or not. This lists it:")
     for one in places:
         lines += git_lines([LIST_WHAT_IS_STAGED], one)
-    steps.append([*lines, *said("If one of these texts is nowhere else, keep a copy of it first:"), *KEEP_A_COPY])
+    steps.append([*lines, *said("If one of these texts is nowhere else, keep a copy of it first:"), *KEEP_A_COPY,
+                  *said("What any other command has brought there goes too, be it git merge --squash, a --no-commit, git "
+                        "stash pop or git checkout <branch> -- <file>: call that command once more when "
+                        f"the {what[2:]} has ended, and not before. In the place of git stash pop call git stash apply "
+                        "with the id that git printed when it dropped the stash.")])
     lines = [*said("Let git make it once more, beside what is staged:"),
              f"    git merge-tree --write-tree {sides}",
              *said(f"Its first line is an id. Exit 1 is usual, it says that the {what[2:]} has conflicts. If the "
@@ -1515,7 +1523,9 @@ def way_out_of_a_merge(cfg, head, places, gone):
                       + ("Of a file that you moved back git has the marks, and the disk has your text without them. "
                          if gone else "")
                       + "A file that one side deleted has no marks, and it is staged: if you do not want it, take "
-                        "it out with `git rm -f`."))
+                        "it out with `git rm -f`. If such a line names a file whose text is now nowhere, neither "
+                        "staged nor on the disk, under no name, put it back by hand, from your copy or from the commit "
+                        "that brought it, and stage it."))
     # a junction is nothing that git can hold
     for one in linked:
         if os.path.islink(cfg["dir"] / one):
@@ -1534,10 +1544,18 @@ def way_out_of_a_merge(cfg, head, places, gone):
 
 
 def the_check():
-    """The line that calls this check as a commit hook does."""
+    """The line that calls this check as a commit hook does, with the interpreter that runs it now: `python` can be another
+    one, or none. PowerShell calls a path between quotes only with a `&` in front of it, so such a path gets a line for
+    each sort of shell. Where the interpreter is not known, or no quotes carry its path, the line says `python`."""
     tool = in_quotes(Path(__file__).resolve().as_posix())
-    return ([f"    python -E -B {tool} check --changed --hook"] if tool else
-            said("`python -E -B`, then the plugin's tools/kb_lint.py, and `check --changed --hook`"))
+    if not tool:
+        return said("`python -E -B`, then the plugin's tools/kb_lint.py, and `check --changed --hook`")
+    path = Path(sys.executable).as_posix() if sys.executable else "python"
+    rest = f"-E -B {tool} check --changed --hook"
+    if re.fullmatch("[A-Za-z0-9_./:+-]+", path) or not in_quotes(path):
+        return [f"    {path if in_quotes(path) else 'python'} {rest}"]
+    return ["In Git Bash and other shells that are not PowerShell:", f"    {in_quotes(path)} {rest}",
+            "In PowerShell:", f"    & {in_quotes(path)} {rest}"]
 
 
 def refuse_commit(cfg):

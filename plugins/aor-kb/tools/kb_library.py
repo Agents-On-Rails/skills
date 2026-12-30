@@ -16,8 +16,12 @@ sys.dont_write_bytecode = True      # before the first copy is loaded: a .pyc wo
 OLDEST = (3, 9)
 NEWEST = (3, 15)        # the newest Python that the copies were tried with
 PACKAGES = ("strictyaml", "dateutil", "six")
-# Resolved after the join, so that the copies are sound where `third_party` itself is a link.
-COPIES = (Path(__file__).resolve().parent.parent / "third_party").resolve()
+LONGEST = 36            # signs in the longest name of a module inside the copies, below `third_party`
+COPIES = Path(__file__).resolve().parent.parent / "third_party"
+try:
+    COPIES = COPIES.resolve()       # after the join, so that the copies are sound where `third_party` itself is a link
+except OSError:
+    pass        # Python 3.9 raises where the folder may not be read. Then nothing in it can be loaded, which is said below.
 
 
 def too_old(version):
@@ -34,13 +38,27 @@ def lies_here(name):
     return bool(file) and COPIES in Path(file).resolve().parents
 
 
+def is_there(path):
+    """Whether the plugin holds this file. Where the folder may not be read, some Pythons raise: then it is not held."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def too_long():
+    """Whether Windows may not find the module of the copies that has the longest path: without its switch for long paths
+    it finds none of 260 signs or more."""
+    return sys.platform == "win32" and len(str(COPIES)) + 1 + LONGEST >= 260
+
+
 def came_from_elsewhere():
     """{package: the file it was loaded from} for each that is loaded and lies in the plugin, but was not taken from
-    there. One that the plugin's folder lacks is no such package: then the folder is damaged, whoever filled the gap."""
+    there. One that the plugin's folder lacks, or that may not be read, is no such package, whoever filled the gap."""
     found = {}
     for name in PACKAGES:
         file = getattr(sys.modules.get(name), "__file__", None)
-        held = (COPIES / name / "__init__.py").is_file() or (COPIES / (name + ".py")).is_file()
+        held = is_there(COPIES / name / "__init__.py") or is_there(COPIES / (name + ".py"))
         if file and held and not lies_here(name):
             found[name] = file
     return found
@@ -59,8 +77,12 @@ def not_loaded(error):
         lines += ["another package of this Python steps into its imports: `%s` came from %s" % one
                   for one in sorted(elsewhere.items())]
         lines.append("Use another Python, or an environment without that package.")
+    elif too_long():
+        lines += ["The path of the plugin's folder is too long for Windows: with it a file of the copies has a path of 260",
+                  "signs or more. Put the plugin into a folder with a shorter path."]
     else:
-        lines.append("The plugin's folder is incomplete or damaged: reinstall the plugin.")
+        lines += ["The plugin's folder is incomplete or damaged: reinstall the plugin.",
+                  "Or this user may not read all of it: then give this user that right."]
     if version[:2] > NEWEST:
         lines.append("Or this Python is the cause: it is newer than %d.%d, the newest one that the copies were tried "
                      "with. Use an older one, or say so to the project: "
