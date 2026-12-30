@@ -273,9 +273,13 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   error, and **one of your own with the same id is not noticed here**; a plain `kb-lint check` in another
   clone reports it where git holds an ordinary file; where git holds the link itself, no check names it. If its
   link leads nowhere, `check --changed --hook` does not pass a commit of your own
-  claims until the link is mended or the file is taken out of git. **A link to a single file of your own that
-  was committed earlier** counts there as a text without claims, whatever the file holds. So where claims are
-  reached through such a link only, because their file lies beside the claims folder, the same two things hold:
+  claims until the link is mended or the file is taken out of git. If the claims in that file are yours, mend the
+  link. `git rm --cached` leaves this disk alone, but the file goes from every other clone at its next pull, and a newer
+  text of it that is staged goes too, so keep a copy of that first: the message has the lines. Then commit without
+  paths and without `-a`: that takes everything that is staged, and with paths the commit is refused again.
+  **A link to a single file of your own that was committed earlier** counts there as a text without claims, whatever the
+  file holds. So where claims are reached through such a link only, because their file lies beside the claims folder,
+  the same two things hold:
   a staged claim that supersedes one of them is an error, though a plain `kb-lint check` passes it, and one with
   the same id is not noticed, though a plain check reports it wherever the disk has the link.
   **A hook finds staged claims only when `.kb-lint.yml` lies at the top of the repository**, `kb_path` is
@@ -370,10 +374,12 @@ always say so.
    `git stash pop`, call it once more when the merge, the cherry-pick, the revert or the rebase has ended, and not before
    (for `git stash pop`: `git stash apply` with the id that git printed when it dropped the stash). A conflict that you
    had settled for it can come back then, and is to be settled again. Do not call `git checkout <branch> -- <file>`
-   again: it writes the whole file over what came into it since, and names no conflict. Take what you want of it by hand,
-   from `git show "<branch>:./<file>"`. If the second line answers that a name did not match any file known to git, look at the name in that answer.
-   If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a shell has changed it, and
-   neither line has done its work: call both again, with the name in other quotes.
+   again: it writes the whole file over what came into it since, and names no conflict.
+   `git restore --source=<branch> --staged --worktree -- <file>` writes it over in the same way. Once the merge, the
+   cherry-pick, the revert or the rebase has ended, take what you want of it by hand, from
+   `git show "<branch>:./<file>"`. If the second line answers that a name did not match any file known to git, look at
+   the name in that answer. If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a shell
+   has changed it, and neither line has done its work: call both again, with the name in other quotes.
 
    For a file that you moved back in step 2, call the first line alone, with its old name in the place of `<place>`.
    Git then holds what it makes of that file, and the disk keeps your text as it is. Stage that only if it has the
@@ -405,8 +411,9 @@ What else to know:
   (a `git commit` that was refused has committed nothing), also after you edited git's message or called `git reset`,
   and if you have committed a part. Either way drops what another command, such as `git cherry-pick --no-commit`, has
   brought to `<place>` since the stop. Where you went by the line for a rebase, step 5 says how to have it again when the
-  rebase has ended, and the lines of the next point are not for you; where you called the plain reset, the next point
-  says how to have it again.
+  rebase has ended, and the lines of the point that begins "After `git merge --squash`, a `--no-commit` or
+  `git stash pop`" are not for you. Where you called the plain reset, that point says how to have it again; for
+  `git checkout <branch> -- <file>` step 5 says it.
 - **A rebase that stopped because a file that git does not know lies in the way** has begun nothing of that commit. Take
   that file out of the way. The newer kind of rebase takes the commit up again: take the link away and call the plain
   reset of the point above. `git rebase --apply` does not take it up again, and would leave it out or commit the part at
