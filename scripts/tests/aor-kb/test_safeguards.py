@@ -5401,8 +5401,47 @@ class AWriteThatTheSystemRefuses(NamesInAKnowledgeBase):
                 self.assertNotIn("NOT PERMITTED", errors)
 
 
+PAGES = tuple("plugins/aor-kb/skills/aor-kb-%s/SKILL.md" % name for name in ("capture", "query", "setup"))
+
+
+def text_of(name):
+    return (ROOT / name).read_bytes().decode("utf-8")
+
+
+def texts_about_the_plugin():
+    """{name: text} of every file of the plugin but those that came in a wheel, which its RECORD lists, and of the
+    repository's README and marketplace."""
+    plugin = ROOT / "plugins" / "aor-kb"
+    copies = plugin / "third_party"
+    came = {copies / line.split(",")[0] for record in copies.glob("*.dist-info/RECORD")
+            for line in record.read_bytes().decode("utf-8").splitlines()}
+    files = [path.relative_to(ROOT).as_posix() for path in sorted(plugin.rglob("*"))
+              if path.is_file() and path not in came and path.suffix != ".pyc"]
+    return {name: text_of(name) for name in [*files, "README.md", ".claude-plugin/marketplace.json"]}
+
+
 class WhatIsSaidOfTheSystems(unittest.TestCase):
-    """The plugin's texts name one and the same systems."""
+    """The plugin's texts name one and the same systems, and say alike which Python its tools are started with."""
+
+    WHICH_PYTHON = ("**Which Python.** On macOS and Linux try `python3` first, then `python`. On Windows try `python` "
+                    "first, then `py -3`. Take the first whose `--version` says 3.9 or later, and use it in place of "
+                    "`python` in `PY`. If none does, tell the user that this plugin needs Python 3.9 or later, stop, and "
+                    "install nothing yourself.")
+
+    def test_the_three_skills_say_alike_which_python_to_take(self):
+        for page in PAGES:
+            with self.subTest(page):
+                paragraphs = [" ".join(one.split()) for one in text_of(page).split("\n\n")]
+                self.assertEqual(1, paragraphs.count(self.WHICH_PYTHON))
+                before = paragraphs[paragraphs.index(self.WHICH_PYTHON) - 1]
+                self.assertRegex(before, "^``` PY += <python> -E -B .*```$", "it does not follow the block of constants")
+                self.assertNotIn("alternative interpreter", text_of(page))
+                self.assertNotIn("python -E -B", text_of(page))
+
+    def test_no_text_says_that_python_has_one_name(self):
+        for name, text in texts_about_the_plugin().items():
+            with self.subTest(name):
+                self.assertNotIn("on PATH as", " ".join(text.replace("`", "").split()))
 
     def test_the_marketplace_and_the_plugin_end_in_the_same_sentence_about_the_systems(self):
         marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_bytes().decode("utf-8"))
