@@ -3862,9 +3862,9 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
         self.assertNotIn(-1, places, both)
         self.assertEqual(sorted(places), places, both)
         printed = self.git(base, *shlex.split(line.replace("rm --cached", "checkout-index --temp"))[1:])
-        kept = self.folder / "kept"
-        (base / printed.split("\t")[0]).replace(kept)
-        self.assertEqual((OWN + "\nOne more.\n").encode("utf-8"), kept.read_bytes())
+        copy = self.folder / "copy"
+        (base / printed.split("\t")[0]).replace(copy)
+        self.assertEqual((OWN + "\nOne more.\n").encode("utf-8"), copy.read_bytes())
         self.git(base, *shlex.split(line.replace("--cached", "--cached -f"))[1:])
         self.assertEqual((OWN + "\nTwo more.\n").encode("utf-8"), (base / kept).read_bytes())
         self.assertEqual(0, self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")[0])
