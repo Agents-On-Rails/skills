@@ -154,6 +154,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1582,10 +1583,19 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
         self.write(outside / "extra.md", CLAIM % ("One more from somewhere else.", "id: c-xtra, "))
         link = base / "kb" / "joined"
         if link.exists():
-            link.rename(aside)
+            self.moved_aside(link, aside)
         _winapi.CreateJunction(str(outside), str(link))
         self.addCleanup(self.away, base)
         return outside, aside
+
+    def moved_aside(self, folder, aside):
+        """Windows refuses to move a folder while another program has a file in it open, as one that looks into new files
+        does for a moment. So a refused move is tried once more. The second refusal goes through as it is."""
+        try:
+            folder.rename(aside)
+        except PermissionError:
+            time.sleep(1)
+            folder.rename(aside)
 
     def away(self, base):
         link = base / "kb" / "joined"
@@ -5133,7 +5143,7 @@ class ATopicFileThatNoIndexCanName(NamesInAKnowledgeBase):
         self.assertEqual(sorted(text.encode("utf-8") for text in (SECOND, THIRD)), texts)
         again = self.refused_for_a_name(base)
         stayed, = re.findall(r"would list (\S+) -- a topic file", in_one_line(again))
-        self.assertRegex(stayed, r"^kb/th\\xe[89]\.md$")
+        self.assertRegex(stayed, r"^kb/th\\udce[89]\.md$")     # as Python has the byte in a name
         self.rename_as_it_says(base, again)
         self.assertEqual(texts, sorted(path.read_bytes() for path in (base / "kb").glob("th*.md")))
         (base / "kb" / "th_.md").rename(base / "kb" / "another-name.md")
