@@ -2062,9 +2062,11 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
     def refused_without_a_line(self, base, outside):
         """The commit is refused in a rebase of which it cannot be told whether the stopped commit is made. No line is
         printed, and neither git nor a file has changed."""
+        message = base / ".git" / "MERGE_MSG"           # a clean squash leaves none
+
         def state():
             return (self.git(base, "rev-parse", "HEAD"), self.git(base, "ls-files", "-s"),
-                    self.git(base, "status", "--porcelain"), (base / ".git" / "MERGE_MSG").read_bytes(),
+                    self.git(base, "status", "--porcelain"), message.read_bytes() if message.exists() else None,
                     {name: (outside / name).read_bytes() for name in names(outside)})
         before = state()
         errors, both = self.refused(base)
@@ -2126,10 +2128,15 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                     self.write(kept, "" if state == "empty" else "\n")
                 self.refused_without_a_line(base, outside)
 
-    def two_stops(self, name):
+    def two_stops(self, name, how="--merge"):
         """A rebase that has stopped at the first of two commits which conflict in note.txt. A third branch has a commit
-        with the same message as every other here, which conflicts in the same file and adds kb/joined/picked.md."""
+        with the same message as every other here, which conflicts in the same file and adds kb/joined/picked.md. That of
+        a fourth, `clean`, adds the same claim alone."""
         base = self.repository(name)
+        self.git(base, "switch", "-q", "-c", "clean")
+        self.write(base / "kb" / "joined" / "picked.md", THIRD)
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "main")
         self.git(base, "switch", "-q", "-c", "third")
         self.write(base / "kb" / "joined" / "picked.md", THIRD)
         self.write(base / "note.txt", "third\n")
@@ -2145,7 +2152,7 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
         self.write(base / "note.txt", "this\n")
         self.commit_all(base)
         self.git(base, "switch", "-q", "other")
-        status, said = self.try_git(base, "rebase", "--merge", "main")
+        status, said = self.try_git(base, "rebase", how, "main")
         self.assertEqual(1, status, said)
         return base
 
@@ -2180,6 +2187,44 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                 outside, _aside = self.linked(base)
                 self.git(base, "add", ".")
                 self.refused_without_a_line(base, outside)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_no_lines_are_printed_where_a_pick_follows_a_hard_reset_in_the_older_kind_of_rebase(self):
+        """HEAD is where the rebase stopped then, as at the open conflict, and the lines of a rebase would lose the picked
+        claim. The tree that git keeps of the merge it made last is the pick's."""
+        for name, words, ends in (("a-pick-in-conflict", ("cherry-pick", "--no-commit", "third"), 1),
+                                  ("a-clean-pick", ("cherry-pick", "--no-commit", "clean"), 0),
+                                  ("a-clean-squash", ("merge", "--squash", "clean"), 0)):
+            with self.subTest(name):
+                base = self.two_stops(name, "--apply")
+                stopped_at = (base / ".git" / "rebase-apply" / "abort-safety").read_text(encoding="utf-8").strip()
+                self.git(base, "reset", "-q", "--hard")
+                status, said = self.try_git(base, *words)
+                self.assertEqual(ends, status, said)
+                self.assertEqual(stopped_at, self.git(base, "rev-parse", "HEAD").strip())
+                self.assertEqual(THIRD, self.in_git(base, ":kb/joined/picked.md"))
+                self.write(base / "note.txt", "all three, by hand\n")
+                outside, _aside = self.linked(base)
+                self.git(base, "add", ".")
+                self.refused_without_a_line(base, outside)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_an_open_conflict_at_a_second_stop_of_the_older_kind_of_rebase_gets_its_lines(self):
+        base = self.two_stops("knowledge-base", "--apply")
+        self.write(base / "note.txt", "both, by hand\n")
+        self.git(base, "add", ".")
+        self.assertEqual(1, self.try_git(base, "rebase", "--continue")[0])
+        self.assertTrue((base / ".git" / "rebase-apply").is_dir())
+        self.write(base / "note.txt", "both once more, by hand\n")
+        self.linked(base)
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.assertNamesWhatIsEnded(errors, both, "rebase")
+        self.away(base)
+        self.follow(base, errors, both, "rebase")
+        self.ended(base, errors)
+        self.assertEqual((self.BOTH, "both once more, by hand\n"),
+                         (self.in_git(base, "HEAD:kb/joined/own.md"), self.in_git(base, "HEAD:note.txt")))
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_an_open_conflict_gets_its_lines_whatever_the_rebase_did_before_it(self):
@@ -3795,8 +3840,9 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
 
     @only_on("win32", SHORT_NAMES)
     def test_a_file_edited_after_it_was_staged_under_the_second_name_goes_out_of_git_too(self):
-        """Git refuses the line then, since the text under that name is neither the disk's nor the last commit's. The
-        message says what to put into the line, and the disk stays as it is."""
+        """Git refuses the line then, since the text under that name is neither the disk's nor the last commit's. It can
+        be nowhere else. The message says how a copy of it is kept and what to put into the line then, and the disk stays
+        as it is."""
         base, typed, shown, how = self.laid_out("short", "typed and listed", "edited-since")
         gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
         for name, more in ((gone, "\nOne more.\n"), (kept, "\nTwo more.\n")):
@@ -3808,7 +3854,17 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
         status, _, said = self.start(base, *shlex.split(line))
         self.assertEqual(1, status, said)
         self.assertIn("use -f to force removal", said)
-        self.assertIn("If git refuses that because of its staged content, put -f behind --cached", output, both)
+        order = ("If git refuses that because of its staged content", "keep a copy first",
+                 "`checkout-index --temp` in the place of `rm --cached` in that line",
+                 "out of the repository before the next git add", "Then put -f behind --cached: the disk stays as it is, and "
+                                                                  "that staged text goes")
+        places = [output.find(words) for words in order]
+        self.assertNotIn(-1, places, both)
+        self.assertEqual(sorted(places), places, both)
+        printed = self.git(base, *shlex.split(line.replace("rm --cached", "checkout-index --temp"))[1:])
+        kept = self.folder / "kept"
+        (base / printed.split("\t")[0]).replace(kept)
+        self.assertEqual((OWN + "\nOne more.\n").encode("utf-8"), kept.read_bytes())
         self.git(base, *shlex.split(line.replace("--cached", "--cached -f"))[1:])
         self.assertEqual((OWN + "\nTwo more.\n").encode("utf-8"), (base / kept).read_bytes())
         self.assertEqual(0, self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")[0])
@@ -5331,6 +5387,37 @@ class AWriteThatTheSystemRefuses(NamesInAKnowledgeBase):
                                 "the index, which the next capture makes anew")
         self.assertEqual(SECOND.encode("utf-8"), second.read_bytes())
 
+    def test_the_fix_that_the_capture_page_gives_then_writes_into_no_draft_of_another_session(self):
+        """The command is taken out of the page's text and called for the topic file, from the folder of the knowledge base
+        and from another one. The claim gets its id, its link the other end in a second file, and a third file, which holds
+        a claim without an id, stays as it is. A fix over the whole folder writes into that one too."""
+        line, = [line for line in text_of("plugins/aor-kb/skills/aor-kb-capture/SKILL.md").splitlines()
+                 if "NOT PERMITTED" in line and "Never say that the claim was saved" in line]     # not that of reconfirm
+        command, = re.findall("`(<PY> [^`]* fix [^`]*)`", line)
+        for place in ("the folder of the knowledge base", "another folder"):
+            with self.subTest("called in " + place):
+                base = self.instance(place.replace(" ", "-"))
+                self.write(base / "kb" / "second.md", SECOND)
+                self.all_committed(base)
+                claim = self.write(base / "kb" / "topic" / "claim.md", OWN + '- [fact] Captured. {supersedes: c-secd, '
+                                   'v: ran-tool 2020-01-01, conf: high, src: "made up"}\n')
+                draft = self.write(base / "kb" / "draft.md", OWN_WITHOUT_ID)
+                filled = command
+                for name, value in (("<PY>", "python -E -B"), ("<plugin-root>", self.tools.parent.as_posix()),
+                                    ("<repo-root>", base.as_posix()), ("<topic file>", "kb/topic/claim.md")):
+                    filled = filled.replace(name, value)
+                self.assertNotIn("<", filled)
+                status, output, errors = self.start(base if place.startswith("the") else self.folder, sys.executable,
+                                                    *shlex.split(filled)[1:])
+                self.assertEqual(OWN_WITHOUT_ID.encode("utf-8"), draft.read_bytes(), "%s wrote into the draft" % filled)
+                self.assertEqual(0, status, output + errors)
+                self.assertEqual(["kb/second.md", "kb/topic/claim.md"], sorted(re.findall(r"(?m)^wrote: (\S+)", output)))
+                given, = re.findall(r"Captured\. \{id: (c-\w+), supersedes: c-secd, ", claim.read_bytes().decode("utf-8"))
+                self.assertIn("superseded-by: " + given, (base / "kb" / "second.md").read_bytes().decode("utf-8"))
+                status, output, errors = self.tool(base, "kb_lint.py", "fix")       # a control
+                self.assertEqual(0, status, output + errors)
+                self.assertNotEqual(OWN_WITHOUT_ID.encode("utf-8"), draft.read_bytes())
+
     def test_a_reconfirmed_claim_that_may_not_be_written_and_one_whose_link_may_not(self):
         base = self.instance()
         claim = self.write(base / "kb" / "topic" / "claim.md",
@@ -5752,6 +5839,11 @@ class WhatIsSaidOfTheSystems(unittest.TestCase):
                 self.assertRegex(before, "^``` PY += <python> -E -B .*```$", "it does not follow the block of constants")
                 self.assertNotIn("alternative interpreter", text_of(page))
                 self.assertNotIn("python -E -B", text_of(page))
+
+    def test_no_skill_gives_a_fix_over_the_whole_claims_folder(self):
+        for page in PAGES:
+            with self.subTest(page):
+                self.assertNotIn("fix kb/", text_of(page))
 
     def test_no_text_says_that_python_has_one_name(self):
         for name, text in texts_about_the_plugin().items():
