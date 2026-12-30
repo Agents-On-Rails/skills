@@ -1484,10 +1484,11 @@ def way_out_of_a_merge(cfg, head, places, gone):
     for one in places:
         lines += git_lines([LIST_WHAT_IS_STAGED], one)
     steps.append([*lines, *said("If one of these texts is nowhere else, keep a copy of it first:"), *KEEP_A_COPY,
-                  *said("What any other command has brought there goes too, be it git merge --squash, a --no-commit, git "
-                        "stash pop or git checkout <branch> -- <file>: call that command once more when "
-                        f"the {what[2:]} has ended, and not before. In the place of git stash pop call git stash apply "
-                        "with the id that git printed when it dropped the stash.")])
+                  *said("What any other command has brought there goes too. If it was git merge --squash, a --no-commit "
+                        f"or git stash pop, call it once more when the {what[2:]} has ended, and not before; in the place "
+                        "of git stash pop call git stash apply with the id that git printed when it dropped the stash. Do "
+                        "not call git checkout <branch> -- <file> again: it writes the whole file over what came into it "
+                        "since. Take what you want of it by hand, from git show \"<branch>:./<file>\".")])
     lines = [*said("Let git make it once more, beside what is staged:"),
              f"    git merge-tree --write-tree {sides}",
              *said(f"Its first line is an id. Exit 1 is usual, it says that the {what[2:]} has conflicts. If the "

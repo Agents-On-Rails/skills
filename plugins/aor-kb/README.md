@@ -366,11 +366,12 @@ always say so.
    ```
 
    Git and the disk then hold there what git makes of it by itself, and everything else that you resolved or staged
-   stays. What any other command has brought to `<place>` is dropped, be it `git merge --squash`, a `--no-commit`,
-   `git stash pop` or `git checkout <branch> -- <file>`: call that command once more when the merge, the cherry-pick,
-   the revert or the rebase has ended, and not before (for `git stash pop`: `git stash apply` with the id that git
-   printed when it dropped the stash). A conflict that you had settled for it can come back then, and is to be settled
-   again. If the second line answers that a name did not match any file known to git, look at the name in that answer.
+   stays. What any other command has brought to `<place>` is dropped. If it was `git merge --squash`, a `--no-commit` or
+   `git stash pop`, call it once more when the merge, the cherry-pick, the revert or the rebase has ended, and not before
+   (for `git stash pop`: `git stash apply` with the id that git printed when it dropped the stash). A conflict that you
+   had settled for it can come back then, and is to be settled again. Do not call `git checkout <branch> -- <file>`
+   again: it writes the whole file over what came into it since, and names no conflict. Take what you want of it by hand,
+   from `git show "<branch>:./<file>"`. If the second line answers that a name did not match any file known to git, look at the name in that answer.
    If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a shell has changed it, and
    neither line has done its work: call both again, with the name in other quotes.
 
@@ -403,9 +404,9 @@ What else to know:
   conflict is still open, go by the steps above with the line for a rebase: so if you have committed nothing of it yet
   (a `git commit` that was refused has committed nothing), also after you edited git's message or called `git reset`,
   and if you have committed a part. Either way drops what another command, such as `git cherry-pick --no-commit`, has
-  brought to `<place>` since the stop. Where you went by the line for a rebase, call that command once more when the
-  rebase has ended, and not the lines of the next point; where you called the plain reset, the next point says how to
-  have it again.
+  brought to `<place>` since the stop. Where you went by the line for a rebase, step 5 says how to have it again when the
+  rebase has ended, and the lines of the next point are not for you; where you called the plain reset, the next point
+  says how to have it again.
 - **A rebase that stopped because a file that git does not know lies in the way** has begun nothing of that commit. Take
   that file out of the way. The newer kind of rebase takes the commit up again: take the link away and call the plain
   reset of the point above. `git rebase --apply` does not take it up again, and would leave it out or commit the part at
