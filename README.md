@@ -54,6 +54,13 @@ whatever was on it before is gone. Do not run it holding something you cannot re
 and on every other system where it does not copy, it leaves an HTML file and does not touch the
 clipboard.
 
+**Two limits of `aor-kb` to know first.** After names of files or folders were changed in capitals or accents
+only, `kb-query --as-of` can, on every system, leave claims out or stop with an error; it deletes nothing. And
+when a commit is refused in the middle of a rebase, the tool prints no steps in some rare states, and names the
+part of the plugin's README that has them. That README lists the others under
+[Known limits](plugins/aor-kb/README.md#known-limits), and says
+[how to take the plugin out](plugins/aor-kb/README.md#how-to-take-it-out).
+
 **An unpinned install follows this repository.** On the channels that do not pin — Copilot CLI,
 which tracks the tip of `main`, and `gh skill` or `npx skills` without a pin — the next update runs
 whatever has been committed here since, with the file-system and clipboard access you gave the

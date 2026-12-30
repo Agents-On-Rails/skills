@@ -125,12 +125,14 @@ them out.
 - **A topic file ends in `.md`, in any capitals.** A file named `Notes.MD` is read like any other.
 - **A knowledge base that already holds two files, or two folders, whose names differ in that way only** gets a
   line on standard error that names both and asks you to merge them, once you have a copy of each text. `kb-lint check`
-  and `fix`, a capture and a query print it, once a run; under `--changed --hook` the names are those in git's index and
-  are looked at only when a topic file is staged and the commit is not refused for a link or a name, and `fix` also names
-  two that lie on the disk only. Some disks take the two names as one: names that differ in capitals on Windows and
-  commonly on a Mac, names that differ in how an accent is written commonly on a Mac. A clone there cannot hold both. It
-  shows one of the two texts, and the other is in git alone. So whoever sees one file there and takes the other name out
-  of git loses the claims of a text that was never on that disk. Have a copy of each outside the repository before you
+  and `fix`, a capture and a query print it, once a run, where the disk lists both; under `--changed --hook` the names
+  are those in git's index and are looked at only when a topic file is staged and the commit is not refused for a link or
+  a name, and `fix` also names two that lie on the disk only. Some disks take the two names as one: names that differ in
+  capitals on Windows and commonly on a Mac, names that differ in how an accent is written commonly on a Mac. A clone
+  there cannot hold both. It shows one of the two texts, and the other is in git alone. A plain `check` or `fix`, a
+  capture and a query without `--as-of` print nothing of the pair there. Their silence does not mean that git holds one
+  name: `git -c core.quotePath=false ls-files` lists all that it holds. So whoever sees one file there and takes the other
+  name out of git loses the claims of a text that was never on that disk. Have a copy of each outside the repository before you
   stage or take out anything for the merge: "One file under two names" says where the texts lie. A Mac's disk commonly
   takes `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there.
   This line names no such pair, but the message about an id that is found twice does, where the disk has one file for
@@ -174,7 +176,7 @@ is for each of them, and `git -c core.quotePath=false ls-files` lists them all. 
 | staged, under each of the two names | `git show ":./<name>"` |
 | in the last commit, under each of the two names | `git show "HEAD:./<name>"` |
 | on the other side, while a merge is being ended | `git show "MERGE_HEAD:./<name>"`; in the place of `MERGE_HEAD` it is `CHERRY_PICK_HEAD` for a cherry-pick, `REVERT_HEAD~1` for a revert and `REBASE_HEAD` for a rebase |
-| on the other side, where git keeps no name for it: `git merge --squash`, `git cherry-pick --no-commit`, `git stash pop`, or a file from `git checkout` or `git restore` | `git show "<branch>:./<name>"`; in the place of `<branch>` it is the commit for a cherry-pick, and for a stash the id that git printed when it dropped the stash. What was staged in the stash is under `<id>^2`, and a file that git did not know then under `<id>^3` |
+| on the other side, where git keeps no name for it: `git merge --squash`, `git cherry-pick --no-commit`, `git stash pop`, or a file from `git checkout` or `git restore` | `git show "<branch>:./<name>"`; in the place of `<branch>` it is the commit for a cherry-pick, and for a stash the id that git printed when it dropped the stash. A stash that git kept, after a `git stash pop` that stopped or a `git stash apply`, is `stash@{0}`, or the entry that you named: `git stash list` shows it. What was staged in the stash is under `<id>^2`, and a file that git did not know then under `<id>^3`, and so with `stash@{0}` |
 | replaced by a later commit, or dropped by a merge | in the commits that `git log --full-history -- "<name>"` lists. Without `--full-history` git leaves out the side that a merge dropped |
 
 These lines are called in the folder that holds `.kb-lint.yml`, and they change nothing. Where a name has no text in
@@ -196,7 +198,8 @@ No steps are given for what comes then, because they depend on the disk. `git ad
 entry that git has for the other, `git add` of a name that git does not hold can stage nothing without a word, and
 `git rm --cached` of a name can take the newest text with it. The commit is right when git holds one of the two names,
 and under it every claim that your copies have, each once and with the id that it has. One id can stand in two versions,
-one of them reconfirmed, superseded or deprecated since: compare them, and keep that one.
+one of them reconfirmed, superseded or deprecated since: compare them, and keep that one. Where one was reconfirmed and
+the other superseded or deprecated, keep the superseded or deprecated one: the claim is retired.
 
 A check that passes proves nothing here. It passes, and can say "nothing to lint", where the claims of one text are gone.
 So look before you commit: `git -c core.quotePath=false ls-files` lists the names that git holds, and
@@ -334,8 +337,12 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   text of it that is staged goes too, so keep a copy of that first: the message has the lines. Then commit without
   paths and without `-a`: that takes everything that is staged. Where some of that belongs to another commit, name the
   file that you took out beside your own, `git --literal-pathspecs commit -- "<your file>" "<file>"`, and the rest stays
-  staged; with your own paths alone the commit is refused again. That works for a file behind a linked folder. Where
-  something stands at the file's own place it does not, and the other work goes into this commit.
+  staged; with your own paths alone the commit is refused again. Such a commit takes your file as it is on the disk, not
+  as it is staged, and puts that text in the place of the staged one. So look at
+  `git --literal-pathspecs diff -- "<your file>"` first: it prints nothing where the two are the same. If the staged text
+  has something that the disk does not have, keep a copy of it: "One file under two names" has the line. That works for a
+  file behind a linked folder. Where something stands at the file's own place it does not, and the other work goes into
+  this commit.
   **A link to a single file of your own that was committed earlier** counts there as a text without claims, whatever the
   file holds. So where claims are reached through such a link only, because their file lies beside the claims folder,
   the same two things hold:
@@ -370,6 +377,71 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   `.kb-lint.yml` that is there and may not be read is called a file with a fault instead, or one without its
   `instance:` key.
 - **No POSIX support.** No release covers macOS or Linux. The repository runs this plugin's checks there as well; a green one says that nothing moved, not that the plugin works there.
+
+## Known limits
+
+What this version does not do right, or not everywhere. None of these takes a claim away: it is still on the disk or in
+git. The lines are called in the folder that holds `.kb-lint.yml`.
+
+- **After names were changed in capitals or accents only**, on every system, `kb-query --as-of` can leave claims out or
+  stop with an error. It deletes nothing, and says on standard error what it did not read, or which two names stopped it.
+- **In rare states of a rebase** a refused commit gets no steps from the tool. It names the part "A commit refused in the
+  middle of a merge" below, which has them.
+- **`kb_path` gives the claims folder by another name than the disk lists**, most easily by a short name of Windows such
+  as `KNOWLE~1` (other capitals do no harm). Then `kb-query --as-of` can end in a traceback (`FileNotFoundError`), the
+  commit check can say "nothing to lint" and pass though claims are staged, and `kb-lint fix .` can print a name that git
+  does not have: staged by it, git holds the file twice. So write the folder's name in `kb_path` as the disk lists it.
+  **If git has the short name** (`git -c core.quotePath=false ls-files` shows it), **give git the listed one in the same
+  commit:** with the config alone changed, the check says "nothing to lint" and passes whatever is staged under the short
+  one. First commit what is open in that folder. Then change `kb_path`, stage `.kb-lint.yml`, and call
+  `git add "<listed name>"` and `git rm -r --cached "<short name>"`. For a date before that commit `--as-of` exits 2,
+  since git had no folder of the new name then: the next point says how to read it.
+- **Where git holds the claims folder under two such names**, `kb-query --as-of` reads one of them and does not name the
+  other. `git rev-list -1 --before=<date> HEAD` prints the commit of a date,
+  `git -c core.quotePath=false ls-tree -r --name-only <commit>` its files, and `git show "<commit>:./<file>"` the text of
+  one.
+- **Where git holds a file under two names that differ in capitals or accents, and the disk lists a third**, a capture
+  prints the disk's name, which git does not have. `git add` of it stages nothing, without a word, and the commit ends in
+  `did not match any file(s) known to git`. The claim is on the disk. "One file under two names" says what to do before
+  you bring the names together.
+- **With Python 3.9 on Windows, a linked folder in the claims folder that leads nowhere** ends `kb-lint check` and `fix`
+  and a query in a traceback (`FileNotFoundError`), `fix` before it has written anything. Mend the link or take it away,
+  and call them again. With 3.12 and 3.15 it does not happen; no other version was tried.
+- **In a sparse checkout** `git add` can refuse a file that the fix names, because it lies outside the sparse checkout.
+  Nothing is lost: `git --literal-pathspecs add --sparse -- "<file>"` stages it.
+- **A staged link that is called `log.md`, or `index.md` in a subfolder**, passes the commit check unnamed where the disk
+  holds it as an ordinary file. `git ls-files -s` shows it by the number `120000`, and
+  `git --literal-pathspecs rm --cached -- "<file>"` takes it out of git.
+- **`kb-lint check --changed` without `--hook`** says "nothing to lint" of a staged file that the disk does not have under
+  git's name, such as one whose name is not UTF-8. With `--hook` it looks at the file.
+- **A topic file whose text is not UTF-8** ends every plain `kb-lint check` and `fix` and every query in a traceback
+  (`UnicodeDecodeError`) that does not name the file, and where it is staged the check under `--changed --hook` too. This
+  names it, with your claims folder in the place of `kb`:
+
+  ```
+  python -c "import pathlib; [print(f) for f in pathlib.Path('kb').rglob('*.md') if f.read_bytes().decode('utf-8', 'ignore').encode('utf-8') != f.read_bytes()]"
+  ```
+
+  Save that file as UTF-8. `--as-of` ends so for a date at which git held such a file: ask for another date, or read
+  single files as above.
+- **Names that differ only in how an accent is written** are printed with the accents written out, such as `caf\xe9.md`,
+  so that you can tell them apart. Git does not know a name by that. `git -c core.quotePath=false ls-files -s` lists each
+  with an id before it, and `git show <id>` prints the text that is staged; `git -c core.quotePath=false ls-tree -r HEAD`
+  does the same for the last commit.
+
+## How to take it out
+
+These lines are for Claude Code.
+
+1. **First take out a commit hook of your own that calls these tools**, in each knowledge base, or point it elsewhere. A
+   hook that names the plugin's folder still works right after the plugin is uninstalled, because Claude Code only marks
+   that folder then and clears it away later. Once the folder is gone, the hook stops every commit.
+2. `claude plugin disable aor-kb@aor` switches the plugin off and leaves it installed; `claude plugin enable aor-kb@aor`
+   switches it on again. `claude plugin uninstall aor-kb@aor` takes it out.
+3. **What stays where it is:** your knowledge base, with its history, and the settings folder that `init` made. Nothing in
+   this plugin deletes either. Delete the settings folder by hand if you do not want it any more.
+
+`claude plugin marketplace remove aor` takes out every plugin that you have from this marketplace, not this one alone.
 
 ## A commit refused in the middle of a merge
 
