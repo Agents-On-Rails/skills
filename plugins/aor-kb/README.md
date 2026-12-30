@@ -16,13 +16,13 @@ never authority — only `- [kind] … {…}` list items are claims.
   only.** Those tests are the plugin's smoke test, the tests of the files that it writes and the tests
   of its safeguards. They run with Python 3.9, 3.10, 3.11, 3.12 and 3.15 on Windows and macOS, with 3.9
   alone on Ubuntu 24.04, and with 3.10, 3.11, 3.12 and 3.15 on Ubuntu 26.04. These Pythons are installed
-  for the tests. With the one that a system brings, only the tests of the files are run, and on macOS 15
-  alone. Nobody has used this version by hand on macOS or Linux, so the first who does may meet
-  something that nobody has seen. Any other macOS and any other Linux: not tried. The tools ask the
-  system, never an environment variable, where their settings folder is: Windows through its own API and
-  the process token, macOS and Linux through the system's list of accounts. The check that refuses to
-  register a link in the place of the folder it leads to sees a junction or a symbolic link on Windows,
-  and a symbolic link elsewhere.
+  for the tests. With the one that comes with macOS only the tests of the files are run, on macOS 15.
+  Ubuntu's own `python3` is 3.12 in 24.04 and 3.14 in 26.04: no job runs these two pairs. Nobody has
+  used this version by hand on macOS or Linux, so the first who does may meet something that nobody has
+  seen. Any other macOS and any other Linux: not tried. The tools ask the system, never an environment
+  variable, where their settings folder is: Windows through its own API and the process token, macOS and
+  Linux through the system's list of accounts. The check that refuses to register a link in the place of
+  the folder it leads to sees a junction or a symbolic link on Windows, and a symbolic link elsewhere.
 - **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
   Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
   commands on this page, `python` stands for that name.
@@ -47,7 +47,7 @@ Two things that the rest of this page takes for granted:
 
 - **`<plugin-root>`** is the folder in which the plugin lies. In Claude Code `claude plugin list --json`
   prints it as `installPath` in the entry `aor-kb@aor`; its last part is the version, so an update
-  brings another folder. Where Copilot CLI puts it was not looked up here. The skills find it by
+  brings another folder. Where Copilot CLI puts it was not tried here. The skills find it by
   themselves.
 - **`kb-lint`, `kb-query` and `kb-capture`** are no commands that a shell knows. They stand for
   `python -E -B <plugin-root>/tools/kb_lint.py`, and so with `kb_query.py` and `kb_capture.py`.
@@ -517,12 +517,16 @@ lost; in all others it is still on the disk or in git. The lines are called in t
 
 ## How to take it out
 
-These lines are for Claude Code, and were tried with 2.1.358. How Copilot CLI takes a plugin out was not tried here: see
-its own help. Point 3 is about what this plugin leaves, and holds there too.
+These lines are for Claude Code, and were tried with 2.1.358. For Copilot CLI, by its documentation,
+`copilot plugin disable <plugin name>` switches a plugin off, `copilot plugin uninstall <plugin name>` takes it out, and
+`copilot plugin marketplace remove aor` takes the marketplace out; by its release notes an uninstall removes the
+plugin's files. None of that was tried here. Point 1 comes first there too, and point 3 is about what this plugin leaves
+under either.
 
 1. **First take out a commit hook of your own that calls these tools**, in each knowledge base, or point it elsewhere. A
    hook that names the plugin's folder still works right after the plugin is uninstalled, because Claude Code only marks
-   that folder then. It is said to clear it away later, which was not seen here. Once the folder is gone, the hook stops
+   that folder then. By its documentation a cleanup removes the folder once the mark is at least 14 days old, and not
+   while no plugin at all is installed. So such a hook can go on working for two weeks or longer, and then it stops
    every commit.
 2. `claude plugin disable aor-kb@aor` switches the plugin off and leaves it installed; `claude plugin enable aor-kb@aor`
    switches it on again. `claude plugin uninstall aor-kb@aor` takes it out.

@@ -59,9 +59,9 @@ clipboard.
 only, `kb-query --as-of` can, on every system, leave claims out or stop with an error; it deletes nothing. And
 when a commit is refused in the middle of a rebase, the tool prints no steps in some rare states, and names the
 part of the plugin's README that has them. That README lists the others under
-[Known limits](plugins/aor-kb/README.md#known-limits). For Claude Code it also says
-[how to take the plugin out](plugins/aor-kb/README.md#how-to-take-it-out); for Copilot CLI that was not tried
-here.
+[Known limits](plugins/aor-kb/README.md#known-limits). It also says
+[how to take the plugin out](plugins/aor-kb/README.md#how-to-take-it-out) of Claude Code, and names the commands of
+Copilot CLI for that, which were not tried here.
 
 **An unpinned install follows this repository.** On the channels that do not pin — Copilot CLI,
 which tracks the tip of `main`, and `gh skill` or `npx skills` without a pin — the next update runs
@@ -102,6 +102,9 @@ anything — if `python --version` opens the Store or prints nothing, install Py
 precedes the stub on PATH.
 
 **`git`, for `aor-kb`.** It starts `git`, which has to be on PATH, and a knowledge base is a git repository.
+
+**On a new Mac** Apple's command line tools have to be there for `git` and for the Mac's own `python3`.
+macOS offers to install them when `git` is first called in a terminal.
 
 Neither plugin needs a Python package installed.
 
@@ -167,9 +170,9 @@ Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/ski
   `claude plugin install aor-comm@aor`. A marketplace pins to a branch or a tag, never to a commit.
   On macOS pin `aor-comm` to 0.1.5 or later: earlier versions do not work there. On macOS and Linux pin
   `aor-kb` to 0.2.0 or later: earlier versions are for Windows alone. **One tag serves both plugins**,
-  because both come from the one marketplace `aor`, and adding that a second time at another tag is
-  refused. So for `aor-kb` on macOS or Linux add it at `aor-kb--v0.2.0`, which has `aor-comm` 0.1.5 as
-  well; at the tag in the example above, `aor-kb` is 0.1.9.
+  because both come from the one marketplace `aor`, and a marketplace stands at one tag only. So for
+  `aor-kb` on macOS or Linux add it at `aor-kb--v0.2.0`, which has `aor-comm` 0.1.5 as well; at the tag
+  in the example above, `aor-kb` is 0.1.9.
 - **Confirm it worked** — restart, then `claude plugin list`. You should see `aor-comm@aor` with
   status `✔ enabled` and the version you expect. A running session keeps resolving the copy it
   started with, so the restart is not optional and `plugin list` in a new terminal says nothing
