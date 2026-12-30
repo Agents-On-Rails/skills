@@ -305,11 +305,13 @@ its channel. None of these plugins is close to 1.0.
   and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
   committed set of expected results, that program's own tests, the sets, the tests of what
   `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
-  of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and its
-  registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
-  copies of the library that it brings along. One of the last that cannot run on every system names its
-  systems and is skipped, by name, on the others. `scripts/known_faults.py` asks a public database whether
-  a fault is known in one of these copies, and has tests of its own beside the plugin checks.
+  of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and
+  its registry of workspaces, treats a link inside a knowledge base, judges a commit and says the way
+  out of one that it refuses, also in the middle of a merge, knows a file whose name is written in
+  another way, says so when the system refuses it a write, finds its settings folder and loads the
+  copies of the library that it brings along. One of the last that cannot run on every system names
+  its systems and is skipped, by name, on the others. `scripts/known_faults.py` asks a public database
+  whether a fault is known in one of these copies, and has tests of its own beside the plugin checks.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,

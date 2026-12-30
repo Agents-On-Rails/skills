@@ -65,14 +65,15 @@ Read step 4 before you run it.
   checks, which compare each plugin's smoke test with a committed set of expected results, test what
   `aor-comm`'s tool does on each system, test the files that `init`, `--as-of` and the smoke test of
   `aor-kb` write, and test how `aor-kb` takes `--config`, reads its list of work folders and its
-  registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
-  copies of the library that it brings along; a test that cannot run on every system names its systems.
-  `known_faults.py` there asks a public database whether a fault is known in one of these copies. Before a
-  release the maintainer runs it by hand: exit 0 goes on, and 1 (a fault is known) or 2 (the database could
-  not be asked) needs the maintainer's written decision with its reason.
-  A change to gate behaviour needs a fixture case
-  that goes red without it, including a positive control: a check that cannot fail is worse than no
-  check.
+  registry of workspaces, treats a link inside a knowledge base, judges a commit and says the way out of
+  one that it refuses, also in the middle of a merge, knows a file whose name is written in another way,
+  says so when the system refuses it a write, finds its settings folder and loads the copies of the
+  library that it brings along; a test that cannot run on every system names its systems.
+  `known_faults.py` there asks a public database whether a fault is known in one of these copies. Before
+  a release the maintainer runs it by hand: exit 0 goes on, and 1 (a fault is known) or 2 (the database
+  could not be asked) needs the maintainer's written decision with its reason. A change to gate
+  behaviour needs a fixture case that goes red without it, including a positive control: a check that
+  cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 

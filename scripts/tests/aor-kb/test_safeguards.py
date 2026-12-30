@@ -107,9 +107,10 @@
    the disk and what is not. A file made read-only stands in for one that an agent may not write, which is no bar to a
    user who may write everything; for `init`, for the manifest and for a file that is read again after the write, the
    refusal is made up. Every other fault ends in a traceback. These tests run on every system. The other commands of
-   kb_lint.py and kb_query.py are not asked.
+   kb_lint.py and kb_query.py are not asked. The command that the capture page gives for such a claim is taken from that
+   page and called: it writes into no other file but the one that a link of the claim leads to.
 8. The marketplace, the plugin and its three skills say the same of the systems, and the skills say alike which Python
-   to take. No text asks for a package to be installed.
+   to take. No text asks for a package to be installed, and no skill for a fix over the whole claims folder.
 9. The packages that lie in the plugin are what their wheels hold, byte for byte, with their licences and the page that
    says where they come from.
 10. The tools read YAML with these copies and no others, whatever else is installed or loaded before them, and write

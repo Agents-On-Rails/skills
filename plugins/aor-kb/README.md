@@ -388,14 +388,16 @@ What else to know:
 - **The hook does not see every end of a rebase.** `git rebase --continue` commits without it, so what a link brought in
   is refused only when you call `git commit` or the check yourself.
 - **A rebase that stopped to edit a commit** has made that commit already: there the way out of any other commit is
-  right, and the message prints it. Where a rebase stopped at a conflict and what git keeps does not show that it is
-  still open, or where it stopped because a file that git does not know lies in the way, the check cannot tell which way
-  fits, and prints no lines. You can. If you have committed all of the conflict yourself with `git commit`, or if such a
-  file lies in the way, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other
-  commit. If the conflict is still open, go by the steps above with the line for a rebase: so if you have committed
-  nothing of it yet (a `git commit` that was refused has committed nothing), also after you edited git's message or
-  called `git reset`, and if you have committed a part. Either way drops what a `git cherry-pick --no-commit` has
-  brought to `<place>` since the stop: the next point says how to have it again.
+  right, and the message prints it. If you have undone that commit since, to split it (`git reset HEAD^`), its change at
+  `<place>` is not in the last commit, and this way leaves it out: stage it again from your own copy for the commit that
+  is to hold it. Where a rebase stopped at a conflict and what git keeps does not show that it is still open, or where
+  it stopped because a file that git does not know lies in the way, the check cannot tell which way fits, and prints no
+  lines. You can. If you have committed all of the conflict yourself with `git commit`, or if such a file lies in the
+  way, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other commit. If the
+  conflict is still open, go by the steps above with the line for a rebase: so if you have committed nothing of it yet
+  (a `git commit` that was refused has committed nothing), also after you edited git's message or called `git reset`,
+  and if you have committed a part. Either way drops what a `git cherry-pick --no-commit` has brought to `<place>` since
+  the stop: the next point says how to have it again.
 - **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line
   of that message drops what they brought to `<place>`. To have it again, call these before you commit, once the
   link is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,

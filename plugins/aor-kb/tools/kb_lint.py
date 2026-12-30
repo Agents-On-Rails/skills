@@ -897,9 +897,12 @@ def dup_id_hint(cfg, one, other):
                     + " and ".join(f"{form} in {shell}" for shell, form in for_each_shell(second)))
             return (f"git holds this one file under two names, {shown(listed)} and {shown(second)}, and the disk does "
                     "not list the second. The claim stays as it is: in the folder that holds .kb-lint.yml, take that "
-                    f"name out of git with {line}. If git refuses that because of its staged content, put -f behind "
-                    "--cached: the disk stays as it is. If git still calls the first name changed after that (git "
-                    "status), stage it (git add). Then commit again")
+                    f"name out of git with {line}. If git refuses that because of its staged content, the text staged "
+                    "under that name can be nowhere else: keep a copy first, with `checkout-index --temp` in the place of "
+                    "`rm --cached` in that line. It prints the name of the copy, which has to go out of the repository "
+                    "before the next git add. Then put -f behind --cached: the disk stays as it is, and that staged text "
+                    "goes. If git still calls the first name changed after that (git status), stage it (git add). Then "
+                    "commit again")
     return DUP_ID_HINT
 
 
