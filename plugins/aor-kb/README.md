@@ -165,7 +165,8 @@ here. Give no claim a new id: it is one claim, or a claim that two texts have. T
 sends you here too, also where the two texts have no id in common.
 
 Git may hold several texts of that file, each with claims that the others lack. The disk shows one of them, and not
-always the one of the name that it lists. They lie here:
+always the one of the name that it lists. Git can also hold three or more such names: then what is said here of the two
+is for each of them, and `git -c core.quotePath=false ls-files` lists them all. The texts lie here:
 
 | The text | Where it is |
 |---|---|
