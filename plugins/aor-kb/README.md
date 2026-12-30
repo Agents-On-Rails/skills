@@ -124,13 +124,17 @@ them out.
   name. `\` divides a topic as `/` does, and you may type the ending too.
 - **A topic file ends in `.md`, in any capitals.** A file named `Notes.MD` is read like any other.
 - **A knowledge base that already holds two files, or two folders, whose names differ in that way only** gets a
-  line on standard error that names both and asks you to merge them. `kb-lint check` and `fix`, a capture and a
-  query print it, once a run; under `--changed --hook` the names are those in git's index and are looked at only when
-  a topic file is staged and the commit is not refused for a link or a name, and `fix` also names two that lie on
-  the disk only. Some disks take the two names as one, so a clone there cannot hold both. A Mac's disk commonly takes
-  `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there.
+  line on standard error that names both and asks you to merge them, once you have a copy of each text. `kb-lint check`
+  and `fix`, a capture and a query print it, once a run; under `--changed --hook` the names are those in git's index and
+  are looked at only when a topic file is staged and the commit is not refused for a link or a name, and `fix` also names
+  two that lie on the disk only. Some disks take the two names as one: names that differ in capitals on Windows and
+  commonly on a Mac, names that differ in how an accent is written commonly on a Mac. A clone there cannot hold both. It
+  shows one of the two texts, and the other is in git alone. So whoever sees one file there and takes the other name out
+  of git loses the claims of a text that was never on that disk. Have a copy of each outside the repository before you
+  stage or take out anything for the merge: "One file under two names" says where the texts lie. A Mac's disk commonly
+  takes `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there.
   This line names no such pair, but the message about an id that is found twice does, where the disk has one file for
-  both (see "One file under two names").
+  both, and sends you to the same part.
   Nothing is deleted or renamed for you, and the exit status does not change. A capture whose topic fits both
   and is exactly neither exits 2 and writes nothing.
 - **After you rename a folder in capitals only, let git have the new name too**, in two steps:
@@ -154,9 +158,11 @@ them out.
 ## One file under two names
 
 Git tells names apart that a disk can take as one: two that differ in capitals, `ss` and `ß` on a Mac's disk, or the
-long and the short name on Windows. Where git holds both, such a disk has one file for them and lists one of
-the two names. An id that stands under both is then found twice in a commit, and the message sends you here. Give no
-claim a new id: it is one claim, or a claim that two texts have.
+long and the short name on Windows. Where git holds both, such a disk has one file for them. It lists that file by one
+of the two names, or by a third: where folder and file both differ, a clone can have the folder's name from the one and
+the file's from the other. An id that stands under both is then found twice in a commit, and the message sends you
+here. Give no claim a new id: it is one claim, or a claim that two texts have. The line that asks you to merge two names
+sends you here too, also where the two texts have no id in common.
 
 Git may hold several texts of that file, each with claims that the others lack. The disk shows one of them, and not
 always the one of the name that it lists. They lie here:
@@ -167,16 +173,37 @@ always the one of the name that it lists. They lie here:
 | staged, under each of the two names | `git show ":./<name>"` |
 | in the last commit, under each of the two names | `git show "HEAD:./<name>"` |
 | on the other side, while a merge is being ended | `git show "MERGE_HEAD:./<name>"`; in the place of `MERGE_HEAD` it is `CHERRY_PICK_HEAD` for a cherry-pick, `REVERT_HEAD~1` for a revert and `REBASE_HEAD` for a rebase |
-| replaced by a later commit | in the commits that `git log -- "<name>"` lists |
+| on the other side, where git keeps no name for it: `git merge --squash`, `git cherry-pick --no-commit`, `git stash pop`, or a file from `git checkout` or `git restore` | `git show "<branch>:./<name>"`; in the place of `<branch>` it is the commit for a cherry-pick, and for a stash the id that git printed when it dropped the stash. What was staged in the stash is under `<id>^2`, and a file that git did not know then under `<id>^3` |
+| replaced by a later commit, or dropped by a merge | in the commits that `git log --full-history -- "<name>"` lists. Without `--full-history` git leaves out the side that a merge dropped |
 
 These lines are called in the folder that holds `.kb-lint.yml`, and they change nothing. Where a name has no text in
-one of these places, git says so. A text that was staged, never committed, and then staged over is in none of them. Before
-you stage or commit anything, have a copy of each text outside the repository.
+one of these places, git says so. A text that was staged, never committed, and then staged over is in none of them. For a
+name that holds a `$`, an apostrophe or the like, "A commit refused in the middle of a merge" says which quotes it needs.
+
+Before you stage, commit or take out anything, have a copy of each text outside the repository. Give each copy a file
+name of its own: two that are called as the two names are would be one file here as well.
+
+- **The disk's file:** copy it and do not move it. Without it the check cannot see that the two names are one file here,
+  and asks for a new id after all.
+- **What is staged:** `git --literal-pathspecs checkout-index --temp -- "<name>"` writes it under a name that it prints
+  (`.merge_file_...`), letter for letter, with the line ends of a checkout. Move that copy out of the repository.
+- **The others:** `git show "HEAD:./<name>" > "<copy>"`, and so with each line above, in Git Bash or in PowerShell 7,
+  where it was tried with 7.6. Do not do that in Windows PowerShell 5.1, or in a PowerShell 7 before 7.4: there `>`
+  writes the text anew, and letters such as `æ` and `ß` can come out as others.
 
 No steps are given for what comes then, because they depend on the disk. `git add` of the one name can write into the
-entry that git has for the other, and `git rm --cached` of a name can take the newest text with it. The commit is right
-when git holds one of the two names, and under it every claim that your copies have, each once and with the id that it has.
-A commit limited to paths is refused again as long as the last commit holds both names.
+entry that git has for the other, `git add` of a name that git does not hold can stage nothing without a word, and
+`git rm --cached` of a name can take the newest text with it. The commit is right when git holds one of the two names,
+and under it every claim that your copies have, each once and with the id that it has. One id can stand in two versions,
+one of them reconfirmed, superseded or deprecated since: compare them, and keep that one.
+
+A check that passes proves nothing here. It passes, and can say "nothing to lint", where the claims of one text are gone.
+So look before you commit: `git -c core.quotePath=false ls-files` lists the names that git holds, and
+`git show ":./<name>"` prints what is staged under the one that stays. Hold that against your copies.
+
+On such a disk one of the two names goes out of git only in a commit without paths, which takes everything that is staged.
+A commit limited to one of the two names has both again, and is refused again where an id stands under both. A commit
+limited to another topic is not refused for them.
 
 ## Upgrading from 0.1.7
 
@@ -304,7 +331,10 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   claims until the link is mended or the file is taken out of git. If the claims in that file are yours, mend the
   link. `git rm --cached` leaves this disk alone, but the file goes from every other clone at its next pull, and a newer
   text of it that is staged goes too, so keep a copy of that first: the message has the lines. Then commit without
-  paths and without `-a`: that takes everything that is staged, and with paths the commit is refused again.
+  paths and without `-a`: that takes everything that is staged. Where some of that belongs to another commit, name the
+  file that you took out beside your own, `git --literal-pathspecs commit -- "<your file>" "<file>"`, and the rest stays
+  staged; with your own paths alone the commit is refused again. That works for a file behind a linked folder. Where
+  something stands at the file's own place it does not, and the other work goes into this commit.
   **A link to a single file of your own that was committed earlier** counts there as a text without claims, whatever the
   file holds. So where claims are reached through such a link only, because their file lies beside the claims folder,
   the same two things hold:
