@@ -47,7 +47,11 @@
    the way out is that of an ordinary commit. Where it cannot be told whether the commit at which it stopped is made, also
    where a later pick looks like the open conflict, or more than one thing is being ended, or a merge of more than two,
    or a `git am`, or git cannot be asked, no line is printed; for all but the first, what git keeps then is put there by
-   hand, and for the first in part. That an own file can take the place of a link which git holds and the disk does not is
+   hand, and for the first in part. What to do where a rebase of the older kind stopped because a file that git does
+   not know lies in the way is said for that kind alone, and followed: on Windows. Followed to the letter too is the way
+   that takes a file out of git which was committed earlier and lies behind a link that leads nowhere, while a newer text
+   of it is staged: on Windows through a linked folder, and on every system where it is played that the system does not
+   say where the file leads. That an own file can take the place of a link which git holds and the disk does not is
    tested on every system, in a repository told to write links as ordinary files. Each line that is printed with the name
    of a file or a folder acts on that very name, whatever signs it holds: tested in bash, which on Windows is Git's own,
    and in PowerShell, for the lines of a fix on every system that has the shell, and for those of a merge on Windows.
@@ -2256,7 +2260,10 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                       "git stash pop, call it once more when the %s has ended, and not before" % what,
                       "git stash apply with the id that git printed when it dropped the stash",
                       "Do not call git checkout <branch> -- <file> again: it writes the whole file over what came into it "
-                      "since", 'by hand, from git show "<branch>:./<file>"',
+                      "since, and git restore --source=<branch> --staged --worktree -- <file> writes it over in the same "
+                      "way. Once the %s has ended, take what you want of it by hand, from git show "
+                      '"<branch>:./<file>"' % what, "Call every line in PowerShell, in Git Bash or in a shell of macOS or "
+                                                    "Linux, not in cmd:",
                       "names a file whose text is now nowhere", "put it back by hand"):
             self.assertIn(words, in_one_line(errors), both)
         self.away(base)
@@ -2324,6 +2331,87 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
         self.ended(base, errors)
         self.assertEqual((self.BOTH, "both once more, by hand\n"),
                          (self.in_git(base, "HEAD:kb/joined/own.md"), self.in_git(base, "HEAD:note.txt")))
+
+    IN_THE_WAY = ("because a file that git does not know lies in the way, and not at a conflict, the lines from git "
+                  "merge-tree on do not fit. Then do not end or undo anything before the link is away, and go by the point "
+                  "of the plugin's README that begins \"A rebase that stopped because a file that git does not know lies in "
+                  "the way\".")
+
+    def at_a_stop(self, how, stop, cause):
+        """A rebase that has stopped at its first or its second commit, at a conflict or because plan.txt, which git does not
+        know, lies in the way. A first stop before the second is at a conflict. That commit has a claim in kb/joined too.
+        The rebase is begun on main, since git takes plan.txt away where it goes from `other`."""
+        base = self.repository("-".join((how[2:], stop, cause)))
+        self.git(base, "switch", "-q", "-c", "other")
+        if stop == "second":
+            self.write(base / "note.txt", "other\n")
+            self.commit_all(base)
+        self.write(base / "kb" / "joined" / "own.md", HERE + MIDDLE + OF_THE_OTHER)
+        self.write(base / ("note.txt" if cause == "conflict" else "plan.txt"), "other, the last\n")
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "main")
+        self.write(base / "kb" / "joined" / "own.md", HERE + OF_THIS_SIDE + MIDDLE)
+        self.write(base / "note.txt", "this\n")
+        self.commit_all(base)
+        if cause == "file":
+            self.write(base / "plan.txt", "git does not know it\n")
+        status, said = self.rebased(base, how, stop)
+        self.assertEqual(1, status, said)
+        self.git(base, "rev-parse", "--verify", "REBASE_HEAD")
+        return base
+
+    def rebased(self, base, how, stop):
+        """The rebase from its beginning up to its end, or to this stop. The first of two is settled by hand."""
+        status, said = self.try_git(base, "rebase", how, "main", "other")
+        if stop == "second":
+            self.assertEqual(1, status, said)
+            self.write(base / "note.txt", "both, by hand\n")
+            self.git(base, "add", "note.txt")
+            status, said = self.try_git(base, "rebase", "--continue")
+        return status, said
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_file_in_the_way_of_the_older_kind_of_rebase_is_told_from_a_conflict(self):
+        """That kind does not take up the stopped commit again, so the lines from merge-tree on would leave it out or make
+        a part of it. At a conflict they are right, and are followed. At a file in the way the point of the README is."""
+        for stop, cause in (("first", "conflict"), ("second", "conflict"), ("first", "file"), ("second", "file")):
+            with self.subTest("%s stop, %s" % (stop, cause)):
+                base = self.at_a_stop("--apply", stop, cause)
+                self.linked(base)
+                if cause == "conflict":
+                    self.write(base / "note.txt", "both, by hand\n")
+                    self.git(base, "add", "note.txt")
+                self.git(base, "add", "kb")
+                errors, both = self.refused(base)
+                if cause == "conflict":
+                    self.assertNamesWhatIsEnded(errors, both, "rebase")
+                    self.away(base)
+                    self.follow(base, errors, both, "rebase")
+                    self.ended(base, errors)
+                    self.assertEqual(self.BOTH, self.in_git(base, "HEAD:kb/joined/own.md"))
+                    continue
+                self.assertIn(self.IN_THE_WAY, in_one_line(errors), both)
+                self.assertNotIn("--abort", in_one_line(errors).replace("do not reset, commit or call --abort yet", ""), both)
+                self.away(base)
+                for command in ("reset", "checkout"):
+                    self.git(base, "--literal-pathspecs", command, "--", "kb/joined")
+                (base / "plan.txt").replace(self.folder / "plan.txt")
+                self.git(base, "rebase", "--abort")
+                status, said = self.rebased(base, "--apply", stop)
+                self.assertEqual(0, status, said)
+                self.assertEqual((self.BOTH, "other, the last\n"), (self.in_git(base, "HEAD:kb/joined/own.md"),
+                                                                    self.in_git(base, "HEAD:plan.txt")))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_newer_kind_of_rebase_gets_no_word_of_a_file_in_the_way(self):
+        """It takes the stopped commit up again."""
+        for stop, cause in (("first", "conflict"), ("second", "conflict"), ("first", "file"), ("second", "file")):
+            with self.subTest("%s stop, %s" % (stop, cause)):
+                base = self.at_a_stop("--merge", stop, cause)
+                self.linked(base)
+                self.git(base, "add", "kb")
+                errors, both = self.refused(base)
+                self.assertNotIn("lies in the way", in_one_line(errors), both)
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_an_open_conflict_gets_its_lines_whatever_the_rebase_did_before_it(self):
@@ -3916,6 +4004,8 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
                     self.assertEqual(1, status, both)
                     self.assertIn("git holds this one file under two names, %s and %s" % (kept, gone), output, both)
                     self.assertNotIn("remove the `id:`", output, both)
+                    self.assertIn("commit again, without paths and without -a: that takes everything that is staged", output,
+                                  both)
                 line, = set(re.findall(r"`(git [^`]+)`", output))
                 self.assertEqual('git --literal-pathspecs rm --cached -- "%s"' % gone, line)
                 self.git(base, *shlex.split(line)[1:])
@@ -4799,13 +4889,17 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
         with self.subTest("the links alone"):
             self.assertPasses(base, 2)
 
-    def with_a_real_hook(self, name):
-        """A repository whose own commit hook runs the check. README.md and readme.md were committed earlier."""
+    def with_a_real_hook(self, name, how=""):
+        """A repository whose own commit hook runs the check, or in its place the script `how`. README.md and readme.md
+        were committed earlier."""
         base = self.repository(name)
         self.into_the_index(base, {"README.md": "one\n", "readme.md": "other\n"})
         self.git(base, "commit", "-q", "-m", "made up")
-        hook = self.write(base / ".git" / "hooks" / "pre-commit", '#!/bin/sh\nexec "%s" -E -B "%s" check --changed --hook\n'
-                          % (Path(sys.executable).as_posix(), (self.tools / "kb_lint.py").as_posix()))
+        call = '"%s" check --changed --hook' % (self.tools / "kb_lint.py").as_posix()
+        if how:
+            call = '"%s" "%s"' % (self.write(self.folder / "played.py", how).as_posix(), self.tools.as_posix())
+        hook = self.write(base / ".git" / "hooks" / "pre-commit", '#!/bin/sh\nexec "%s" -E -B %s\n'
+                          % (Path(sys.executable).as_posix(), call))
         hook.chmod(0o755)
         return base
 
@@ -4836,6 +4930,67 @@ class WhatACommitHookJudges(NamesInAKnowledgeBase):
                 self.assertEqual(0, status, said)
                 self.assertIn("OK: 1 files", said)
                 self.assertEqual(SECOND, self.git(base, "show", "HEAD:kb/second.md"))
+
+    def taken_out_as_the_message_says(self, base, file, newer, refused):
+        """`file` was committed earlier, and a newer text of it is staged. A commit of another own file by its path is
+        refused, since it could not be found out where `file` leads. The way that takes it out of git is followed to the
+        letter, up to the commit that passes: then the newer text is in the copy, and git holds the other file."""
+        other, text = "kb/topic/claim.md", OWN + "\nMore.\n"
+        self.write(base / other, text)
+        status, said = self.commit(base, "--", other)
+        self.assertEqual(1, status, said)
+        self.assertNotIn("REFUSING", said)
+        words = ("Mend the link of each", "If the claims in the file are yours, that is the way that keeps them",
+                 "leaves this disk alone, but the file goes from every other clone at its next pull",
+                 "A newer text of it that is staged goes too", "first keep a copy of it", "Move that copy out of the repository",
+                 "Then: git --literal-pathspecs rm --cached", "If git refuses that because of the staged content, put -f "
+                 "behind --cached once the copy is out of the repository", "Then commit without paths and without -a. That "
+                 "takes everything that is staged, so stage first (git add) what you had named by its path")
+        places = [in_one_line(said).find(one) for one in words]
+        self.assertNotIn(-1, places, said)
+        self.assertEqual(sorted(places), places, said)
+        copy, line = lines_of_git(said)
+        printed = self.git(base, *shlex.split(copy.replace("<file>", file))[1:])
+        kept = self.folder / "kept.md"
+        (base / printed.split("\t")[0]).replace(kept)
+        self.assertEqual(newer.encode("utf-8"), kept.read_bytes())
+        status, _, answer = self.start(base, *shlex.split(line.replace("<file>", file)))
+        self.assertEqual(1 if refused else 0, status, answer)
+        if refused:
+            self.assertIn("use -f to force removal", answer)
+            self.git(base, *shlex.split(line.replace("<file>", file).replace("--cached", "--cached -f"))[1:])
+        self.assertEqual(1, self.commit(base, "--", other)[0], "a commit limited to paths has the file in its index again")
+        self.git(base, "add", other)
+        status, said = self.commit(base)
+        self.assertEqual(0, status, said)
+        self.assertEqual(text, self.git(base, "show", "HEAD:" + other))
+        self.assertNotIn(file, self.git(base, "ls-tree", "-r", "--name-only", "HEAD").splitlines())
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_way_out_behind_a_link_that_leads_nowhere_keeps_a_newer_staged_text(self):
+        """Git finds no file there and does not refuse the line."""
+        base, file, newer = self.with_a_real_hook("knowledge-base"), "kb/joined/own.md", SECOND + "\nStaged, nowhere else.\n"
+        self.into_the_index(base, {file: SECOND})
+        self.git(base, "commit", "-q", "-m", "made up")
+        outside, away = self.folder / "outside", self.folder / "moved-away"
+        outside.mkdir()
+        self.link(base / "kb" / "joined", outside)
+        outside.rename(away)
+        self.addCleanup(away.rename, outside)       # before the link is removed, which looks at the folder
+        self.into_the_index(base, {file: newer})
+        self.taken_out_as_the_message_says(base, file, newer, refused=False)
+
+    def test_the_way_out_keeps_a_newer_staged_text_also_where_git_refuses_the_line(self):
+        """Git compares where the disk has something under the name. An ordinary file stands there, and it is played that the
+        system does not say where it leads, as of a link at that place which leads nowhere."""
+        base, file = self.with_a_real_hook("knowledge-base", CHECK_WITHOUT_AN_ANSWER), "kb/second.md"
+        self.into_the_index(base, {file: SECOND})
+        self.git(base, "commit", "-q", "-m", "made up", "--no-verify")
+        newer = SECOND + "\nStaged, nowhere else.\n"
+        self.into_the_index(base, {file: newer})
+        self.write(base / file, THIRD)
+        self.taken_out_as_the_message_says(base, file, newer, refused=True)
+        self.assertEqual(THIRD.encode("utf-8"), (base / file).read_bytes())
 
     def test_a_commit_hook_reads_the_index_that_git_names_to_it_also_by_a_path_that_is_not_full(self):
         base = self.repository()
