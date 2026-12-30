@@ -12,11 +12,13 @@ never authority — only `- [kind] … {…}` list items are claims.
 
 ## Requirements
 
-- **Windows only.** That is what this plugin is released for. The tools ask the system, never an
-  environment variable, where their settings folder is: Windows through its own API and the process
-  token, macOS and Linux through the system's list of accounts. On macOS and Linux they start, but no
-  release covers those systems yet. The check that refuses to register a link in the place of the folder
-  it leads to sees a junction or a symbolic link on Windows, and a symbolic link elsewhere.
+- **Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests
+  only.** Those tests are the plugin's smoke test and the tests of its safeguards. Nobody has used this
+  version by hand on macOS or Linux, so the first who does may meet something that nobody has seen.
+  Other Linux: not tried. The tools ask the system, never an environment variable, where their settings
+  folder is: Windows through its own API and the process token, macOS and Linux through the system's list
+  of accounts. The check that refuses to register a link in the place of the folder it leads to sees a
+  junction or a symbolic link on Windows, and a symbolic link elsewhere.
 - **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
   Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
   commands on this page, `python` stands for that name.
@@ -57,7 +59,16 @@ python <plugin-root>/tools/kb_capture.py init
 
 `init` writes `instances.yml` from the shipped placeholder template, creates an empty workspace
 registry and an empty work-path list, and prints the directory it wrote them to. It is
-non-interactive and it never overwrites an existing manifest.
+non-interactive and it never overwrites an existing manifest. The directory is the same for every
+knowledge base of yours on this machine:
+
+| System | Settings folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\aor-kb` |
+| macOS | `~/Library/Application Support/aor-kb` |
+| Linux | `~/.local/share/aor-kb` |
+
+`~` is the home folder that the system's list of accounts has for you, whatever `HOME` says.
 
 **3. Point an instance at your clone.** Edit `instances.yml` — `root`, `remote_owner` and `identity`
 for `work`, `personal`, or both. **Those two names are the only writable ones:** any other name is
@@ -376,12 +387,12 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   what was made or registered, so that nobody believes a claim was saved which was not. A manifest or a
   `.kb-lint.yml` that is there and may not be read is called a file with a fault instead, or one without its
   `instance:` key.
-- **No POSIX support.** No release covers macOS or Linux. The repository runs this plugin's checks there as well; a green one says that nothing moved, not that the plugin works there.
 
 ## Known limits
 
-What this version does not do right, or not everywhere. None of these takes a claim away: it is still on the disk or in
-git. The lines are called in the folder that holds `.kb-lint.yml`.
+On macOS and Linux this version is checked by automated tests only: "Requirements" says which systems and tests. Beyond
+that, this is what it does not do right, or not everywhere. None of the points below takes a claim away: it is still on
+the disk or in git. The lines are called in the folder that holds `.kb-lint.yml`.
 
 - **After names were changed in capitals or accents only**, on every system, `kb-query --as-of` can leave claims out or
   stop with an error. It deletes nothing, and says on standard error what it did not read, or which two names stopped it.
@@ -438,8 +449,9 @@ These lines are for Claude Code.
    that folder then and clears it away later. Once the folder is gone, the hook stops every commit.
 2. `claude plugin disable aor-kb@aor` switches the plugin off and leaves it installed; `claude plugin enable aor-kb@aor`
    switches it on again. `claude plugin uninstall aor-kb@aor` takes it out.
-3. **What stays where it is:** your knowledge base, with its history, and the settings folder that `init` made. Nothing in
-   this plugin deletes either. Delete the settings folder by hand if you do not want it any more.
+3. **What stays where it is:** your knowledge base, with its history, and the settings folder that `init` made ("First run",
+   step 2, says where it is). Nothing in this plugin deletes either. Delete the settings folder by hand if you do not
+   want it any more.
 
 `claude plugin marketplace remove aor` takes out every plugin that you have from this marketplace, not this one alone.
 

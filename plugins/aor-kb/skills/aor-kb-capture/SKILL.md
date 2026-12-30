@@ -4,7 +4,7 @@ description: Record something you learned this session as a properly evidence-gr
 allowed-tools: Bash, AskUserQuestion
 argument-hint: "<personal|work> <kind> \"<claim>\" [how-known] [conf] [source]  |  help  |  (or just describe it in a sentence)"
 license: MIT
-compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH."
+compatibility: "Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only: nobody has used this version by hand there. Other Linux: not tried. Needs Python 3.9 or later on PATH."
 ---
 
 # /aor-kb-capture — record an evidence-graded KB claim
