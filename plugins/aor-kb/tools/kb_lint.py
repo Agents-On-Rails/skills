@@ -68,7 +68,8 @@ def name_key(name):
     """What two names have in common that a disk may take as one: part by part, the letters without regard to
     capitals, and an accented letter however it is written. Not casefold(), which makes one of `ß` and `ss`:
     on Windows' disk, where it was tried, these are two names. GitHub's Macs take them as one; the key keeps them
-    apart there too, and no message names such a pair. Known limit: a Greek final sigma stays another letter than
+    apart there too, and say_alike() names no such pair. The message about an id that is found twice does, where the
+    disk has one file for both (dup_id_hint). Known limit: a Greek final sigma stays another letter than
     the ordinary one."""
     return "/".join(unicodedata.normalize("NFC", unicodedata.normalize("NFC", part).lower())
                     for part in name.split("/"))
@@ -882,28 +883,37 @@ DUP_ID_HOOK_HINT = ("ids must be corpus-unique, and a fix never changes an id th
 
 
 HOOK_FIX = "`kb-lint fix --changed --hook`"
+TWO_NAMES_PART = '"One file under two names"'
 
 
-def dup_id_hint(cfg, one, other):
-    """What the line about an id that is found twice, in these two files, advises. Git can hold one file under both
-    names of the claims folder (claims_folder); then there is one claim, and none should get a new id."""
+def one_file_for_both(cfg, one, other):
+    """(the name that the disk lists, the other one) where git holds these two names, given from the config's folder, and
+    this disk has one file for both, or None. So it is for the two names of the claims folder (claims_folder), and for any
+    other pair of which the disk opens one file and lists one name, in each part of the path: two that differ in capitals,
+    `ss` and `ß` on a Mac's disk, or a short name of Windows."""
     typed = cfg.get("kb_path_too")
     for listed, second in ((one, other), (other, one)):
         rest = below(typed, second) if typed else None
         if rest and rest == below(cfg["kb_path"], listed):
-            command, name = "git --literal-pathspecs rm --cached", in_quotes(second)
-            line = (f"`{command} -- {name}`" if name and "`" not in name else
-                    f"`{command}`, then ` -- ` and the name, which is "
-                    + " and ".join(f"{form} in {shell}" for shell, form in for_each_shell(second)))
-            return (f"git holds this one file under two names, {shown(listed)} and {shown(second)}, and the disk does "
-                    "not list the second. The claim stays as it is: in the folder that holds .kb-lint.yml, take that "
-                    f"name out of git with {line}. If git refuses that because of its staged content, the text staged "
-                    "under that name can be nowhere else: keep a copy first, with `checkout-index --temp` in the place of "
-                    "`rm --cached` in that line. It prints the name of the copy, which has to go out of the repository "
-                    "before the next git add. Then put -f behind --cached: the disk stays as it is, and that staged text "
-                    "goes. If git still calls the first name changed after that (git status), stage it (git add). Then "
-                    "commit again, without paths and without -a: that takes everything that is staged")
-    return DUP_ID_HINT
+            return listed, second
+        if (second != listed == folder_as_written(cfg["dir"], second) == folder_as_written(cfg["dir"], listed)
+                and os.path.lexists(cfg["dir"] / listed)):
+            return listed, second
+    return None
+
+
+def dup_id_hint(cfg, one, other):
+    """What the line about an id that is found twice, in these two files, advises. Where this disk has one file for both
+    (one_file_for_both), none should get a new id: it is one claim, or git holds two texts that both have it. No command
+    is named then. The claims can lie in the disk's file, in what is staged and in what was committed under either name,
+    and on the other side of a merge, and a fixed order of steps that does not lose one of them was not found."""
+    names = one_file_for_both(cfg, one, other)
+    if not names:
+        return DUP_ID_HINT
+    return (f"give no claim a new id: this disk has one file for both names, {told_apart(names)}, and "
+            "lists only the first. Git may hold several texts of it, each with claims that the others lack. Do not stage "
+            f"or commit before you have a copy of each of them outside the repository: see {TWO_NAMES_PART} in the plugin's "
+            "README, which says where they lie")
 
 
 def hook_hints(errs):
