@@ -2252,9 +2252,11 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
         self.git(base, "add", ".")
         errors, both = self.refused(base)
         self.assertNamesWhatIsEnded(errors, both, what)
-        for words in ("What any other command has brought there goes too", "git merge --squash, a --no-commit, git stash "
-                      "pop or git checkout <branch> -- <file>", "call that command once more when the %s has ended, and not "
-                      "before" % what, "git stash apply with the id that git printed when it dropped the stash",
+        for words in ("What any other command has brought there goes too. If it was git merge --squash, a --no-commit or "
+                      "git stash pop, call it once more when the %s has ended, and not before" % what,
+                      "git stash apply with the id that git printed when it dropped the stash",
+                      "Do not call git checkout <branch> -- <file> again: it writes the whole file over what came into it "
+                      "since", 'by hand, from git show "<branch>:./<file>"',
                       "names a file whose text is now nowhere", "put it back by hand"):
             self.assertIn(words, in_one_line(errors), both)
         self.away(base)
