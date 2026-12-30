@@ -2079,13 +2079,20 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_no_lines_are_printed_where_the_message_of_the_stopped_commit_cannot_be_compared(self):
-        """Only the message that a rebase keeps for itself tells an open conflict from a later pick. Here it is gone, has
-        nothing in it, with which every text begins, or cannot be read."""
+        """The message that a rebase keeps for itself tells an open conflict from a later pick, and so does the tree that git
+        keeps of the merge it made last. Here that tree is gone, or the message is, or it has nothing in it, with which
+        every text begins, or it cannot be read."""
         base = self.stopped("knowledge-base", "rebase", how=("--merge",))
         outside, _aside = self.linked(base)
         self.git(base, "add", ".")
         errors, both = self.refused(base)
         self.assertNamesWhatIsEnded(errors, both, "rebase")
+        tree = base / ".git" / "AUTO_MERGE"
+        was = tree.read_bytes()
+        with self.subTest("no tree of the last merge"):
+            tree.unlink()
+            self.refused_without_a_line(base, outside)
+        tree.write_bytes(was)
         kept = base / ".git" / "rebase-merge" / "message"
         for state in ("gone", "empty", "a line end alone", "no file"):
             with self.subTest(state):
@@ -2096,6 +2103,127 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                 elif state != "gone":
                     self.write(kept, "" if state == "empty" else "\n")
                 self.refused_without_a_line(base, outside)
+
+    def two_stops(self, name):
+        """A rebase that has stopped at the first of two commits which conflict in note.txt. A third branch has a commit
+        with the same message as every other here, which conflicts in the same file and adds kb/joined/picked.md."""
+        base = self.repository(name)
+        self.git(base, "switch", "-q", "-c", "third")
+        self.write(base / "kb" / "joined" / "picked.md", THIRD)
+        self.write(base / "note.txt", "third\n")
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "-c", "other", "main")
+        self.write(base / "note.txt", "other\n")
+        self.commit_all(base)
+        self.write(base / "kb" / "joined" / "own.md", HERE + MIDDLE + OF_THE_OTHER)
+        self.write(base / "note.txt", "other, two\n")
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "main")
+        self.write(base / "kb" / "joined" / "own.md", HERE + OF_THIS_SIDE + MIDDLE)
+        self.write(base / "note.txt", "this\n")
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "other")
+        status, said = self.try_git(base, "rebase", "--merge", "main")
+        self.assertEqual(1, status, said)
+        return base
+
+    def settled_by_an_own_commit(self, base):
+        self.write(base / "note.txt", "both, by hand\n")
+        self.commit_all(base)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_no_lines_are_printed_where_a_pick_conflicts_as_the_stopped_commit_did(self):
+        """The picked commit has the message of the stopped one and conflicts in the same file, so git keeps the same
+        message as at the conflict of the rebase, down to the list of the files. The lines of a rebase would lose the
+        picked claim. The user had ended the conflict with a commit of their own, at the first stop or at a second one,
+        or had thrown it away."""
+        for name in ("the-first-stop", "a-second-stop", "nothing-committed"):
+            with self.subTest(name):
+                base = self.two_stops(name)
+                if name == "nothing-committed":
+                    self.git(base, "reset", "-q", "--hard")
+                else:
+                    self.settled_by_an_own_commit(base)
+                if name == "a-second-stop":
+                    self.assertEqual(1, self.try_git(base, "rebase", "--continue")[0])
+                    self.settled_by_an_own_commit(base)
+                self.assertFalse((base / ".git" / "MERGE_MSG").exists())
+                self.assertEqual(1, self.try_git(base, "cherry-pick", "--no-commit", "third")[0])
+                self.git(base, "rev-parse", "--verify", "REBASE_HEAD")
+                kept = (base / ".git" / "rebase-merge" / "message").read_bytes()
+                self.assertIn(b"note.txt", kept)
+                self.assertEqual(kept, (base / ".git" / "MERGE_MSG").read_bytes())
+                self.assertEqual(THIRD, self.in_git(base, ":kb/joined/picked.md"))
+                self.write(base / "note.txt", "all three, by hand\n")
+                outside, _aside = self.linked(base)
+                self.git(base, "add", ".")
+                self.refused_without_a_line(base, outside)
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_an_open_conflict_gets_its_lines_whatever_the_rebase_did_before_it(self):
+        """The last commit is not always one that the rebase made by itself: the user commits at an earlier stop, a line
+        `exec` does, or git leaves out the first commits since they lie there already. A squash has files of its own."""
+        def in_the_list(*verbs):
+            base = self.repository("-".join(re.findall("[A-Za-z]+", " ".join(verbs))))
+            for own, note in ((HERE + OF_THIS_SIDE + MIDDLE, "first\n"), (None, "second\n"), (self.BOTH, "third\n")):
+                if own:
+                    self.write(base / "kb" / "joined" / "own.md", own)
+                self.write(base / "note.txt", note)
+                self.commit_all(base)
+            status, said = self.try_git(base, "rebase", "-i", "HEAD~3", **self.the_verbs(*verbs))
+            if verbs[1].startswith("exec false") or verbs[0] == "edit":
+                self.write(base / "more.txt", "an own commit at an earlier stop\n")
+                self.commit_all(base)
+                status, said = self.try_git(base, "rebase", "--continue")
+            self.assertEqual(1, status, said)
+            return base
+
+        def after_an_own_commit():
+            base = self.two_stops("after-an-own-commit")
+            self.settled_by_an_own_commit(base)
+            self.assertEqual(1, self.try_git(base, "rebase", "--continue")[0])
+            return base
+
+        # behind the word of a list stand the id and the message of the commit, which `#` hides from the shell
+        for start in (after_an_own_commit, *(functools.partial(in_the_list, *verbs) for verbs in (
+                ("pick", "drop", "pick"), ("edit", "drop", "pick"), ("pick", "exec false #", "pick"),
+                ("pick", "exec git commit --amend -q -m amended #", "pick"), ("pick", "drop", "fixup"),
+                ("pick", "drop", "fixup -C")))):
+            with self.subTest(getattr(start, "args", "after an own commit")):
+                base = start()
+                self.write(base / "note.txt", "both, by hand\n")
+                self.linked(base)
+                self.git(base, "add", ".")
+                errors, both = self.refused(base)
+                self.assertNamesWhatIsEnded(errors, both, "rebase")
+                self.away(base)
+                self.follow(base, errors, both, "rebase")
+                self.ended(base, errors)
+                self.assertEqual((self.BOTH, "both, by hand\n"), (self.in_git(base, "HEAD:kb/joined/own.md"),
+                                                                  self.in_git(base, "HEAD:note.txt")))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_an_open_conflict_of_a_rebase_with_an_option_gets_its_lines(self):
+        """With `-X ours` git settles by itself what is a conflict without it. A file that one side deleted is in conflict
+        with it too."""
+        base = self.repository("knowledge-base")
+        self.git(base, "switch", "-q", "-c", "other")
+        self.write(base / "kb" / "joined" / "own.md", HERE + OF_THE_OTHER)
+        self.write(base / "note.txt", "other\n")
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "main")
+        self.write(base / "kb" / "joined" / "own.md", HERE + OF_THIS_SIDE)
+        (base / "note.txt").unlink()
+        self.commit_all(base)
+        self.git(base, "switch", "-q", "other")
+        status, said = self.try_git(base, "rebase", "-X", "ours", "main")
+        self.assertEqual(1, status, said)
+        self.assertEqual("UD note.txt\n", self.git(base, "status", "--porcelain").replace("DU", "UD"))
+        self.linked(base)
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.assertNamesWhatIsEnded(errors, both, "rebase")
+        self.assertIn("git merge-tree --write-tree " + self.PICKED["rebase"], lines_of_git(errors), both)
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_a_conflict_of_the_older_kind_of_rebase_and_one_of_a_squash_get_the_lines_of_a_rebase(self):
