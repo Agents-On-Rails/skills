@@ -15,7 +15,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
 | `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste confirmed in the Teams app on macOS 26); on Linux it leaves an HTML file |
-| `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH as `python`, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
+| `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
 
 ## Before you install
 
@@ -82,9 +82,8 @@ Windows that is a prediction about this tree and no word on where it is released
 
 ### What you need first
 
-**Python 3.9 or later.** `aor-kb` invokes it as `python`, so for that plugin the name `python` must
-reach a real interpreter. `aor-comm`'s skill looks for `python3` and then `python` on macOS and
-Linux, and for `python` and then `py -3` on Windows, and takes the first that is Python 3.9 or
+**Python 3.9 or later.** The skills of both plugins look for `python3` and then `python` on macOS and
+Linux, and for `python` and then `py -3` on Windows, and take the first that is Python 3.9 or
 later. Check a name with `--version`, for example `python --version`. On Windows a fresh machine
 often resolves `python` to the Microsoft Store stub, which opens the Store instead of running
 anything — if `python --version` opens the Store or prints nothing, install Python and make sure it

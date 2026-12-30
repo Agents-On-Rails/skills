@@ -17,7 +17,9 @@ never authority — only `- [kind] … {…}` list items are claims.
   token, macOS and Linux through the system's list of accounts. On macOS and Linux they start, but no
   release covers those systems yet. The check that refuses to register a link in the place of the folder
   it leads to sees a junction or a symbolic link on Windows, and a symbolic link elsewhere.
-- **Python 3.9 or later**, on `PATH` as `python`.
+- **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
+  Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
+  commands on this page, `python` stands for that name.
 - **`strictyaml`**, importable by that interpreter. It is the only third-party
   dependency, pinned in [`requirements.txt`](requirements.txt):
 

@@ -4,7 +4,7 @@ description: Record something you learned this session as a properly evidence-gr
 allowed-tools: Bash, AskUserQuestion
 argument-hint: "<personal|work> <kind> \"<claim>\" [how-known] [conf] [source]  |  help  |  (or just describe it in a sentence)"
 license: MIT
-compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH as python, plus the pinned strictyaml in requirements.txt."
+compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH, plus the pinned strictyaml in requirements.txt."
 ---
 
 # /aor-kb-capture — record an evidence-graded KB claim
@@ -21,16 +21,22 @@ The tool ships inside this plugin, in `tools/` at the **plugin root** — the di
 above this SKILL.md (`../../` from here). Resolve that once and use the resolved path.
 
 ```
-PY  = python -E -B                        (from PATH)
+PY  = <python> -E -B
 CAP = <plugin-root>/tools/kb_capture.py
 ```
+
+**Which Python.** On macOS and Linux try `python3` first, then `python`. On Windows try `python`
+first, then `py -3`. Take the first whose `--version` says 3.9 or later, and use it in place of
+`python` in `PY`. If none does, tell the user that this plugin needs Python 3.9 or later, stop, and
+install nothing yourself.
+
 `-E` ignores `PYTHON*` environment variables, so a `PYTHONPATH` cannot shadow the pinned
 `strictyaml` that parses every file the boundary check compares against. `-B` is a second
 layer against `.pyc` in the shipped tree — the tools already set `sys.dont_write_bytecode`
 themselves, so the flag is what still covers a run that dies before reaching that line.
 Both are part of the command — do not drop them.
-If `python` is not on PATH, or `tools/kb_capture.py` is not where this says, say so plainly and
-stop — do not guess an alternative interpreter or path.
+If `tools/kb_capture.py` is not where this says, say so plainly and stop — do not guess another
+path.
 
 ## Operating discipline
 
