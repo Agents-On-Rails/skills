@@ -44,13 +44,13 @@
    cherry-pick, a revert and a rebase; for a merge besides with a file that was moved, with one that was in conflict
    itself, and with a text that is staged and nowhere else. That is tested on Windows, through a linked folder; on macOS
    and Linux with a link to a single file that the other side of a merge holds. Where a rebase stopped to edit a commit,
-   the way out is that of an ordinary commit. Where it cannot be told whether the commit at which it stopped is made, or
-   more than one thing is being ended, or a merge of more than two, or a `git am`, or git cannot be asked, no line is
-   printed; for all but the first, what git keeps then is put there by hand, and for the first in part. That an own file
-   can take the place of a link which git holds and the disk does not is tested on every system, in a repository told to
-   write links as ordinary files. Each line that is printed with the name of a file or a folder acts on that very name,
-   whatever signs it holds: tested in bash, which on Windows is Git's own, and in PowerShell, for the lines of a fix on
-   every system that has the shell, and for those of a merge on Windows.
+   the way out is that of an ordinary commit. Where it cannot be told whether the commit at which it stopped is made, also
+   where a later pick looks like the open conflict, or more than one thing is being ended, or a merge of more than two,
+   or a `git am`, or git cannot be asked, no line is printed; for all but the first, what git keeps then is put there by
+   hand, and for the first in part. That an own file can take the place of a link which git holds and the disk does not is
+   tested on every system, in a repository told to write links as ordinary files. Each line that is printed with the name
+   of a file or a folder acts on that very name, whatever signs it holds: tested in bash, which on Windows is Git's own,
+   and in PowerShell, for the lines of a fix on every system that has the shell, and for those of a merge on Windows.
 4. The user's settings folder is asked of the system and no variable moves it. Where it cannot be found,
    or the system names a home folder that is empty or no full path, the tool stops in one line, and on a
    system it does not know it stops with a status of its own. On macOS and Linux, what the tool makes for

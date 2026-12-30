@@ -1335,14 +1335,18 @@ def stopped_rebase(cwd, merging, applying, message):
     `rebase-merge/message`. Where that is empty it tells nothing, since every text begins so. A pick of a commit with the
     same message that conflicts in the same files is told by the merge itself (the_stopped_merge). At a stop to edit git
     keeps `amend` alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message, but
-    the id that HEAD had when it stopped."""
+    the id that HEAD had when it stopped. HEAD has it after a `git reset --hard` and a pick as well, so the merge made last
+    must not be another one: it is that of the stopped commit, or a reset has taken it away."""
     if not merging.is_dir():
         rc, head = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD")
         try:
             stopped_at = (applying / "abort-safety").read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError):
             return None
-        return True if rc == 0 and head.strip() == stopped_at else None
+        if rc != 0 or head.strip() != stopped_at:
+            return None
+        rc, _out = run_git(cwd, "rev-parse", "--verify", "--quiet", "AUTO_MERGE")
+        return True if rc == 1 or the_stopped_merge(cwd, merging) else None
     to_edit = (merging / "amend").exists() and not (merging / "message-squash").exists()
     if not message.exists():
         return False if to_edit else None
@@ -1361,7 +1365,9 @@ def the_stopped_merge(cwd, merging):
     once more. Git keeps its tree as AUTO_MERGE, with the marks in the files in conflict, until a commit or a reset; a
     later pick puts its own there. HEAD tells less: a line `exec` or the user can have made it before the conflict. The
     lines that begin and end a conflict name the commits, and not alike in the two trees, so they do not count. False
-    where that cannot be told, as with a strategy that keeps no such tree."""
+    where that cannot be told, as with a strategy that keeps no such tree. The older kind of rebase merges in a way of its
+    own: where that gives another tree (it can mend blanks, and it follows a renamed file or folder in another way), or
+    where it stopped without a merge and the tree is that of an earlier stop, the answer is False too."""
     options = merging / "strategy_opts"     # what `-X` gave, each between double quotes
     try:
         given = shlex.split(options.read_text(encoding="utf-8")) if options.exists() else []
