@@ -5535,10 +5535,12 @@ class TheLibrary(InAFolderOfItsOwn):
             self.write(site / file, text)
         return python, site
 
-    def a_copy(self, name="plugin"):
-        """The plugin, copied whole. Its tools are the ones that the test starts from then on."""
+    def a_copy(self, name="plugin", without="__pycache__"):
+        """The plugin, copied but for one file or folder. Its tools are the ones that the test starts from then on. What
+        shall be missing is left out and not deleted: a scanner can hold a file that has just been written."""
         copy = self.folder / name
-        shutil.copytree(str(ROOT / "plugins" / "aor-kb"), str(copy), ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(str(ROOT / "plugins" / "aor-kb"), str(copy),
+                        ignore=shutil.ignore_patterns("__pycache__", without))
         self.tools = copy / "tools"
         return copy
 
@@ -5592,10 +5594,10 @@ class TheLibrary(InAFolderOfItsOwn):
                                                 "dateutil.zoneinfo") if name in loaded])
 
     def test_the_folder_of_the_copies_can_be_a_link(self):
-        copy, base = self.a_copy(), self.knowledge_base()
-        copies = copy / "third_party"
-        moved = copies.rename(self.folder / "moved")
-        self.link(copies, moved)
+        copy, base = self.a_copy(without="third_party"), self.knowledge_base()
+        elsewhere = self.folder / "elsewhere"
+        shutil.copytree(str(ROOT / "plugins" / "aor-kb" / "third_party"), str(elsewhere))
+        self.link(copy / "third_party", elsewhere)
         for name, *more in self.three_calls(base):
             status, output, errors = self.tool(base, name, *more)
             self.assertEqual(0, status, output + errors)
@@ -5622,23 +5624,19 @@ class TheLibrary(InAFolderOfItsOwn):
 
     def test_a_folder_that_is_damaged_is_said_to_be_so(self):
         """With packages of the user's own and without them: they fill no gap, and are not named as the cause."""
-        def cut(name, at):
-            def damage(copies):
-                file = copies / name
-                raw = file.read_bytes()
-                file.write_bytes(raw[:at(raw)])
-            return damage
-        damages = {
-            "no dateutil": (lambda copies: shutil.rmtree(str(copies / "dateutil")), "dateutil"),
-            "a file that ends early": (cut("strictyaml/parser.py", lambda raw: 4000), "ImportError"),
-            "no copies at all": (lambda copies: shutil.rmtree(str(copies), ignore_errors=True), "Error"),
-            "a file that ends in a bracket": (cut("strictyaml/parser.py",
-                                                  lambda raw: re.search(rb"\ndef \w+\(", raw).end()), "SyntaxError")}
+        nothing = "__pycache__"
+        damages = {     # {the damage: (what is missing, up to where parser.py goes, what the message names)}
+            "no dateutil": ("dateutil", None, "dateutil"),
+            "a file that ends early": (nothing, lambda raw: 4000, "ImportError"),
+            "no copies at all": ("third_party", None, "Error"),
+            "a file that ends in a bracket": (nothing, lambda raw: re.search(rb"\ndef \w+\(", raw).end(),
+                                              "SyntaxError")}
         with_them, without = self.an_environment("own", OF_THE_USER)[0], self.an_environment("none")[0]
-        for number, (damage, (act, word)) in enumerate(damages.items()):
-            copies = self.a_copy("plugin-%d" % number) / "third_party"
-            with self.subTest(damage):
-                act(copies)
+        for number, (damage, (missing, end, word)) in enumerate(damages.items()):
+            file = self.a_copy("plugin-%d" % number, missing) / "third_party" / "strictyaml" / "parser.py"
+            if end:
+                raw = file.read_bytes()
+                file.write_bytes(raw[:end(raw)])
             for python in (with_them, without):
                 with self.subTest("%s, %s" % (damage, "packages of the user's own" if python == with_them else "none")):
                     said = self.cannot_be_loaded(python, word, "incomplete or damaged", "reinstall the plugin")
@@ -5657,8 +5655,7 @@ class TheLibrary(InAFolderOfItsOwn):
         return self.python(self.folder, "-c", IMPORT_LIBRARY + "print('loaded')\n", tools, json.dumps(version))
 
     def test_a_python_that_is_too_old_is_said_to_be_so_before_anything_is_loaded(self):
-        copy = self.a_copy()
-        shutil.rmtree(str(copy / "third_party"), ignore_errors=True)    # so that a question that comes too late shows
+        self.a_copy(without="third_party")      # so that a question that comes too late shows
         for version in ([3, 8, 19], [3, 7, 0]):
             with self.subTest(version):
                 status, output, errors = self.with_the_version(version, self.tools)
@@ -5673,9 +5670,7 @@ class TheLibrary(InAFolderOfItsOwn):
 
     def test_a_python_newer_than_those_that_were_tried_is_named_only_where_the_copies_fail(self):
         sound = self.tools
-        broken = self.a_copy()
-        shutil.rmtree(str(broken / "third_party" / "six-1.17.0.dist-info"))     # nothing that is loaded
-        (broken / "third_party" / "six.py").unlink()
+        broken = self.a_copy(without="six.py")
         for version, named in (([3, 15, 9], False), ([3, 16, 0], True)):
             with self.subTest(version):
                 self.assertEqual((0, "loaded\n"), self.with_the_version(version, sound)[:2])
