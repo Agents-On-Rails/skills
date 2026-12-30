@@ -85,15 +85,20 @@
    differ in capitals, or in how an accent is written, are one topic: tested on every system for a topic that is
    there once, on Linux for two that differ in capitals, and on Windows and Linux for two that differ in an accent.
    That two names with "ss" and a sharp s stay two is tested on Windows and Linux; a Mac's disk commonly takes them
-   as one, and that no message names such a pair is tested on every system, in git's index alone. On such a disk
-   what is typed by the one name is the entry that has the other: the topic of a capture, the folder of a new
-   topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on Windows and
+   as one, and that the line which asks for a merge names no such pair is tested on every system, in git's index alone.
+   Where git holds an id under two names for which the disk has one file, the message gives no claim a new id and prints
+   no line, and every claim lies in one of the places that the README names: tested for names that differ in capitals on
+   Windows and a Mac, in a clone and in a merge, for "ss" and a sharp s on every system, played off a Mac, and for a short
+   name on Windows. That the advice stays for two files is tested on every system, for a linked folder on Windows. On a
+   disk that takes "ss" and a sharp s as one, what is typed by the one name is the entry that has the other: the topic of
+   a capture, the folder of a new topic, a file given to "check" and the claims folder in the config. That is tested on a Mac, and on Windows and
    Linux, where such a disk is played; on every system, none is picked where the file has two listed names, or
    where the system does not say which file one of them is, or gives no numbers; a link is not taken for what it
    leads to, and a capture does not go into a reserved file in this way. Where git holds the claims folder under
    the typed name alone, the folder goes by that name; where git has the listed one, or neither, by the listed one;
    and where git has both, a commit hook judges both, and of one file that stands there twice it says so and leaves
-   its claim the id it has. That is tested in the same way, and on Windows with a real short name besides. A commit
+   its claim the id it has, also where git holds several texts of it. That is tested in the same way, and on Windows with
+   a real short name besides. A commit
    hook judges the text git's index holds, for each name the index has: tested through a real commit too, for names
    that some disks cannot hold side by side, which stand in the index alone, for a text that goes through one of
    git's filters, for that of a link, which goes through none and need not be UTF-8, and for a file whose changes
@@ -1520,6 +1525,7 @@ HERE = CLAIM % ("An own claim in the folder that a link hides.", "id: c-here, ")
 MIDDLE = "\nOne.\n\nTwo.\n\nThree.\n\n"
 OF_THIS_SIDE = '- [fact] From this side. {id: c-this, v: ran-tool 2020-01-01, conf: high, src: "made up"}\n'
 OF_THE_OTHER = '- [fact] From the other side. {id: c-othr, v: ran-tool 2020-01-01, conf: high, src: "made up"}\n'
+ONE_MORE = '- [fact] %s {id: %s, v: ran-tool 2020-01-01, conf: high, src: "made up"}\n'
 
 
 class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
@@ -3424,6 +3430,58 @@ class NamesInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual("", self.git(base, "status", "--porcelain"), "something was written")
 
 
+    def second_name(self, there, typed):
+        """See to it that `typed` opens the file or folder `there`, and that no listing shows it. Returns what the
+        tool's process has to play for that."""
+        if sys.platform == "darwin":
+            other = there.with_name(typed)
+            self.assertTrue(other.exists() and os.path.samefile(str(there), str(other)),
+                            "this disk tells the two names apart, so the test cannot show what it is for")
+            self.assertNotIn(typed, os.listdir(str(there.parent)))
+            return ""
+        if there.is_dir():
+            return "a folder also called " + typed
+        os.link(str(there), str(there.with_name(typed)))
+        return "a listing without " + typed
+
+    def run_tool(self, base, how, *args):
+        status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, *args)
+        self.assertNotIn("Traceback", errors)
+        return status, output, output + errors
+
+    def places_of_the_texts(self, base, files):
+        """The ids of the claims in every place that the README names, looked for under each of these names: the disk's file,
+        and git's lines as they are printed there. They change nothing."""
+        page = (ROOT / "plugins" / "aor-kb" / "README.md").read_bytes().decode("utf-8")
+        part = page.split("\n## One file under two names\n")[1].split("\n## ")[0]
+        lines = re.findall('`(git show "[^"`]*<name>")`', part)
+        self.assertEqual(3, len(lines), part)
+        found = [(base / file).read_bytes().decode("utf-8") for file in files if os.path.lexists(str(base / file))]
+        for line in lines:
+            for file in files:
+                found.append(self.start(base, *shlex.split(line.replace("<name>", file)))[1])
+        return set(re.findall("id: (c-[a-z]+)", "".join(found)))
+
+    def assertOneFileForBoth(self, base, listed, second, ids, how=""):
+        """An id is found twice in a commit, where this disk has one file for both names. The message gives no claim a new
+        id and has no line to be called, neither git nor the disk has changed, and each of these claims is in a place that
+        the README names."""
+        def state():
+            return self.git(base, "ls-files", "-s"), names(base / "kb"), (base / listed).read_bytes()
+        before = state()
+        for command in ("check", "fix"):
+            status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
+            self.assertEqual(1, status, both)
+            for words in ("give no claim a new id: this disk has one file for both names, %s and %s, and lists only the "
+                          "first" % (listed, second), "Do not stage or commit before you have a copy of each of them",
+                          'see "One file under two names" in the plugin\'s README'):
+                self.assertIn(words, output, both)
+            for words in ("remove the `id:`", "`git ", "rm --cached"):
+                self.assertNotIn(words, output, both)
+        self.assertEqual(before, state())
+        self.assertEqual(set(ids), self.places_of_the_texts(base, (listed, second)))
+
+
 class AFileTypedInAnotherSpelling(NamesInAKnowledgeBase):
     """A knowledge base, a file or a folder typed in other capitals than the disk has is the same one, where the
     disk takes it as the same."""
@@ -3699,20 +3757,6 @@ class ATopicTheDiskOpensByAnotherName(NamesInAKnowledgeBase):
 
     PLAIN, SHARP = "strasse", "stra\u00dfe"
 
-    def second_name(self, there, typed):
-        """See to it that `typed` opens the file or folder `there`, and that no listing shows it. Returns what the
-        tool's process has to play for that."""
-        if sys.platform == "darwin":
-            other = there.with_name(typed)
-            self.assertTrue(other.exists() and os.path.samefile(str(there), str(other)),
-                            "this disk tells the two names apart, so the test cannot show what it is for")
-            self.assertNotIn(typed, os.listdir(str(there.parent)))
-            return ""
-        if there.is_dir():
-            return "a folder also called " + typed
-        os.link(str(there), str(there.with_name(typed)))
-        return "a listing without " + typed
-
     def assertCapturedInto(self, base, name, outcome, index):
         """The claim went into `name`, which can be staged and passes a commit hook, and git's index then holds
         these names and no other."""
@@ -3918,11 +3962,6 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
         self.assertNotIn(name.encode("utf-8"), self.in_the_index(base))
         self.assertEqual(on_the_disk, (base / name).read_bytes())
 
-    def run_tool(self, base, how, *args):
-        status, output, errors = self.python(base, "-c", RUN_A_TOOL, self.tools, self.folder, how, *args)
-        self.assertNotIn("Traceback", errors)
-        return status, output, output + errors
-
     def assertJudges(self, base, how, name, text, passes):
         """The hook's answer to this text, staged as a new file of this name."""
         self.write(base / name, text)
@@ -3985,35 +4024,24 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
                 self.assertJudges(base, how, "%s/second.md" % (typed if which == "typed" else shown), UNSOUND, False)
 
     def git_has_one_file_twice(self, way):
-        """One file on the disk, and its claim in git under both names. The claim stays as it is, and the name that
-        the disk does not list goes, by the line as it is printed. The change is staged under the listed name, and then
-        under both. The second is not asked on Linux: git is expected to refuse the line there, for a text that is new
-        under a name which a symbolic link plays (unstage). No link plays the name where a disk really has two."""
-        for number, staged in enumerate((["listed"], ["listed", "typed"])):
-            if len(staged) == 2 and this_system() == "linux":
-                continue
-            with self.subTest("staged under the %s name" % " and the ".join(staged)):
-                base, typed, shown, how = self.laid_out(way, "typed and listed", "twice-%d" % number)
-                text = OWN + "\nMore.\n"
-                gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
-                self.write(base / kept, text)
-                for name in [kept, gone][:len(staged)]:
-                    self.stage(base, name, how)
-                for command in ("check", "fix"):
-                    status, output, both = self.run_tool(base, how, "kb_lint.py", command, "--changed", "--hook")
-                    self.assertEqual(1, status, both)
-                    self.assertIn("git holds this one file under two names, %s and %s" % (kept, gone), output, both)
-                    self.assertNotIn("remove the `id:`", output, both)
-                    self.assertIn("commit again, without paths and without -a: that takes everything that is staged", output,
-                                  both)
-                line, = set(re.findall(r"`(git [^`]+)`", output))
-                self.assertEqual('git --literal-pathspecs rm --cached -- "%s"' % gone, line)
-                self.git(base, *shlex.split(line)[1:])
-                status, output, both = self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")
-                self.assertEqual(0, status, both)
-                self.git(base, "commit", "-q", "-m", "made up")
-                self.assertEqual(text, self.git(base, "show", "HEAD:" + kept))
-                self.assertNotIn(gone.encode("utf-8"), self.in_the_index(base))
+        """One file on the disk, and in git a text under both names. The claim keeps its id, and every text is in a place
+        that the README names: where the two are one text, staged under the listed name or under both, and where each has
+        a claim of its own and the disk's file has one more. Then the last commit alone has the claim c-this."""
+        for staged in (["listed"], ["listed", "typed"], ["three texts"]):
+            with self.subTest("staged: " + " and ".join(staged)):
+                base, typed, shown, how = self.laid_out(way, "typed and listed", "-".join(staged).replace(" ", "-"))
+                second, listed, ids = typed + "/topic/claim.md", shown + "/topic/claim.md", {"c-ownn"}
+                if staged == ["three texts"]:
+                    self.into_the_index(base, {second: OWN + OF_THIS_SIDE})
+                    self.git(base, "commit", "-q", "-m", "made up")
+                    self.into_the_index(base, {second: OWN + OF_THE_OTHER, listed: OWN + ONE_MORE % ("Three.", "c-thre")})
+                    self.write(base / listed, OWN + ONE_MORE % ("Four.", "c-four"))
+                    ids = {"c-ownn", "c-this", "c-othr", "c-thre", "c-four"}
+                else:
+                    self.write(base / listed, OWN + "\nMore.\n")
+                    for name in [listed, second][:len(staged)]:
+                        self.stage(base, name, how)
+                self.assertOneFileForBoth(base, listed, second, ids, how)
 
     @only_on("darwin", TAKES_A_SHARP_S)
     def test_on_a_mac_one_file_that_git_holds_under_both_names_of_the_folder_keeps_its_claim(self):
@@ -4027,39 +4055,6 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
     def test_one_file_that_git_holds_under_the_short_name_of_the_folder_too_keeps_its_claim(self):
         self.git_has_one_file_twice("short")
 
-    @only_on("win32", SHORT_NAMES)
-    def test_a_file_edited_after_it_was_staged_under_the_second_name_goes_out_of_git_too(self):
-        """Git refuses the line then, since the text under that name is neither the disk's nor the last commit's. It can
-        be nowhere else. The message says how a copy of it is kept and what to put into the line then, and the disk stays
-        as it is."""
-        base, typed, shown, how = self.laid_out("short", "typed and listed", "edited-since")
-        gone, kept = typed + "/topic/claim.md", shown + "/topic/claim.md"
-        for name, more in ((gone, "\nOne more.\n"), (kept, "\nTwo more.\n")):
-            self.write(base / kept, OWN + more)
-            self.stage(base, name, how)
-        status, output, both = self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")
-        self.assertEqual(1, status, both)
-        line, = set(re.findall(r"`(git [^`]+)`", output))
-        status, _, said = self.start(base, *shlex.split(line))
-        self.assertEqual(1, status, said)
-        self.assertIn("use -f to force removal", said)
-        order = ("If git refuses that because of its staged content", "keep a copy first",
-                 "`checkout-index --temp` in the place of `rm --cached` in that line",
-                 "out of the repository before the next git add", "Then put -f behind --cached: the disk stays as it is, and "
-                                                                  "that staged text goes")
-        places = [output.find(words) for words in order]
-        self.assertNotIn(-1, places, both)
-        self.assertEqual(sorted(places), places, both)
-        printed = self.git(base, *shlex.split(line.replace("rm --cached", "checkout-index --temp"))[1:])
-        copy = self.folder / "copy"
-        (base / printed.split("\t")[0]).replace(copy)
-        self.assertEqual((OWN + "\nOne more.\n").encode("utf-8"), copy.read_bytes())
-        self.git(base, *shlex.split(line.replace("--cached", "--cached -f"))[1:])
-        self.assertEqual((OWN + "\nTwo more.\n").encode("utf-8"), (base / kept).read_bytes())
-        self.assertEqual(0, self.run_tool(base, how, "kb_lint.py", "check", "--changed", "--hook")[0])
-        self.git(base, "commit", "-q", "-m", "made up")
-        self.assertEqual(OWN + "\nTwo more.\n", self.git(base, "show", "HEAD:" + kept))
-
     def test_of_two_files_that_have_one_id_a_claim_gets_a_new_one_as_before(self):
         base = self.repository()
         self.write(base / "kb" / "second.md", OWN)
@@ -4067,7 +4062,7 @@ class AClaimsFolderOfTwoNames(NamesInAKnowledgeBase):
         status, output, _, both = self.hook(base)
         self.assertEqual(1, status, both)
         self.assertIn("remove the `id:` from the claim that should get a new one and stage that file", output, both)
-        self.assertNotIn("under two names", output, both)
+        self.assertNotIn("one file for both names", output, both)
 
     @only_on("darwin", TAKES_A_SHARP_S)
     def test_on_a_mac_the_claims_folder_goes_by_the_typed_name_where_git_has_that_alone(self):
@@ -4171,6 +4166,115 @@ class AKnowledgeBaseNamedToACommand(NamesInAKnowledgeBase):
                 self.assertIn("BLOCKED -- instance 'work' expects remote owner 'made-up'", errors)
 
 
+class OneFileUnderTwoNames(NamesInAKnowledgeBase):
+    """Git holds two names, and the disk has one file for both and lists one of them. An id under both is then no reason for
+    a new one: it is one claim, or git holds two texts that have it. For the claims folder itself this is asked in
+    AClaimsFolderOfTwoNames. Where the disk lists both names, or has nothing under one, the advice stays."""
+
+    def listed_and_second(self, base, one, other):
+        """The two names, the one that the disk lists first. They differ in capitals only."""
+        listed = [name for name in (one, other) if Path(name).name in os.listdir(str((base / name).parent))
+                  and Path(name).parent.name in os.listdir(str(base / "kb")) + ["kb"]]
+        self.assertEqual(1, len(listed), "this disk has two files, so the test cannot show what it is for")
+        return listed[0], other if listed[0] == one else one
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_in_a_clone_two_texts_under_names_that_differ_in_capitals_are_all_named(self):
+        """Both were committed on a disk that holds the two side by side. For two folders the clone lists the name of the one
+        and has the text of the other, so what is on the disk is not the text of the name that is listed."""
+        for number, (one, other) in enumerate((("kb/Topic/a.md", "kb/topic/a.md"), ("kb/Notes.md", "kb/notes.md"))):
+            with self.subTest("%s and %s" % (one, other)):
+                origin, base = self.repository("origin-%d" % number), self.folder / ("clone-%d" % number)
+                self.git(origin, "rm", "-q", "-r", "kb/topic")
+                self.into_the_index(origin, {one: OWN + OF_THIS_SIDE, other: OWN + OF_THE_OTHER})
+                self.git(origin, "commit", "-q", "-m", "made up")
+                self.git(self.folder, "clone", "-q", str(origin), str(base))
+                listed, second = self.listed_and_second(base, one, other)
+                self.write(base / listed, (base / listed).read_bytes().decode("utf-8") + ONE_MORE % ("Three.", "c-thre"))
+                self.git(base, "add", listed)
+                self.assertOneFileForBoth(base, listed, second, {"c-ownn", "c-this", "c-othr", "c-thre"})
+
+    @only_on(("win32", "darwin"), IGNORES_CAPITALS)
+    def test_in_a_merge_a_claim_that_was_staged_over_is_found_on_the_other_side(self):
+        """The user took the own file back, which git calls changed, and staged it under the other name too. Then only the
+        commit that is being merged has the claim that the other side brought."""
+        base = self.repository()
+        self.git(base, "switch", "-q", "-c", "other")
+        self.into_the_index(base, {"kb/notes.md": SECOND + OF_THE_OTHER})
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "switch", "-q", "-f", "main")
+        self.write(base / "kb" / "Notes.md", SECOND + OF_THIS_SIDE)
+        self.git(base, "add", "kb/Notes.md")
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "merge", "-q", "--no-commit", "other")
+        (base / "kb" / "notes.md").unlink()
+        self.write(base / "kb" / "Notes.md", SECOND + OF_THIS_SIDE)
+        self.into_the_index(base, {"kb/notes.md": SECOND + OF_THIS_SIDE})
+        listed, second = self.listed_and_second(base, "kb/Notes.md", "kb/notes.md")
+        self.assertOneFileForBoth(base, listed, second, {"c-secd", "c-this", "c-othr"})
+
+    def test_one_text_under_a_name_with_ss_and_one_with_a_sharp_s_is_one_file(self):
+        """On a Mac nothing is played. Elsewhere the second name is a hard link that no listing shows. Git has the one name,
+        a capture went into the file, and the user staged the other: as a file, and as a folder."""
+        for name, other in (("strasse.md", "stra\u00dfe.md"), ("stra\u00dfe.md", "strasse.md")):
+            with self.subTest("%s is listed" % ascii(name)):
+                base = self.repository("listed-" + ("plain" if name == "strasse.md" else "sharp"))
+                file = self.write(base / "kb" / name, SECOND + OF_THIS_SIDE)
+                self.into_the_index(base, {"kb/" + other: SECOND})
+                self.git(base, "commit", "-q", "-m", "made up")
+                self.into_the_index(base, {"kb/" + name: SECOND + OF_THIS_SIDE})
+                self.assertOneFileForBoth(base, "kb/" + name, "kb/" + other, {"c-secd", "c-this"},
+                                          self.second_name(file, other))
+        with self.subTest("a folder"):
+            base = self.repository("a-folder")
+            file = self.write(base / "kb" / "strasse" / "new.md", SECOND + OF_THIS_SIDE)
+            self.into_the_index(base, {"kb/stra\u00dfe/new.md": SECOND})
+            self.git(base, "commit", "-q", "-m", "made up")
+            self.into_the_index(base, {"kb/strasse/new.md": SECOND + OF_THIS_SIDE})
+            if sys.platform != "darwin":        # the folder's second name really opens it
+                self.link(base / "kb" / "stra\u00dfe", file.parent)
+            how = "" if sys.platform == "darwin" else "a folder of two names: strasse and stra\u00dfe"
+            self.assertOneFileForBoth(base, "kb/strasse/new.md", "kb/stra\u00dfe/new.md", {"c-secd", "c-this"}, how)
+
+    @only_on("win32", SHORT_NAMES)
+    def test_a_topic_file_under_its_short_name_is_one_file(self):
+        import ctypes
+        base = self.repository()
+        file = self.write(base / "kb" / "a-name-that-is-long.md", SECOND + OF_THIS_SIDE)
+        buffer = ctypes.create_unicode_buffer(1000)
+        ctypes.windll.kernel32.GetShortPathNameW(str(file), buffer, 1000)
+        short = Path(buffer.value).name
+        if short.lower() in ("", file.name):
+            DECLARED.append(self.id())
+            self.skipTest("this disk gives no short names")
+        self.into_the_index(base, {"kb/" + short: SECOND})
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.git(base, "add", "kb/" + file.name)
+        self.assertOneFileForBoth(base, "kb/" + file.name, "kb/" + short, {"c-secd", "c-this"})
+
+    def the_advice_stays(self, base, name):
+        """The claim of kb/topic/claim.md, staged under this name too, is one that should get a new id."""
+        self.into_the_index(base, {name: OWN})
+        status, output, _, both = self.hook(base)
+        self.assertEqual(1, status, both)
+        self.assertIn("remove the `id:` from the claim that should get a new one and stage that file", output, both)
+        self.assertNotIn("one file for both names", output, both)
+
+    def test_two_hard_links_that_the_disk_lists_are_two_files(self):
+        base = self.repository()
+        os.link(str(base / "kb" / "topic" / "claim.md"), str(base / "kb" / "topic" / "other.md"))
+        self.the_advice_stays(base, "kb/topic/other.md")
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_linked_folder_beside_the_one_it_leads_to_is_a_name_of_its_own(self):
+        base = self.repository()
+        self.link(base / "kb" / "joined", base / "kb" / "topic")
+        self.the_advice_stays(base, "kb/joined/claim.md")
+
+    def test_a_name_that_the_disk_does_not_have_is_a_file_of_its_own(self):
+        self.the_advice_stays(self.repository(), "kb/not-there.md")
+
+
 class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
     """Two files, or two folders, whose names differ in capitals or in how an accent is written only. A clone on
     another system may not be able to hold both, so the tools name them once and ask for them to be merged. The
@@ -4203,8 +4307,9 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         self.said_by_each_tool(base, "kb/Topic", "kb/topic")
 
     def test_a_commit_hook_says_nothing_of_two_files_that_differ_in_ss_and_a_sharp_s(self):
-        """A Mac's disk commonly takes them as one, and the tools name no such pair. In git's index alone, so that this
-        can be asked on every system."""
+        """A Mac's disk commonly takes them as one, and the line that asks for two files to be merged names no such pair. Only
+        an id that both have is a reason to name them (OneFileUnderTwoNames). In git's index alone, so that this can be
+        asked on every system."""
         base = self.repository()
         self.into_the_index(base, {"kb/strasse.md": SECOND, "kb/stra\u00dfe.md": THIRD})
         status, output, errors, both = self.hook(base)
