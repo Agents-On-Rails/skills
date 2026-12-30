@@ -113,6 +113,12 @@ class TheQuestion(unittest.TestCase):
                          "MADE-UP-2 <https://osv.dev/vulnerability/MADE-UP-2>", lines[3])
         self.assertEqual(3, len([line for line in lines if line.startswith("none known: ")]), lines)
 
+    def test_there_are_two_controls_and_one_has_a_dot_in_its_name(self):
+        """The other tests take them from the program, so none of them misses one that is gone."""
+        names = [name for name, _ in self.program.CONTROLS]
+        self.assertEqual(2, len(set(names)), names)
+        self.assertEqual(1, len([name for name in names if "." in name]), names)
+
     def test_a_control_without_a_fault_ends_the_run(self):
         for name, _ in self.program.CONTROLS:
             for answer in ({}, {"vulns": []}, (b"{}", 500)):

@@ -115,9 +115,10 @@
    says where they come from.
 10. The tools read YAML with these copies and no others, whatever else is installed or loaded before them, and write
    nothing into the plugin. Where the copies cannot be loaded, or this Python is too old, they say why and exit with 3.
+   That a folder may not be read is played on every system, and a path that is too long is tested on Windows.
    The user's own packages are made up and lie in an environment that is made in the test's folder. A Python that is
    too old, or newer than those that were tried, is played: its version alone is another one.
-   These tests, those of 8 and those of 9 run on every system.
+   These tests, but for that of the long path, those of 8 and those of 9 run on every system.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -137,8 +138,8 @@ that nobody declared fails the run on every system, and so does a run in which e
 
 Standard library only, no network, and nothing has to be installed; the tests of staged files, eight of the
 sixteen of the registry, most of those of names and most of those of a refused write need git. Those that follow
-the way out of a merge need git 2.38 or later, and those of a cherry-pick, a revert and a rebase 2.40: with an older
-one they are red, and the tool is not at fault. That of a sparse checkout needs git 2.35.
+the way out of a merge need git 2.38 or later, those of a cherry-pick, a revert and a rebase 2.40, and that of a rebase
+with `-X` 2.43: with an older one they are red, and the tool is not at fault. That of a sparse checkout needs git 2.35.
 """
 import argparse
 import ast
@@ -369,6 +370,15 @@ def lines_for(shell, said):
     return found
 
 
+def calls_of_the_check(said):
+    """The lines that a tool printed to call the check with, by the shell that each is for. It is one line for both where the
+    interpreter's path needs no quotes: PowerShell calls a path between quotes only with a `&` in front of it."""
+    found = [line.strip() for line in re.sub("(?m)^kb-lint: ", "", said).splitlines()
+             if line.startswith("    ") and " -E -B " in line]
+    powershell = [line for line in found if line.startswith("& ")]
+    return {"bash": [line for line in found if line not in powershell], "PowerShell": powershell or found}
+
+
 def served(output):
     """The ids of the claims in the output of kb_query.py."""
     return [line.split("]")[0].split("|")[3] for line in output.splitlines() if line.startswith("[")]
@@ -413,7 +423,7 @@ class InAFolderOfItsOwn(unittest.TestCase):
         self.assertEqual(0, status, "git %s: %s" % (" ".join(args), output + errors))
         return output
 
-    def in_a_shell(self, shell, cwd, lines):
+    def in_a_shell(self, shell, cwd, lines, **variables):
         """Call these lines in one shell, as a user does, and return the exit status of each. On Windows the bash is
         Git's own, some folders above git's programs: by its name alone the one that belongs to Windows can be found."""
         if shell == "bash" and sys.platform == "win32":
@@ -431,7 +441,7 @@ class InAFolderOfItsOwn(unittest.TestCase):
         else:
             script = self.write(self.folder / "lines.sh", "".join("%s\necho ended: $?\n" % line for line in lines))
             command = [found[0], script.as_posix()]
-        status, output, errors = self.start(cwd, *command)
+        status, output, errors = self.start(cwd, *command, **variables)
         ended = [int(one) for one in re.findall(r"(?m)^ended: (\d+)$", output)]
         self.assertEqual(len(lines), len(ended), "exit %s\n%s%s" % (status, output, errors))
         return ended, output + errors
@@ -1644,14 +1654,14 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
         """The commit hook passes, and the last printed line ends what git was doing."""
         status, _, _, both = self.check(base)
         self.assertEqual(0, status, both)
-        calls = [line.split(": ", 1)[1].strip() for line in errors.splitlines() if " python -E -B " in line]
+        calls = calls_of_the_check(errors)["bash"]
         if lines_of_git(errors)[-1] == "git rebase --continue":     # git calls no hook then, so the user is told to
             self.assertIn("git rebase --continue does not call the commit hook", in_one_line(errors))
             call, = calls
             called = shlex.split(call)
-            self.assertEqual(["-E", "-B", (self.tools / "kb_lint.py").as_posix(), "check", "--changed", "--hook"],
-                             called[1:])
-            status, output, said = self.start(base, sys.executable, *called[1:])
+            self.assertEqual([Path(sys.executable).as_posix(), "-E", "-B", (self.tools / "kb_lint.py").as_posix(), "check",
+                              "--changed", "--hook"], called)
+            status, output, said = self.start(base, *called)
             self.assertEqual(0, status, output + said)
         else:
             self.assertEqual([], calls)
@@ -2192,12 +2202,24 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_no_lines_are_printed_where_a_pick_follows_a_hard_reset_in_the_older_kind_of_rebase(self):
         """HEAD is where the rebase stopped then, as at the open conflict, and the lines of a rebase would lose the picked
-        claim. The tree that git keeps of the merge it made last is the pick's."""
+        claim. The tree that git keeps of the merge it made last is the pick's, at a later stop too, where that of the stop
+        before can still be there."""
+        clean = ("cherry-pick", "--no-commit", "clean")
         for name, words, ends in (("a-pick-in-conflict", ("cherry-pick", "--no-commit", "third"), 1),
-                                  ("a-clean-pick", ("cherry-pick", "--no-commit", "clean"), 0),
-                                  ("a-clean-squash", ("merge", "--squash", "clean"), 0)):
+                                  ("a-clean-pick", clean, 0), ("a-clean-squash", ("merge", "--squash", "clean"), 0),
+                                  ("a-stash", ("stash", "pop"), 0), ("a-second-stop", clean, 0)):
             with self.subTest(name):
                 base = self.two_stops(name, "--apply")
+                if name == "a-second-stop":
+                    self.write(base / "note.txt", "both, by hand\n")
+                    self.git(base, "add", ".")
+                    self.assertEqual(1, self.try_git(base, "rebase", "--continue")[0])
+                    self.assertTrue((base / ".git" / "AUTO_MERGE").exists())
+                elif name == "a-stash":
+                    self.git(base, "reset", "-q", "--hard")
+                    self.write(base / "kb" / "joined" / "picked.md", THIRD)
+                    self.git(base, "add", ".")
+                    self.git(base, "stash", "push", "-q")
                 stopped_at = (base / ".git" / "rebase-apply" / "abort-safety").read_text(encoding="utf-8").strip()
                 self.git(base, "reset", "-q", "--hard")
                 status, said = self.try_git(base, *words)
@@ -2208,6 +2230,80 @@ class ACommitInTheMiddleOfAMerge(InAFolderOfItsOwn):
                 outside, _aside = self.linked(base)
                 self.git(base, "add", ".")
                 self.refused_without_a_line(base, outside)
+
+    def the_command_called_once_more_brings_the_claim(self, what, how, command):
+        """At the conflict another command has brought a claim into kb/joined, and the lines for `what` are printed. Followed
+        to the letter they drop that claim, and the command, called once more at the end, brings it."""
+        base, beside = self.stopped("knowledge-base", what, how=how), self.folder / "beside"
+        self.git(base, "worktree", "add", "-q", "-b", "third", str(beside), "main~1")
+        self.write(beside / "kb" / "joined" / "picked.md", THIRD)
+        self.write(beside / "more.txt", "picked\n")
+        self.git(beside, "add", ".")
+        self.git(beside, "commit", "-q", "-m", "from a third branch")
+        if what == "rebase":
+            self.git(base, "reset", "-q", "--hard")
+        else:
+            self.write(base / "note.txt", "both, by hand\n")
+            self.git(base, "add", ".")
+        self.git(base, *command)
+        self.assertEqual(THIRD, self.in_git(base, ":kb/joined/picked.md"))
+        self.write(base / "note.txt", "both, by hand\n")
+        self.linked(base)
+        self.git(base, "add", ".")
+        errors, both = self.refused(base)
+        self.assertNamesWhatIsEnded(errors, both, what)
+        for words in ("What any other command has brought there goes too", "git merge --squash, a --no-commit, git stash "
+                      "pop or git checkout <branch> -- <file>", "call that command once more when the %s has ended, and not "
+                      "before" % what, "git stash apply with the id that git printed when it dropped the stash",
+                      "names a file whose text is now nowhere", "put it back by hand"):
+            self.assertIn(words, in_one_line(errors), both)
+        self.away(base)
+        self.follow(base, errors, both, what)
+        self.ended(base, errors)
+        self.assertEqual((None, "picked\n"), (self.in_git(base, "HEAD:kb/joined/picked.md"),
+                                              self.in_git(base, "HEAD:more.txt")))
+        self.git(base, *command)
+        self.git(base, "commit", "-q", "-m", "called once more")
+        self.assertEqual((self.BOTH, SECOND, THIRD, None, "both, by hand\n", "picked\n"), tuple(
+            self.in_git(base, "HEAD:" + name) for name in ("kb/joined/own.md", "kb/joined/second.md", "kb/joined/picked.md",
+                                                           "kb/joined/extra.md", "note.txt", "more.txt")))
+        self.assertNotIn("somewhere else", self.git(base, "log", "-p", "--format="))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_pick_by_a_strategy_of_its_own_in_the_older_kind_of_rebase_comes_back_when_it_is_called_once_more(self):
+        """Git keeps no tree of such a merge, so after a `git reset --hard` the lines of a rebase are printed."""
+        self.the_command_called_once_more_brings_the_claim(
+            "rebase", ("--apply",), ("cherry-pick", "--no-commit", "--strategy=resolve", "third"))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_a_pick_on_a_merge_that_is_settled_comes_back_when_it_is_called_once_more(self):
+        self.the_command_called_once_more_brings_the_claim("merge", (), ("cherry-pick", "--no-commit", "third"))
+
+    @only_on("win32", STAGED_THROUGH_A_LINK)
+    def test_the_line_that_calls_the_check_starts_the_python_that_runs_this_check(self):
+        """As it is printed, in both shells. No folder of PATH has a `python`, and that of the interpreter has a blank in its
+        name."""
+        home = self.folder / "made up"
+        status, output, errors = self.start(self.folder, sys.executable, "-m", "venv", "--without-pip", home)
+        self.assertEqual(0, status, output + errors)
+        base = self.stopped("knowledge-base", "rebase")
+        self.linked(base)
+        self.write(base / "note.txt", "both, by hand\n")
+        self.git(base, "add", ".")
+        status, _, errors = self.start(base, home / "Scripts" / "python.exe", "-E", "-B", self.tools / "kb_lint.py", "check",
+                                       "--changed", "--hook")
+        self.assertEqual(1, status, errors)
+        self.away(base)
+        self.follow(base, errors, errors, "rebase")
+        path = os.pathsep.join(one for one in os.environ["PATH"].split(os.pathsep) if one and not any(
+            os.path.lexists(os.path.join(one, name)) for name in ("python.exe", "python3.exe", "py.exe", "python")))
+        for shell in ("bash", "PowerShell"):
+            with self.subTest(shell):
+                call, = calls_of_the_check(errors)[shell]
+                ended, said = self.in_a_shell(shell, base, [call], PATH=path)
+                self.assertEqual([0], ended, call + "\n" + said)
+                self.assertIn("OK: ", said)
+                self.assertIn((home / "Scripts" / "python.exe").as_posix(), call)
 
     @only_on("win32", STAGED_THROUGH_A_LINK)
     def test_an_open_conflict_at_a_second_stop_of_the_older_kind_of_rebase_gets_its_lines(self):
@@ -5521,11 +5617,11 @@ WHEELS = {
     "six-1.17.0": ("4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
                    "5067d83422e8d7118fdca18230fc735d9f9afabf72647606bacc7a70d5f6901d")}
 LICENCES = ("strictyaml-1.7.3.dist-info/LICENSE.txt", "python_dateutil-3.0.0.dist-info/licenses/LICENSE",
-            "six-1.17.0.dist-info/LICENSE", "LICENSE-ruamel.yaml.txt")
+            "six-1.17.0.dist-info/LICENSE", "LICENSE-ruamel.yaml.txt", "LICENSE-PyYAML.txt")
 
 
 class TheCopies(unittest.TestCase):
-    """The folder third_party holds what three wheels hold, byte for byte, and two files of the plugin's own."""
+    """The folder third_party holds what three wheels hold, byte for byte, and three files that came in none of them."""
 
     def setUp(self):
         folder = ROOT / "plugins" / "aor-kb" / "third_party"
@@ -5533,7 +5629,7 @@ class TheCopies(unittest.TestCase):
                      if path.is_file()}
 
     def test_every_file_is_the_one_that_its_wheel_brought(self):
-        wrong, known = [], {"SOURCES.md", "LICENSE-ruamel.yaml.txt"}
+        wrong, known = [], {"SOURCES.md", "LICENSE-ruamel.yaml.txt", "LICENSE-PyYAML.txt"}
         for wheel, (_, digest) in WHEELS.items():
             record = wheel + ".dist-info/RECORD"
             raw = self.held.get(record, b"")
@@ -5563,9 +5659,19 @@ class TheCopies(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(b"opyright", self.held.get(name, b""))
                 self.assertIn(name, self.held.get("SOURCES.md", b"").decode("utf-8"))
-        # no RECORD holds the hash of this one: strictyaml's wheel leaves it out
-        self.assertEqual("c23c8e074b284ac664e9bbe42ee0eb10287fd0c562130f169696f452a0aa5485",
-                         hashlib.sha256(self.held.get("LICENSE-ruamel.yaml.txt", b"")).hexdigest())
+        # no RECORD holds the hash of these two: strictyaml's wheel leaves them out
+        for name, digest in (("ruamel.yaml", "c23c8e074b284ac664e9bbe42ee0eb10287fd0c562130f169696f452a0aa5485"),
+                             ("PyYAML", "d0d8b09800a45cd982e9568fc7669d9c1a4c330e275a821bbe24d54366d16fe9")):
+            with self.subTest(name):
+                self.assertEqual(digest, hashlib.sha256(self.held.get("LICENSE-%s.txt" % name, b"")).hexdigest())
+
+    def test_the_library_knows_the_longest_name_of_a_module_in_them(self):
+        """By it the message for a path that is too long is chosen."""
+        listed = [line.split(",")[0] for record in self.held if record.endswith("/RECORD")
+                  for line in self.held[record].decode("utf-8").splitlines()]
+        number = re.search(r"(?m)^LONGEST = (\d+)\b", text_of("plugins/aor-kb/tools/kb_library.py"))
+        self.assertIsNotNone(number, "kb_library.py has no such number")
+        self.assertEqual(max(len(name) for name in listed if name.endswith(".py")), int(number[1]))
 
 
 # Runs a tool as a script and says at the end, whatever ended it, from where each module came that the user may have of
@@ -5573,8 +5679,10 @@ class TheCopies(unittest.TestCase):
 TELL = """
 import atexit, json, os, runpy, sys
 def tell():
+    names = ("strictyaml", "dateutil", "six")
     came = {name: getattr(sys.modules.get(name), "__file__", None)
-            for name in ("strictyaml", "dateutil", "six", "_ruamel_yaml", "ruamel.ordereddict")}
+            for name in [*names, "_ruamel_yaml", "ruamel.ordereddict", *(
+                name for name in list(sys.modules) if name.split(".")[0] in names)]}
     print("TELL " + json.dumps(came), file=sys.__stderr__)
 atexit.register(tell)
 sys.argv = sys.argv[1:]
@@ -5656,16 +5764,19 @@ class TheLibrary(InAFolderOfItsOwn):
             self.assertNotIn("Traceback", errors, both)
             self.assertIn({"kb_query.py": "c-ownn", "kb_lint.py": "1 claims", "kb_capture.py": "usage:"}[name], output, both)
             came = json.loads(re.findall("(?m)^TELL (.*)$", errors)[0])
-            for one in ("strictyaml", "dateutil", "six"):
-                self.assertTrue(came[one] and Path(came[one]).resolve().is_relative_to(copies), both)
-            self.assertEqual((None, None), (came["_ruamel_yaml"], came["ruamel.ordereddict"]), both)
+            self.assertEqual((None, None), (came.pop("_ruamel_yaml"), came.pop("ruamel.ordereddict")), both)
+            self.assertIn("dateutil.parser", came)
+            for one, file in came.items():
+                if not one.startswith("six.moves"):     # six makes these up, and they have no file
+                    self.assertTrue(file and Path(file).resolve().is_relative_to(copies), "%s: %s\n%s" % (one, file, both))
 
     def test_the_packages_of_the_user_are_not_used(self):
         python, _ = self.an_environment("own", OF_THE_USER)
         self.assertTheCopies(python, "-E", "-B")
 
     def test_a_package_of_the_user_that_is_loaded_before_the_tool_is_not_used(self):
-        python, _ = self.an_environment("own", OF_THE_USER, **{"made-up.pth": "import six, strictyaml, _ruamel_yaml\n"})
+        python, _ = self.an_environment("own", OF_THE_USER, **{
+            "made-up.pth": "import six, strictyaml, _ruamel_yaml, dateutil.parser\n"})
         self.assertTheCopies(python, "-E", "-B")
 
     def test_a_package_of_the_user_on_pythonpath_is_not_used(self):
@@ -5739,6 +5850,53 @@ class TheLibrary(InAFolderOfItsOwn):
                 with self.subTest("%s, %s" % (damage, "packages of the user's own" if python == with_them else "none")):
                     said = self.cannot_be_loaded(python, word, "incomplete or damaged", "reinstall the plugin")
                     self.assertNotIn("another package", said)
+
+    def test_the_smoke_test_of_a_plugin_without_one_of_the_copies_says_so_and_gets_to_its_last_line(self):
+        copy = self.a_copy(without="dateutil")
+        status, output, errors = self.python(self.folder, copy / "smoke-test.py")
+        both = output + errors
+        self.assertEqual(1, status, both)
+        self.assertNotIn("Traceback", both)
+        self.assertIn("\nFAIL SMOKE-8", output, both)
+        self.assertIn("the plugin's own copy of its library cannot be loaded", output, both)
+        self.assertRegex(output.splitlines()[-1], "^RED -- ", both)
+
+    def test_a_folder_that_may_not_be_read_is_told_with_the_same_exit_status(self):
+        """In Python 3.9 and 3.12 the question whether a file is there raises where the folder may not be read. That is
+        played, for copies that cannot be loaded, with packages of the user's own and without them."""
+        copy = self.a_copy(without="six.py")
+        refuse = ("from pathlib import Path\ndef refuse(self, **named):\n"
+                  "    raise PermissionError(13, 'made up: refused', str(self))\nPath.is_file = refuse\n")
+        for python in (self.an_environment("own", OF_THE_USER)[0], self.an_environment("none")[0]):
+            with self.subTest(python.parents[1].name):
+                status, output, errors = self.start(self.folder, python, "-E", "-B", "-c", refuse + IMPORT_LIBRARY,
+                                                    copy / "tools", "null")
+                self.assertNotIn("Traceback", errors)
+                self.assertEqual((3, ""), (status, output), errors)
+                for words in ("incomplete or damaged", "Or this user may not read all of it", "nothing to install with pip"):
+                    self.assertIn(words, " ".join(errors.split()))
+                self.assertNotIn("another package", errors)
+
+    @only_on("win32", "only Windows has a length that a path may not reach")
+    def test_a_path_that_is_too_long_for_windows_is_named(self):
+        """The plugin lies so deep that the longest path of the copies reaches 260 signs. Where Windows takes long paths all
+        the same, sound copies are loaded as ever; copies that cannot be loaded get the same words there."""
+        top = self.folder / "deep"
+        deep = top / ("d" * (216 - len(str(top / "plugin-0")) - 1))
+        self.addCleanup(shutil.rmtree, "\\\\?\\" + str(top))       # that prefix takes a path of any length
+        for number, missing in enumerate(("__pycache__", "six.py")):
+            with self.subTest("without " + missing):
+                plugin = deep / ("plugin-%d" % number)
+                self.assertEqual(216, len(str(plugin)))
+                shutil.copytree(str(ROOT / "plugins" / "aor-kb"), "\\\\?\\" + str(plugin),
+                                ignore=shutil.ignore_patterns("__pycache__", missing))
+                self.tools = plugin / "tools"
+                status, output, errors = self.tool(self.folder, "kb_query.py", "--help")
+                if status == 0 and missing != "six.py":
+                    self.assertIn("usage:", output)
+                    continue
+                said = self.cannot_be_loaded(sys.executable, "too long for Windows", "a folder with a shorter path")
+                self.assertNotIn("damaged", said)
 
     def test_a_package_that_steps_in_front_of_the_copies_is_named(self):
         """The copies are sound, so to reinstall the plugin would mend nothing."""
@@ -5842,9 +6000,14 @@ class WhatIsSaidOfTheSystems(unittest.TestCase):
                 self.assertNotIn("python -E -B", text_of(page))
 
     def test_no_skill_gives_a_fix_over_the_whole_claims_folder(self):
+        given = []
         for page in PAGES:
             with self.subTest(page):
                 self.assertNotIn("fix kb/", text_of(page))
+                for behind in re.findall(r"kb_lint\.py fix\b([^`\n]*)", text_of(page)):
+                    self.assertRegex(behind, r"^ '<repo-root>/[^' ]*(<topic file>|\.md)'$", "not one topic file")
+                    given.append(page)
+        self.assertEqual([PAGES[0]], given, "the capture page gives one such call, and it was not found")
 
     def test_no_text_says_that_python_has_one_name(self):
         for name, text in texts_about_the_plugin().items():
