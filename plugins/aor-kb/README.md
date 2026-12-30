@@ -128,8 +128,9 @@ them out.
   query print it, once a run; under `--changed --hook` the names are those in git's index and are looked at only when
   a topic file is staged and the commit is not refused for a link or a name, and `fix` also names two that lie on
   the disk only. Some disks take the two names as one, so a clone there cannot hold both. A Mac's disk commonly takes
-  `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there,
-  and the tools name no such pair.
+  `ss` and `ß` as one as well: two files whose names differ in that only cannot lie side by side in a clone there.
+  This line names no such pair, but the message about an id that is found twice does, where the disk has one file for
+  both (see "One file under two names").
   Nothing is deleted or renamed for you, and the exit status does not change. A capture whose topic fits both
   and is exactly neither exits 2 and writes nothing.
 - **After you rename a folder in capitals only, let git have the new name too**, in two steps:
@@ -149,6 +150,33 @@ them out.
   of such a name or because Windows does not allow it, is named on standard error as not read, and the rest is
   served. So is one in a second spelling of the claims folder itself, where this disk keeps the two apart. If two
   names of that date are one file on this disk, the query exits 2 and names both.
+
+## One file under two names
+
+Git tells names apart that a disk can take as one: two that differ in capitals, `ss` and `ß` on a Mac's disk, or the
+long and the short name on Windows. Where git holds both, such a disk has one file for them and lists one of
+the two names. An id that stands under both is then found twice in a commit, and the message sends you here. Give no
+claim a new id: it is one claim, or a claim that two texts have.
+
+Git may hold several texts of that file, each with claims that the others lack. The disk shows one of them, and not
+always the one of the name that it lists. They lie here:
+
+| The text | Where it is |
+|---|---|
+| on the disk | the file itself |
+| staged, under each of the two names | `git show ":./<name>"` |
+| in the last commit, under each of the two names | `git show "HEAD:./<name>"` |
+| on the other side, while a merge is being ended | `git show "MERGE_HEAD:./<name>"`; in the place of `MERGE_HEAD` it is `CHERRY_PICK_HEAD` for a cherry-pick, `REVERT_HEAD~1` for a revert and `REBASE_HEAD` for a rebase |
+| replaced by a later commit | in the commits that `git log -- "<name>"` lists |
+
+These lines are called in the folder that holds `.kb-lint.yml`, and they change nothing. Where a name has no text in
+one of these places, git says so. A text that was staged, never committed, and then staged over is in none of them. Before
+you stage or commit anything, have a copy of each text outside the repository.
+
+No steps are given for what comes then, because they depend on the disk. `git add` of the one name can write into the
+entry that git has for the other, and `git rm --cached` of a name can take the newest text with it. The commit is right
+when git holds one of the two names, and under it every claim that your copies have, each once and with the id that it has.
+A commit limited to paths is refused again as long as the last commit holds both names.
 
 ## Upgrading from 0.1.7
 
