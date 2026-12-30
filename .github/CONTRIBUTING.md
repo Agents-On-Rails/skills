@@ -67,6 +67,9 @@ Read step 4 before you run it.
   `aor-kb` write, and test how `aor-kb` takes `--config`, reads its list of work folders and its
   registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
   copies of the library that it brings along; a test that cannot run on every system names its systems.
+  `known_faults.py` there asks a public database whether a fault is known in one of these copies. Before a
+  release the maintainer runs it by hand: exit 0 goes on, and 1 (a fault is known) or 2 (the database could
+  not be asked) needs the maintainer's written decision with its reason.
   A change to gate behaviour needs a fixture case
   that goes red without it, including a positive control: a check that cannot fail is worse than no
   check.
@@ -82,7 +85,7 @@ Windows and Linux. On a push to a branch named `cross-platform/**`, and not on `
 request, CI also runs the plugin checks on Windows, Ubuntu and macOS. On all three they expect both
 plugins' smoke tests to pass; for `aor-kb` off Windows that is a prediction about this tree and no word
 on where it is released. So a green job on any system, Windows included, is no proof that a plugin
-works.
+works. Once a week, from `main`, CI runs `known_faults.py`.
 
 ## Licence
 

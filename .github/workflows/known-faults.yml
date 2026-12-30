@@ -1,0 +1,51 @@
+name: known-faults
+
+# Asks a public database, OSV, once a week whether a fault is known in one of the packages whose copies
+# lie in plugins/aor-kb/third_party (scripts/known_faults.py). Whoever installs the plugin does not update
+# them, and there is no list of requirements that a scanner could read. A known fault turns the job red, and
+# so does a database that could not be asked: the last lines of the log say which of the two it is.
+#
+# What the timetable does not do:
+# - It counts from the branch `main` only. On any other branch this file does nothing by the clock.
+# - GitHub stops it when the repository has had no activity for 60 days. So before each release the script
+#   is run by hand too (.github/CONTRIBUTING.md).
+# - The mail about a red run goes to whoever last changed the cron line, and only if that account's
+#   setting for failed runs is on. Nobody else hears of it.
+#
+# A push starts it only on a branch named `cross-platform/**`, and only where the script, its tests, this
+# file or the copies changed. The minute of the cron line is not a full hour, when GitHub has the most to do.
+
+on:
+  schedule:
+    - cron: '37 5 * * 3'
+  workflow_dispatch:
+  push:
+    branches: ['cross-platform/**']
+    paths:
+      - scripts/known_faults.py
+      - scripts/tests/test_known_faults.py
+      - .github/workflows/known-faults.yml
+      - 'plugins/aor-kb/third_party/**'
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    name: the copies in aor-kb
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: The script's own tests
+        run: python -B scripts/tests/test_known_faults.py
+      # Runs even when a test was red, so that one run shows both.
+      - name: Is a fault known in one of them
+        if: ${{ !cancelled() }}
+        run: python -B scripts/known_faults.py

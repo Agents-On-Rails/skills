@@ -308,7 +308,8 @@ its channel. None of these plugins is close to 1.0.
   of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and its
   registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
   copies of the library that it brings along. One of the last that cannot run on every system names its
-  systems and is skipped, by name, on the others.
+  systems and is skipped, by name, on the others. `scripts/known_faults.py` asks a public database whether
+  a fault is known in one of these copies, and has tests of its own beside the plugin checks.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,
@@ -319,6 +320,8 @@ its channel. None of these plugins is close to 1.0.
   every machine they name; for `aor-kb` off Windows that is a prediction about this tree and no word on
   where it is released. A green job on any system, Windows included, says that nothing moved, not that
   a plugin works.
+- `.github/workflows/known-faults.yml` runs `scripts/known_faults.py` once a week from `main`. It is red
+  when a fault is known in one of the copies in `aor-kb`, and also when the database could not be asked.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
   terms.
 
