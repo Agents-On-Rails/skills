@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of eight things aor-kb must get right, most of them about places on the disk.
+"""Tests of ten things aor-kb must get right, most of them about places on the disk.
 
     python scripts/tests/aor-kb/test_safeguards.py [--root <copy of the repository>] [<name of a test> ...]
 
@@ -108,7 +108,15 @@
    user who may write everything; for `init`, for the manifest and for a file that is read again after the write, the
    refusal is made up. Every other fault ends in a traceback. These tests run on every system. The other commands of
    kb_lint.py and kb_query.py are not asked.
-8. The marketplace, the plugin and its three skills say the same of the systems.
+8. The marketplace, the plugin and its three skills say the same of the systems, and the skills say alike which Python
+   to take. No text asks for a package to be installed.
+9. The packages that lie in the plugin are what their wheels hold, byte for byte, with their licences and the page that
+   says where they come from.
+10. The tools read YAML with these copies and no others, whatever else is installed or loaded before them, and write
+   nothing into the plugin. Where the copies cannot be loaded, or this Python is too old, they say why and exit with 3.
+   The user's own packages are made up and lie in an environment that is made in the test's folder. A Python that is
+   too old, or newer than those that were tried, is played: its version alone is another one.
+   These tests, those of 8 and those of 9 run on every system.
 
 The tools are started as the plugin's skills start them, with `python -E -B` and an absolute path, from a
 folder that is not the repository. No test reads or writes the user's settings folder: every program
@@ -126,7 +134,7 @@ it gives none, and those of the lines for a shell where the system has no such s
 no test failed, at least one test ran and was not skipped, and every skipped test was declared in that way. So a skip
 that nobody declared fails the run on every system, and so does a run in which every test was skipped, or none started.
 
-Standard library only, no network; the tools need strictyaml, and the tests of staged files, eight of the
+Standard library only, no network, and nothing has to be installed; the tests of staged files, eight of the
 sixteen of the registry, most of those of names and most of those of a refused write need git. Those that follow
 the way out of a merge need git 2.38 or later, and those of a cherry-pick, a revert and a rebase 2.40: with an older
 one they are red, and the tool is not at fault. That of a sparse checkout needs git 2.35.
@@ -222,11 +230,11 @@ for used in (kb_boundary.manifest_path(), kb_boundary.registry_path(), kb_bounda
 """
 
 # Prints the settings folder the tools would use. What `how` asks for is done after the library is imported
-# and before kb_boundary is: Python finds a user's own packages through HOME, and on a Mac a changed
-# sys.platform breaks an import inside the library.
+# and before kb_boundary is: on a Mac a changed sys.platform breaks an import inside the library.
 SETTINGS_FOLDER = """
 import os, sys
-import strictyaml
+sys.path.insert(0, sys.argv[1])
+import kb_library
 if sys.argv[3] == "another system":
     sys.platform = "sunos5"
 elif sys.argv[3] == "no entry in the list of accounts":
@@ -5640,8 +5648,9 @@ class TheLibrary(InAFolderOfItsOwn):
         """The copies are sound, so to reinstall the plugin would mend nothing."""
         self.a_copy()
         python, site = self.an_environment("own", OF_THE_USER, **{"finder.py": FINDER, "made-up.pth": "import finder\n"})
-        said = self.cannot_be_loaded(python, "another package of this Python", "`six`", str(site / "six.py"),
-                                     "an environment without that package")
+        said = self.cannot_be_loaded(python, "another package of this Python", "an environment without that package")
+        place, = re.findall(r"`six` came from (.*six\.py)", said)
+        self.assertEqual((site / "six.py").resolve(), Path(place).resolve())
         self.assertNotIn("reinstall the plugin", said)
 
     def with_the_version(self, version, tools):
@@ -5894,8 +5903,8 @@ class TheExitStatus(unittest.TestCase):
 def main():
     global ROOT
     ap = argparse.ArgumentParser(description="test what aor-kb does with --config, the list of work "
-                                             "folders, the registry of workspaces, links, its settings folder "
-                                             "and the names of files")
+                                             "folders, the registry of workspaces, links, its settings folder, "
+                                             "the names of files, its texts and the library it brings along")
     ap.add_argument("--root", type=Path, default=ROOT,
                     help="the repository to look in (default: the one this file is in)")
     args, tests = ap.parse_known_args()

@@ -5,7 +5,7 @@
 | **Profile id** | `okf-e/0.1` |
 | **Status** | PoC (pilot; P1–P2 shipped) — normative for `kb-lint` / `kb-query` v0.1 |
 | **Base spec** | OKF (Open Knowledge Format), `GoogleCloudPlatform/knowledge-catalog` → `okf/SPEC.md` at commit `d44368c15e38e7c92481c5992e4f9b5b421a801d` (pinned 2026-07-07; Apache-2.0) |
-| **License** | MIT (this spec + the OKF-E tooling); the OKF base remains Apache-2.0 — compatible |
+| **License** | MIT (this spec + the OKF-E tooling, but for the copies in `third_party`, whose licences `third_party/SOURCES.md` names); the OKF base remains Apache-2.0 — compatible |
 | **Source of truth** | Transcribed 2026-07-07 from a certified research record (frozen 2026-07-06, not distributed) per its own §6.1 checklist, plus the two P0 spec adjustments. Design is settled — this document transcribes, it does not reopen. |
 | **Edition** | Public edition. Sections are numbered as in the full profile, so a citation means the same thing in both: §0–§10 and §14 are here; §11–§13 and §15 cover a kind-set override recipe, design inputs, transcription errata and a promotion mechanic that are development-internal and are omitted. The numbering is deliberately NOT closed up — renumbering would silently break every existing §N citation, and §11 is already taken by the OKF base spec in cross-references below. |
 | **Cite as** | `okf-e-profile.md`, by section — `§N`, or `SSN` where a source file must stay cp1252-safe. Normative for `kb-lint`, `kb-query` and `kb-capture`; where an earlier record cites the research REPORT, this document supersedes it. |

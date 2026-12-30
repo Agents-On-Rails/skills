@@ -17,7 +17,7 @@ folder: `init` is always given a --root, and no test uses --instance. Every file
 folder that is removed again. Every test here can run on every system, so a skipped test fails the run
 wherever it is run. A run in which no test ran fails too.
 
-Standard library only, no network; the tools need strictyaml, and one of them needs git.
+Standard library only, no network, and nothing has to be installed; one of the tools needs git.
 """
 import argparse
 import ast

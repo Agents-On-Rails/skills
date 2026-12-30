@@ -15,8 +15,8 @@ was written before; under `check --changed --hook`, also any fixable finding sti
 `check`, also a file it left out because where the file leads could not be found out; under
 `check --changed --hook` and `fix --changed --hook`, also a staged file it left out, for that reason or
 because a link takes the file out of the knowledge base) - 2 usage/config error, and under
-`check --changed --hook` and `fix --changed --hook` a staged topic file whose name is not UTF-8 - 3 a
-required dependency is not installed.
+`check --changed --hook` and `fix --changed --hook` a staged topic file whose name is not UTF-8 - 3 the
+plugin's own copy of its library cannot be loaded, or this Python is older than 3.9.
 Subcommands: check (default) / fix / strip / stats.
 
 A topic file is one whose name ends in .md, in any capitals. A file or folder typed in other capitals than
@@ -41,35 +41,16 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-# No bytecode (#44). This module imports no siblings, so as an entry point it writes
-# nothing today and this line is a no-op -- it is here because ANY of the three CLIs can be
-# the first one you run, and the guard belongs in each of them rather than in whichever one
-# happens to import the others. The same reasoning put it in aor-comm's smoke-test.py as
-# well as md2teams.py (#46). See kb_query.py for why a .pyc in this tree is a leak.
+# No bytecode (#44), and it MUST be set before the sibling import below: kb_library and the
+# library's copies lie inside the plugin, and their .pyc would too. It is in each of the CLIs,
+# because ANY of them can be the first one you run. See kb_query.py for why a .pyc in this
+# tree is a leak.
 sys.dont_write_bytecode = True
 
-try:
-    from strictyaml import dirty_load
-except ImportError as _exc:  # aor-kb dependency guard -- K3
-    # ImportError, not only ModuleNotFoundError: a present-but-broken strictyaml -- a
-    # truncated install, a renamed symbol, a module shadowing it on sys.path -- raises the
-    # plain parent class, and that traceback is exactly what this guard exists to replace.
-    # Line 1 always names the DECLARED dependency, the one requirements.txt actually pins.
-    # _exc.name can be a transitive module instead (a missing python-dateutil reports
-    # "dateutil"), so it is reported separately rather than as the thing to install.
-    # The literal text is ASCII, which is all these tools' stderr is guaranteed to carry at
-    # import time; the interpolated paths are whatever the filesystem holds.
-    _req = Path(__file__).resolve().parent.parent / "requirements.txt"
-    _also = "" if _exc.name in (None, "strictyaml") else "  missing module: %s\n" % _exc.name
-    sys.stderr.write(
-        "aor-kb: cannot import required dependency 'strictyaml' (%s)\n"
-        "%s"
-        "  interpreter:  %s\n"
-        "  declared in:  %s\n"
-        "  install with: \"%s\" -m pip install -r \"%s\"\n"
-        % (type(_exc).__name__, _also, sys.executable, _req, sys.executable, _req)
-    )
-    raise SystemExit(3)
+# Self-locate BEFORE importing siblings (K4): under a plugin install the tools
+# are reached by absolute path from a SKILL.md, so cwd is the caller's, not tools/.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kb_library import dirty_load  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -1260,7 +1241,8 @@ def git_lines(commands, name):
 
 
 HOW_TO_QUOTE = ("Put a name that holds a $, a backtick, a ! or a curly double quote between single quotes, since a "
-                "shell can change it between double ones; one with an apostrophe stays between the double ones.")
+                "shell can change it between double ones. One with an apostrophe and none of these signs stays between "
+                "the double ones; for one that holds both see the plugin's README.")
 
 
 def is_a_link(path):

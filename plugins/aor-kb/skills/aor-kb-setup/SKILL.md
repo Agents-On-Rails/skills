@@ -1,10 +1,10 @@
 ---
 name: aor-kb-setup
-description: Wire this machine up to a knowledge base you have already cloned - check the dependency, create the config root, write this machine's instances.yml entry, and scaffold the KB repo if it is empty. It sets up ONE instance per run, named work or personal; it never creates a repository, never commits, never pushes, and never registers a workspace for you. Run it once per KB, from inside the clone.
+description: Wire this machine up to a knowledge base you have already cloned - check that the tools start, create the config root, write this machine's instances.yml entry, and scaffold the KB repo if it is empty. It sets up ONE instance per run, named work or personal; it never creates a repository, never commits, never pushes, and never registers a workspace for you. Run it once per KB, from inside the clone.
 allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 argument-hint: "<work|personal>  |  help"
 license: MIT
-compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH, plus the pinned strictyaml in requirements.txt."
+compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH."
 ---
 
 # /aor-kb-setup — wire this machine to a KB you have already cloned
@@ -33,9 +33,10 @@ first, then `py -3`. Take the first whose `--version` says 3.9 or later, and use
 `python` in `PY`. If none does, tell the user that this plugin needs Python 3.9 or later, stop, and
 install nothing yourself.
 
-`-E` ignores `PYTHON*` environment variables, so a `PYTHONPATH` cannot shadow the pinned
-`strictyaml`. `-B` keeps `.pyc` out of the shipped tree. Both are part of the command — do not drop
-them.
+The tools load the library they parse with from the plugin's own folder, whatever else is installed.
+`-E` ignores `PYTHON*` environment variables, so a `PYTHONPATH` cannot put another file in the place
+of a module of Python's own, such as `json`. `-B` keeps `.pyc` out of the shipped tree. Both are part
+of the command — do not drop them.
 
 ## Operating discipline
 
@@ -56,7 +57,8 @@ them.
 ### 0. Check this plugin actually arrived intact
 
 Before anything else, verify the siblings exist: `<plugin-root>/tools/kb_capture.py`,
-`kb_boundary.py`, `kb_lint.py`, `kb_query.py`, and `<plugin-root>/requirements.txt`.
+`kb_boundary.py`, `kb_library.py`, `kb_lint.py`, `kb_query.py`, and
+`<plugin-root>/third_party/SOURCES.md`.
 
 If any are missing you are almost certainly running a **skill-only** copy: some install channels
 deliver a skill's own folder and nothing above it, so this file can arrive alone. **Say exactly
@@ -68,14 +70,14 @@ documentation:
 Then stop. **Do not reproduce the install instructions here**; they live in that README and nowhere
 else, and a second copy would drift from it.
 
-### 1. Check the interpreter and the dependency
+### 1. Check that the tools start
 
 ```
 <PY> <CAP> --help
 ```
-Exit 3 means `strictyaml` is missing. **Surface the tool's own message verbatim** — it names exactly
-what is absent — and give the install line from the plugin README (`pip install -r requirements.txt`).
-Do not diagnose further; exit 3 is already precise.
+Exit 3 means that the plugin's own copy of its library cannot be loaded, or that this Python is older
+than 3.9. **Relay the tool's message word for word, with the remedy that it names**, and stop. There is
+nothing to install with pip. Do not diagnose further.
 Two more stops are possible here: exit 2 means that the tool's settings folder could not be found, and
 exit 4 that the tool cannot run on this system. Relay the tool's one line and stop.
 
@@ -205,7 +207,7 @@ person who knows what that folder holds.
 ```
 aor-kb-setup — wire this machine to a knowledge base you have already cloned.
 
-WHAT IT DOES  Checks the dependency, creates the config root, writes this machine's instances.yml
+WHAT IT DOES  Checks that the tools start, creates the config root, writes this machine's instances.yml
               entry for ONE instance, and scaffolds the KB repo if it is missing .kb-lint.yml,
               kb/index.md, or a .gitignore rule for kb/_serve/. Then it verifies the boundary
               check clears and tells you how to register a project folder.

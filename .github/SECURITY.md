@@ -32,6 +32,8 @@ than email.
 **In scope**
 
 - The two shipped plugins under `plugins/`, and the Python they run on your machine.
+- The copies of other projects' packages in `plugins/aor-kb/third_party`. You may tell a fault in one of
+  them to its own project too; `SOURCES.md` there names each.
 - The publish-safety gate under `scripts/`, including a way to get content past it that it should
   have refused.
 - The install and update instructions in `README.md`, if following them does something other than

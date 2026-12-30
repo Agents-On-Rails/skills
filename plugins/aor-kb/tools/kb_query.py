@@ -46,7 +46,7 @@ under --quiet. --as-of goes by the names git had: a topic file that cannot be
 written on this system is named there as not read, and the rest is served. So is
 one in a second spelling of the claims folder, where this disk keeps both apart.
 
-Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error, and with --as-of two files of that date that are one on this disk - 3 a required dependency is not installed - 4 with --instance: this tool cannot run on this system.
+Exit codes: 0 query ran (zero served is not an error) - 2 usage/config error, and with --as-of two files of that date that are one on this disk - 3 the plugin's own copy of its library cannot be loaded, or this Python is older than 3.9 - 4 with --instance: this tool cannot run on this system.
 """
 
 import argparse
@@ -57,29 +57,6 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-try:
-    from strictyaml import dirty_load
-except ImportError as _exc:  # aor-kb dependency guard -- K3
-    # ImportError, not only ModuleNotFoundError: a present-but-broken strictyaml -- a
-    # truncated install, a renamed symbol, a module shadowing it on sys.path -- raises the
-    # plain parent class, and that traceback is exactly what this guard exists to replace.
-    # Line 1 always names the DECLARED dependency, the one requirements.txt actually pins.
-    # _exc.name can be a transitive module instead (a missing python-dateutil reports
-    # "dateutil"), so it is reported separately rather than as the thing to install.
-    # The literal text is ASCII, which is all these tools' stderr is guaranteed to carry at
-    # import time; the interpolated paths are whatever the filesystem holds.
-    _req = Path(__file__).resolve().parent.parent / "requirements.txt"
-    _also = "" if _exc.name in (None, "strictyaml") else "  missing module: %s\n" % _exc.name
-    sys.stderr.write(
-        "aor-kb: cannot import required dependency 'strictyaml' (%s)\n"
-        "%s"
-        "  interpreter:  %s\n"
-        "  declared in:  %s\n"
-        "  install with: \"%s\" -m pip install -r \"%s\"\n"
-        % (type(_exc).__name__, _also, sys.executable, _req, sys.executable, _req)
-    )
-    raise SystemExit(3)
-
 # No bytecode, and it MUST be set before the sibling imports below (#44). Importing a
 # sibling writes tools/__pycache__/<mod>.cpython-NNN.pyc into the tree it was imported
 # from -- and for a maintainer that tree IS the publish source, where a .pyc is a content
@@ -87,8 +64,7 @@ except ImportError as _exc:  # aor-kb dependency guard -- K3
 # as `aor-windows-user-path` and CUT-13 fails it on disk, so it cannot ship; the cost is
 # that it reddens the tree under whoever opens it next. Observed twice on 2026-09-08,
 # ~40 minutes apart, in two different sessions, neither of which wrote it knowingly.
-# Structural rather than remembered: the shipped SKILL.md specifies `PY = python` with no
-# `-B`, so a documented flag would never have covered the runs that actually created these.
+# Structural rather than remembered: whoever starts a tool without `-B` is covered too.
 # The flag alone suffices here -- unlike aor-comm's md2teams.py (#46), none of these tools
 # spawns a python subprocess (kb_lint shells out to `git` only), so no child interpreter
 # needs PYTHONDONTWRITEBYTECODE in the environment.
@@ -97,6 +73,7 @@ sys.dont_write_bytecode = True
 # Self-locate BEFORE importing siblings (K4): under a plugin install the tools
 # are reached by absolute path from a SKILL.md, so cwd is the caller's, not tools/.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kb_library import dirty_load  # noqa: E402
 import kb_lint  # noqa: E402
 from kb_lint import die  # noqa: E402
 

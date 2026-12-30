@@ -15,18 +15,20 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
 | `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste confirmed in the Teams app on macOS 26); on Linux it leaves an HTML file |
-| `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — dependency check, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH, plus the pinned `strictyaml` in the plugin's `requirements.txt` |
+| `aor-kb` | 0.1.9 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — a check that the tools start, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; Python 3.9 or later on PATH |
 
 ## Before you install
 
 **What these skills do on your machine.** Both plugins are Python that runs locally when you invoke
-the skill. Neither makes a network call: no module in either plugin imports anything
-network-capable. `aor-kb` starts one other program, `git`, run against a local repository you
-named — the subcommands it uses are all local ones. `aor-comm` starts one on macOS only:
-`osascript`, which macOS brings, to put the message on the clipboard.
-`aor-kb` additionally imports `strictyaml`,
-a third-party package you install yourself; that is outside this repository and its behaviour is its
-own.
+the skill. Neither makes a network call. `aor-kb` starts one other program, `git`, run against a local
+repository you named — the subcommands it uses are all local ones. `aor-comm` starts one on macOS
+only: `osascript`, which macOS brings, to put the message on the clipboard.
+`aor-kb` reads YAML with unchanged copies of three packages, `strictyaml`, `python-dateutil` and
+`six`. Their code is in this repository, in `plugins/aor-kb/third_party`, where `SOURCES.md` says where
+it comes from. No file of the copies starts a program or opens a connection. One of them imports
+`urllib.parse`, which takes web addresses apart and opens none; apart from that, no module in either
+plugin imports anything network-capable. On Windows `python-dateutil` opens one key of the registry
+for reading when it is loaded, the one with the names of the time zones.
 
 - **`aor-comm`** reads the files you name on the command line, plus the files it ships with, read
   from its install directory: `capabilities.json`, its own manifest, on every render, and on macOS a
@@ -89,18 +91,7 @@ often resolves `python` to the Microsoft Store stub, which opens the Store inste
 anything — if `python --version` opens the Store or prints nothing, install Python and make sure it
 precedes the stub on PATH.
 
-**`aor-kb` needs one more package, and will not run without it.** `aor-kb` depends on
-`strictyaml`, pinned:
-
-```
-python -m pip install strictyaml==1.7.3
-```
-
-Install it into the same interpreter `python` resolves to. Without it, the first invocation of
-any of the three `aor-kb` skills exits 3 and names what is missing — it does not fail at install time, and
-**no plugin-manager check will tell you**, so do this before you try the skill. The pin is the one
-in the plugin's own `requirements.txt`; if it has moved, that file wins over this page.
-`aor-comm` has no third-party dependency and needs nothing here.
+Neither plugin needs anything installed but Python.
 
 **Per channel**, in addition:
 
@@ -167,10 +158,9 @@ Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/ski
   status `✔ enabled` and the version you expect. A running session keeps resolving the copy it
   started with, so the restart is not optional and `plugin list` in a new terminal says nothing
   about a session already open.
-  ⚠ **`✔ enabled` means loaded, not working.** For `aor-kb` it will say `✔ enabled` even when
-  `strictyaml` is missing and every invocation exits 3. The only check that covers that is to run
-  the skill — invoke `/aor-kb:aor-kb-query` once and see it answer. Do the dependency step above
-  first and this will not arise.
+  ⚠ **`✔ enabled` means loaded, not working.** For `aor-kb` it will say `✔ enabled` even when no
+  Python is found, or only one that is too old. The only check that covers that is to run the skill —
+  invoke `/aor-kb:aor-kb-query` once and see it answer.
 
 ### GitHub Copilot CLI
 
@@ -198,9 +188,9 @@ copilot plugin install aor-kb@aor
   start, so a session that was already open when you installed will answer "not found" no matter
   what `skill list` says. The two checks answer different questions: `skill list` tells you the
   files are there, a new session is what makes them reachable.
-  ⚠ **Being listed means loaded, not working.** As on Claude Code, an `aor-kb` whose `strictyaml`
-  is missing lists normally and exits 3 when invoked. Do the dependency step above, then ask
-  Copilot to do something the skill covers and see it answer.
+  ⚠ **Being listed means loaded, not working.** As on Claude Code, an `aor-kb` that finds no Python,
+  or only one that is too old, lists normally. Ask Copilot to do something the skill covers and see it
+  answer.
 
 ### gh skill
 
@@ -218,7 +208,7 @@ a plugin instead** (`claude plugin install aor-kb@aor` or `copilot plugin instal
 ⚠ **The installer will offer them to you anyway**: they are declared in the marketplace manifest, so
 `--list` shows all three skills and an install of any of them will appear to succeed. It does not. A
 skill-level install delivers a skill's own folder and nothing above it. All three `aor-kb` skills
-share their `tools/`, `requirements.txt` and `instances.yml.example` at the **plugin** root, so a
+share their `tools/`, `third_party/` and `instances.yml.example` at the **plugin** root, so a
 skill-level install places a `SKILL.md` whose tool is not there. **It looks like it worked**: the
 command exits 0, prints no warning, and writes exactly one file. `aor-format-teams-message` keeps
 its tool beside its own `SKILL.md`, which is why it installs cleanly this way.
@@ -316,8 +306,9 @@ its channel. None of these plugins is close to 1.0.
   committed set of expected results, that program's own tests, the sets, the tests of what
   `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
   of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and its
-  registry of workspaces, treats a link inside a knowledge base and finds its settings folder. One of
-  the last that cannot run on every system names its systems and is skipped, by name, on the others.
+  registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
+  copies of the library that it brings along. One of the last that cannot run on every system names its
+  systems and is skipped, by name, on the others.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
 - `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,
@@ -452,4 +443,5 @@ PATH would trade the hash pin for speed.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. That holds for this project's own files. The copies of other projects' packages in
+`plugins/aor-kb/third_party` have their own licences, which `SOURCES.md` there names.

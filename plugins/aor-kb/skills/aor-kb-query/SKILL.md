@@ -4,7 +4,7 @@ description: Search your evidence-graded knowledge base (personal or work) and g
 allowed-tools: Bash, AskUserQuestion
 argument-hint: "[personal|work] [what you're looking for] | help"
 license: MIT
-compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH, plus the pinned strictyaml in requirements.txt."
+compatibility: "Released for Windows only. The tools ask the system, never an environment variable, where their settings folder is; on macOS and Linux they start, but no release covers those systems yet, and on any other system kb_capture.py, and a query that names an instance, stop with exit status 4. Needs Python 3.9 or later on PATH."
 ---
 
 # /aor-kb-query — search the evidence-graded KB
@@ -28,8 +28,9 @@ first, then `py -3`. Take the first whose `--version` says 3.9 or later, and use
 `python` in `PY`. If none does, tell the user that this plugin needs Python 3.9 or later, stop, and
 install nothing yourself.
 
-`-E` ignores `PYTHON*` environment variables, so a `PYTHONPATH` cannot shadow the pinned
-`strictyaml` that parses every file the boundary check compares against. `-B` is a second
+The tools load the library that parses every file from the plugin's own folder, whatever else is
+installed. `-E` ignores `PYTHON*` environment variables, so a `PYTHONPATH` cannot put another file in
+the place of a module of Python's own, such as `json`. `-B` is a second
 layer against `.pyc` in the shipped tree — the tools already set `sys.dont_write_bytecode`
 themselves, so the flag is what still covers a run that dies before reaching that line.
 Both are part of the command — do not drop them.

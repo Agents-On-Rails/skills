@@ -439,9 +439,9 @@ class TheCommittedSets(unittest.TestCase):
                 sets = self.runner.read_sets(self.ROOT, plugin)[1]
                 self.assertTrue(sets, "no set at all")
 
-    def test_aor_kb_names_the_library_it_needs(self):
+    def test_aor_kb_needs_no_library_installed(self):
         about = self.runner.read_sets(self.ROOT, "aor-kb")[0]
-        self.assertIn("strictyaml", self.runner.names(about["imports"]))
+        self.assertEqual([], self.runner.names(about["imports"]))
 
     def test_every_program_named_is_there(self):
         for plugin in self.PLUGINS:

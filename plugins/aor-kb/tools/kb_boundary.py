@@ -30,32 +30,13 @@ import re
 import sys
 from pathlib import Path
 
-try:
-    from strictyaml import dirty_load
-except ImportError as _exc:  # aor-kb dependency guard -- K3
-    # ImportError, not only ModuleNotFoundError: a present-but-broken strictyaml -- a
-    # truncated install, a renamed symbol, a module shadowing it on sys.path -- raises the
-    # plain parent class, and that traceback is exactly what this guard exists to replace.
-    # Line 1 always names the DECLARED dependency, the one requirements.txt actually pins.
-    # _exc.name can be a transitive module instead (a missing python-dateutil reports
-    # "dateutil"), so it is reported separately rather than as the thing to install.
-    # The literal text is ASCII, which is all these tools' stderr is guaranteed to carry at
-    # import time; the interpolated paths are whatever the filesystem holds.
-    _req = Path(__file__).resolve().parent.parent / "requirements.txt"
-    _also = "" if _exc.name in (None, "strictyaml") else "  missing module: %s\n" % _exc.name
-    sys.stderr.write(
-        "aor-kb: cannot import required dependency 'strictyaml' (%s)\n"
-        "%s"
-        "  interpreter:  %s\n"
-        "  declared in:  %s\n"
-        "  install with: \"%s\" -m pip install -r \"%s\"\n"
-        % (type(_exc).__name__, _also, sys.executable, _req, sys.executable, _req)
-    )
-    raise SystemExit(3)
+# No bytecode, and before the sibling imports below (#44): see kb_query.py.
+sys.dont_write_bytecode = True
 
 # Self-locate BEFORE importing siblings (K4): under a plugin install the tools
 # are reached by absolute path from a SKILL.md, so cwd is the caller's, not tools/.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kb_library import dirty_load  # noqa: E402
 import kb_lint  # noqa: E402
 from kb_lint import die  # noqa: E402
 

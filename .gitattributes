@@ -10,3 +10,4 @@
 *.txt text eol=lf
 *.example text eol=lf
 LICENSE text eol=lf
+plugins/aor-kb/third_party/** -text

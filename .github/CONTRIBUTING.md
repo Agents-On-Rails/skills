@@ -65,8 +65,9 @@ Read step 4 before you run it.
   checks, which compare each plugin's smoke test with a committed set of expected results, test what
   `aor-comm`'s tool does on each system, test the files that `init`, `--as-of` and the smoke test of
   `aor-kb` write, and test how `aor-kb` takes `--config`, reads its list of work folders and its
-  registry of workspaces, treats a link inside a knowledge base and finds its settings folder; a test
-  that cannot run on every system names its systems. A change to gate behaviour needs a fixture case
+  registry of workspaces, treats a link inside a knowledge base, finds its settings folder and loads the
+  copies of the library that it brings along; a test that cannot run on every system names its systems.
+  A change to gate behaviour needs a fixture case
   that goes red without it, including a positive control: a check that cannot fail is worse than no
   check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
@@ -85,5 +86,7 @@ works.
 
 ## Licence
 
-MIT, as in `LICENSE`. There is no CLA. By opening a pull request you are offering your contribution
-under that licence.
+MIT, as in `LICENSE`, for this project's own files. There is no CLA. By opening a pull request you are
+offering your contribution under that licence. The copies of other projects' packages in
+`plugins/aor-kb/third_party` have their own licences, which `SOURCES.md` there names. They are not edited
+here: send a change to the project it belongs to.

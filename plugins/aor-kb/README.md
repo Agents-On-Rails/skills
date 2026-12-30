@@ -8,7 +8,7 @@ never authority — only `- [kind] … {…}` list items are claims.
 |---|---|
 | `aor-kb-query` | Searches one KB and prints every matching claim **with its trust label**, which says how the claim is known. The label informs you; it does not stop you acting on a weak or stale claim. Read-only. |
 | `aor-kb-capture` | Records what a session learned as a graded claim, behind a fail-closed boundary guard that binds the folder you are working in to exactly one KB. |
-| `aor-kb-setup` | Wires this machine to a KB you have already cloned: dependency check, config root, manifest entry, and the repo scaffold. It never creates a repository, commits, pushes, or registers a workspace. |
+| `aor-kb-setup` | Wires this machine to a KB you have already cloned: a check that the tools start, config root, manifest entry, and the repo scaffold. It never creates a repository, commits, pushes, or registers a workspace. |
 
 ## Requirements
 
@@ -20,16 +20,15 @@ never authority — only `- [kind] … {…}` list items are claims.
 - **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
   Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
   commands on this page, `python` stands for that name.
-- **`strictyaml`**, importable by that interpreter. It is the only third-party
-  dependency, pinned in [`requirements.txt`](requirements.txt):
+- **Nothing to install.** The plugin carries unchanged copies of `strictyaml` 1.7.3, `python-dateutil`
+  3.0.0 and `six` 1.17.0, and its tools read YAML with these and no others;
+  [`third_party/SOURCES.md`](third_party/SOURCES.md) says where they come from. If you installed
+  `strictyaml` for this plugin before: the tools no longer use that copy and do not change it. It can
+  stay, or go if nothing else needs it.
 
-  ```
-  python -m pip install -r <plugin-root>/requirements.txt
-  ```
-
-  Every tool that imports it checks at import time and exits **3** naming exactly what is
-  missing, rather than failing on an `ImportError` traceback. Exit 3 is distinct from
-  1 (gating) and 2 (usage) so a caller can tell a missing dependency from a failing KB.
+  When a tool ends with exit **3**, the plugin's own copy of its library cannot be loaded, or this
+  Python is older than 3.9. Its message says which, and what mends it. Exit 3 is distinct from
+  1 (gating) and 2 (usage), so a caller can tell that from a failing KB.
   Exit **4** is a status of its own too: this system is none of those the tool can ask for its settings
   folder (Windows, macOS and Linux), so it cannot run here. `kb_lint.py`, and a query that names no
   instance, never ask for that folder and do not stop there.
@@ -37,7 +36,7 @@ never authority — only `- [kind] … {…}` list items are claims.
 ## First run
 
 **The short path: run `/aor-kb:aor-kb-setup` from inside a clone of your KB repository.** It does
-everything below — checks the dependency, creates the config root, writes this machine's manifest
+everything below — checks that the tools start, creates the config root, writes this machine's manifest
 entry, and scaffolds the repo if it is empty — and stops before committing anything, so you review
 the diff yourself. Run it once per KB.
 
@@ -390,18 +389,21 @@ What else to know:
   is refused only when you call `git commit` or the check yourself.
 - **A rebase that stopped to edit a commit** has made that commit already: there the way out of any other commit is
   right, and the message prints it. Where a rebase stopped at a conflict and what git keeps does not show that it is
-  still open, the check cannot tell which way fits, and prints no lines. You can. If you have committed nothing of this
-  stop yet (a `git commit` that was refused has committed nothing), also after you edited git's message or called
-  `git reset`, or if you have committed a part, go by the steps above with the line for a rebase. If you have committed
-  all of it yourself with `git commit`, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for
-  any other commit. Either way drops what a `git cherry-pick --no-commit` has brought to `<place>` since the stop: the
-  next point says how to have it again.
+  still open, or where it stopped because a file that git does not know lies in the way, the check cannot tell which way
+  fits, and prints no lines. You can. If you have committed all of the conflict yourself with `git commit`, or if such a
+  file lies in the way, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other
+  commit. If the conflict is still open, go by the steps above with the line for a rebase: so if you have committed
+  nothing of it yet (a `git commit` that was refused has committed nothing), also after you edited git's message or
+  called `git reset`, and if you have committed a part. Either way drops what a `git cherry-pick --no-commit` has
+  brought to `<place>` since the stop: the next point says how to have it again.
 - **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line
   of that message drops what they brought to `<place>`. To have it again, call these before you commit, once the
   link is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,
   `git merge-tree --write-tree --merge-base=<commit>~1 HEAD <commit>`. For a stash the same line, with the id that git
-  printed when it dropped the stash. Then the two lines of step 5. Each brings in one of them; after more than one,
-  settle the rest by hand.
+  printed when it dropped the stash. Then the two lines of step 5. Steps 4 and 6 hold here too: keep a copy of what you
+  settled by hand and of a folder that you have put back in its place, since these lines write over both, and look at the
+  lines that begin with `CONFLICT` before you commit. Each brings in one of them; after more than one, settle the rest by
+  hand.
 - **After more than one `git revert --no-commit`** git keeps the name of the last one only, and the lines of step 5 drop
   what the others did at `<place>`: call those once more when this is committed.
 - **The line needs git 2.38 or later** for a merge, and 2.40 or later for the other three. It makes the merge as git does
@@ -422,4 +424,5 @@ What else to know:
   made, and for `git am` the patches already applied; for a rebase also edits of tracked files that were not staged.
   Keep a copy of what you want to have again.
 
-MIT licensed — see `LICENSE`.
+MIT licensed — see `LICENSE`. That holds for this project's own files; the copies in `third_party` have their own
+licences, which `third_party/SOURCES.md` names.

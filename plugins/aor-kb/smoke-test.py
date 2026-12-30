@@ -14,15 +14,16 @@ It is the shipped replacement for the development selftests, which stay in the s
 repository and never travel: they are the author's verification instrument, they carry
 machine-specific fixtures, and a plugin install copies whatever sits in the plugin
 directory. So this file is deliberately small and deliberately about YOUR machine -- the
-interpreter, the dependency, the config root, that no variable moves it -- rather than about
-whether the knowledge-base logic is correct. That is what the source suites are for.
+interpreter, the plugin's own copies of its library, the config root, that no variable moves
+it -- rather than about whether the knowledge-base logic is correct. That is what the source
+suites are for.
 
-The seven assertions are specified in this file's own SMOKE-1 to SMOKE-4, SMOKE-6 and SMOKE-7
-markers, plus the Python floor (SMOKE-5), which the item-3 commit explicitly deferred to this
-file rather than to the dependency manifest. Seven, counted from that list.
+The eight checks are specified in this file's own SMOKE-1 to SMOKE-4 and SMOKE-6 to SMOKE-8
+markers, plus the Python floor (SMOKE-5). Eight, counted from that list.
 """
 import argparse
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -86,8 +87,8 @@ check(sys.version_info[:2] >= MIN_PYTHON,
       "SMOKE-5: this interpreter is Python %d.%d or later [running %d.%d from %s]"
       % (MIN_PYTHON + sys.version_info[:2] + (sys.executable,)))
 
-# SMOKE-1 -- both tools start. This is also the dependency check: a missing or broken
-# strictyaml exits 3 here with a message naming what to install, not a traceback.
+# SMOKE-1 -- both tools start. This also shows that the plugin's own copy of its library can be
+# loaded: where it cannot, a tool exits 3 with a message that names the cause, not a traceback.
 _help = {}
 for _name, _tool in (("kb-capture", CAPTURE), ("kb-query", QUERY)):
     _help[_name] = run(_tool, "--help") if _tool.is_file() else None
@@ -97,8 +98,24 @@ check(all(r is not None and r.returncode == 0 for r in _help.values()),
                   for n, r in _help.items()))
 for _name, _r in _help.items():
     if _r is not None and _r.returncode == 3:
-        print("       %s exited 3: the pinned dependency is missing. Install it with:" % _name)
-        print("       %s -m pip install -r %s" % (sys.executable, ROOT / "requirements.txt"))
+        print("       %s exited 3 and said:" % _name)
+        for _line in _r.stderr.splitlines():
+            print("       " + _line)
+
+# SMOKE-8 -- the tools read YAML with the copies inside this plugin, whatever this Python has
+# installed. A child loads them as a tool does and names the file each one came from, written
+# in ASCII, since a folder's name can hold any letter.
+_copies = (ROOT / "third_party").resolve()
+_loaded = run("-c", "import json, sys\n"
+                    "sys.path.insert(0, sys.argv[1])\n"
+                    "import kb_library\n"
+                    "print(json.dumps([sys.modules[name].__file__ for name in ('strictyaml', 'dateutil', 'six')]))\n",
+              TOOLS)
+_from = json.loads(_loaded.stdout) if _loaded.returncode == 0 else []
+_elsewhere = [one for one in _from if _copies not in Path(one).resolve().parents]
+check(len(_from) == 3 and not _elsewhere,
+      "SMOKE-8: strictyaml, dateutil and six are this plugin's own copies, in %s "
+      "[rc=%s from elsewhere=%r]" % (_copies, _loaded.returncode, _elsewhere))
 
 # SMOKE-6 -- every skill this plugin ships actually arrived. A packaging step that dropped a
 # skill folder produces an install that loads, reports enabled, and is missing a whole entry
@@ -175,18 +192,17 @@ with TemporaryDirectory() as _tmp:
     # then imports kb_boundary. Two endings pass: the import stops the tool with the line that
     # says the settings folder could not be found (exit 2), or it finds a folder that does not
     # lie under the made-up one. Every other ending fails the check: a child that died for
-    # another reason has shown nothing. The child imports the dependency BEFORE it changes a
-    # variable, because Python finds a user's own packages through two of them; changed first,
-    # the dependency might not be found, and a check that took any refusal would pass.
+    # another reason has shown nothing. The child loads the library BEFORE it changes a
+    # variable, so that a fault there is not taken for an answer about the settings folder.
     _made_up = (_tmp / "made-up-home").resolve()
     _made_up.mkdir()
     _probe = (
         "import os, sys\n"
-        "import strictyaml\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import kb_library\n"
         "for name in ('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'HOME', 'XDG_CONFIG_HOME',\n"
         "             'XDG_DATA_HOME'):\n"
         "    os.environ[name] = sys.argv[2]\n"
-        "sys.path.insert(0, sys.argv[1])\n"
         "import kb_boundary\n"
         "print(kb_boundary.CONFIG_ROOT)\n")
     _moved = run("-c", _probe, TOOLS, _made_up)
