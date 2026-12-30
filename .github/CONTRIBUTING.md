@@ -80,15 +80,16 @@ Read step 4 before you run it.
 ## Platform
 
 `aor-kb` is for Windows; on macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 it is checked
-by automated tests only, and other Linux is not tried. `aor-comm` copies on Windows and macOS, and
-on Linux it leaves an HTML file. The gate and its helpers run on Windows and Linux x64 and throw
-elsewhere, so a macOS contributor can edit and read but cannot run the gate locally. CI runs the
-gate's fixture suite on Windows and Linux. On a push to a branch named `cross-platform/**`, and not
-on `main` or for a pull request, CI also runs the plugin checks on Windows, Ubuntu and macOS. On all
-three they expect both plugins' smoke tests to pass. A green job on any system, Windows included, is
-no proof that a plugin works: what it checks is the smoke tests and the other tests in
-`scripts/tests/`, for `aor-kb` those of its safeguards. `aor-kb` 0.2.0 went out before any person
-had used it on macOS or Linux. Once a week, from `main`, CI runs `known_faults.py`.
+by automated tests only, and any other macOS and any other Linux is not tried.
+
+`aor-comm` copies on Windows and macOS, and on Linux it leaves an HTML file. The gate and its
+helpers run on Windows and Linux x64 and throw elsewhere, so a macOS contributor can edit and read
+but cannot run the gate locally. CI runs the gate's fixture suite on Windows and Linux. On a push to
+a branch named `cross-platform/**`, and not on `main` or for a pull request, CI also runs the plugin
+checks on Windows, Ubuntu and macOS. On all three they expect both plugins' smoke tests to pass. A
+green job on any system, Windows included, is no proof that a plugin works: it checks the two smoke
+tests, what `aor-comm`'s tool does on each system, and for `aor-kb` the files that it writes and its
+safeguards. Once a week, from `main`, CI runs `known_faults.py` and its tests.
 
 ## Licence
 

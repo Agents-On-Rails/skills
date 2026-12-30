@@ -15,7 +15,7 @@ The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
 | `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste confirmed in the Teams app on macOS 26); on Linux it leaves an HTML file |
-| `aor-kb` | 0.2.0 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — a check that the tools start, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only; other Linux not tried. Python 3.9 or later and `git`, both on PATH |
+| `aor-kb` | 0.2.0 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — a check that the tools start, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only; any other macOS and any other Linux not tried. Python 3.9 or later and `git`, both on PATH |
 
 ## Before you install
 
@@ -59,8 +59,9 @@ clipboard.
 only, `kb-query --as-of` can, on every system, leave claims out or stop with an error; it deletes nothing. And
 when a commit is refused in the middle of a rebase, the tool prints no steps in some rare states, and names the
 part of the plugin's README that has them. That README lists the others under
-[Known limits](plugins/aor-kb/README.md#known-limits), and says
-[how to take the plugin out](plugins/aor-kb/README.md#how-to-take-it-out).
+[Known limits](plugins/aor-kb/README.md#known-limits). For Claude Code it also says
+[how to take the plugin out](plugins/aor-kb/README.md#how-to-take-it-out); for Copilot CLI that was not tried
+here.
 
 **An unpinned install follows this repository.** On the channels that do not pin — Copilot CLI,
 which tracks the tip of `main`, and `gh skill` or `npx skills` without a pin — the next update runs
@@ -78,16 +79,16 @@ from the maintainer". If you need that, review the diff yourself.
 
 **Which systems.** `aor-kb` is for Windows. On macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04
 it is checked by automated tests only: nobody has used this version by hand there, so the first who does
-may meet something that nobody has seen. Other Linux: not tried. `aor-kb` asks the system, never an
-environment variable, where its settings folder is. On a system that is none of Windows, macOS and Linux
-`aor-kb-capture`, and any query that names an instance, stop with exit status 4. (A query that names no
-instance never asks for that folder, so it does not stop there; that is an accident of where the check
-sits, not a supported configuration.) `aor-comm` copies on Windows, where a paste into Teams is
-confirmed, and on macOS, where a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an
-HTML file to copy from by hand, and that way into Teams has not been tried. The publish-safety gate and
-its helpers in `scripts/` run on Windows and Linux and throw on anything else; the plugin checks in
-`scripts/tests/` also start on macOS. They expect both plugins' smoke tests to pass on Windows, Ubuntu
-and macOS.
+may meet something that nobody has seen. Any other macOS and any other Linux: not tried. `aor-kb` asks
+the system, never an environment variable, where its settings folder is.
+On a system that is none of Windows, macOS and Linux `aor-kb-capture`, and any query that names an
+instance, stop with exit status 4. (A query that names no instance never asks for that folder, so it
+does not stop there; that is an accident of where the check sits, not a supported configuration.)
+`aor-comm` copies on Windows, where a paste into Teams is confirmed, and on macOS, where a paste is
+confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand, and that
+way into Teams has not been tried. The publish-safety gate and its helpers in `scripts/` run on Windows
+and Linux and throw on anything else; the plugin checks in `scripts/tests/` also start on macOS. They
+expect both plugins' smoke tests to pass on Windows, Ubuntu and macOS.
 
 ## Install
 
@@ -165,14 +166,18 @@ Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/ski
   `claude plugin marketplace add Agents-On-Rails/skills@aor-comm--v0.1.5`, then
   `claude plugin install aor-comm@aor`. A marketplace pins to a branch or a tag, never to a commit.
   On macOS pin `aor-comm` to 0.1.5 or later: earlier versions do not work there. On macOS and Linux pin
-  `aor-kb` to 0.2.0 or later (`aor-kb--v0.2.0`): earlier versions are for Windows alone.
+  `aor-kb` to 0.2.0 or later: earlier versions are for Windows alone. **One tag serves both plugins**,
+  because both come from the one marketplace `aor`, and adding that a second time at another tag is
+  refused. So for `aor-kb` on macOS or Linux add it at `aor-kb--v0.2.0`, which has `aor-comm` 0.1.5 as
+  well; at the tag in the example above, `aor-kb` is 0.1.9.
 - **Confirm it worked** — restart, then `claude plugin list`. You should see `aor-comm@aor` with
   status `✔ enabled` and the version you expect. A running session keeps resolving the copy it
   started with, so the restart is not optional and `plugin list` in a new terminal says nothing
   about a session already open.
   ⚠ **`✔ enabled` means loaded, not working.** For `aor-kb` it will say `✔ enabled` even when no
-  Python is found, or only one that is too old. The only check that covers that is to run the skill —
-  invoke `/aor-kb:aor-kb-query` once and see it answer.
+  Python is found, or only one that is too old. The only check that covers that is to run the tools:
+  `/aor-kb:aor-kb-setup personal`, or `work`, from inside the clone of your knowledge base starts them
+  in its first step, before it writes anything.
 
 ### GitHub Copilot CLI
 
@@ -204,6 +209,14 @@ copilot plugin install aor-kb@aor
   ⚠ **Being listed means loaded, not working.** As on Claude Code, an `aor-kb` that finds no Python,
   or only one that is too old, lists normally. Ask Copilot to do something the skill covers and see it
   answer.
+
+### The next step for `aor-kb`
+
+Once it is installed, on either of the two channels above, `aor-kb` has nothing to read or to write yet.
+Create a git repository for your knowledge base on GitHub, clone it, and start the agent in the clone.
+In Claude Code call `/aor-kb:aor-kb-setup personal`, or `work`; in Copilot CLI ask for the knowledge
+base to be set up, and say which of the two it is. The plugin's README goes on from there under
+[First run](plugins/aor-kb/README.md#first-run).
 
 ### gh skill
 
@@ -332,9 +345,9 @@ its channel. None of these plugins is close to 1.0.
   `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
   the Python that comes with macOS. All three run only on a push to a branch named
   `cross-platform/**`, so never on `main`. The first two expect both plugins' smoke tests to pass on
-  every machine they name. A green job on any system, Windows included, says that nothing moved, not that
-  a plugin works: what it checks is the smoke tests and the other tests named above, for `aor-kb` those
-  of its safeguards. `aor-kb` 0.2.0 went out before any person had used it on macOS or Linux.
+  every machine they name. A green job on any system, Windows included, says that nothing moved, not
+  that a plugin works. It checks the two smoke tests, what `aor-comm`'s tool does on each system, and
+  for `aor-kb` the files that it writes and its safeguards.
 - `.github/workflows/known-faults.yml` runs `scripts/known_faults.py` once a week from `main`. It is red
   when a fault is known in one of the copies in `aor-kb`, and also when the database could not be asked.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution

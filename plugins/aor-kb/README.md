@@ -13,12 +13,16 @@ never authority — only `- [kind] … {…}` list items are claims.
 ## Requirements
 
 - **Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests
-  only.** Those tests are the plugin's smoke test and the tests of its safeguards. Nobody has used this
-  version by hand on macOS or Linux, so the first who does may meet something that nobody has seen.
-  Other Linux: not tried. The tools ask the system, never an environment variable, where their settings
-  folder is: Windows through its own API and the process token, macOS and Linux through the system's list
-  of accounts. The check that refuses to register a link in the place of the folder it leads to sees a
-  junction or a symbolic link on Windows, and a symbolic link elsewhere.
+  only.** Those tests are the plugin's smoke test, the tests of the files that it writes and the tests
+  of its safeguards. They run with Python 3.9, 3.10, 3.11, 3.12 and 3.15 on Windows and macOS, with 3.9
+  alone on Ubuntu 24.04, and with 3.10, 3.11, 3.12 and 3.15 on Ubuntu 26.04. These Pythons are installed
+  for the tests. With the one that a system brings, only the tests of the files are run, and on macOS 15
+  alone. Nobody has used this version by hand on macOS or Linux, so the first who does may meet
+  something that nobody has seen. Any other macOS and any other Linux: not tried. The tools ask the
+  system, never an environment variable, where their settings folder is: Windows through its own API and
+  the process token, macOS and Linux through the system's list of accounts. The check that refuses to
+  register a link in the place of the folder it leads to sees a junction or a symbolic link on Windows,
+  and a symbolic link elsewhere.
 - **Python 3.9 or later**, on `PATH`. The skills look for `python3` and then `python` on macOS and
   Linux, and for `python` and then `py -3` on Windows, and take the first that is 3.9 or later. In the
   commands on this page, `python` stands for that name.
@@ -39,10 +43,20 @@ never authority — only `- [kind] … {…}` list items are claims.
 
 ## First run
 
-**The short path: run `/aor-kb:aor-kb-setup` from inside a clone of your KB repository.** It does
-everything below — checks that the tools start, creates the config root, writes this machine's manifest
-entry, and scaffolds the repo if it is empty — and stops before committing anything, so you review
-the diff yourself. Run it once per KB.
+Two things that the rest of this page takes for granted:
+
+- **`<plugin-root>`** is the folder in which the plugin lies. In Claude Code `claude plugin list --json`
+  prints it as `installPath` in the entry `aor-kb@aor`; its last part is the version, so an update
+  brings another folder. Where Copilot CLI puts it was not looked up here. The skills find it by
+  themselves.
+- **`kb-lint`, `kb-query` and `kb-capture`** are no commands that a shell knows. They stand for
+  `python -E -B <plugin-root>/tools/kb_lint.py`, and so with `kb_query.py` and `kb_capture.py`.
+
+**The short path: run `/aor-kb:aor-kb-setup personal`, or `/aor-kb:aor-kb-setup work`, from inside a
+clone of your KB repository.** In Copilot CLI ask for it in words, and say which of the two it is. It
+does steps 2 to 5 below — checks that the tools start, creates the config root, writes this machine's
+manifest entry, and scaffolds the repo if it is empty — and stops before committing anything, so you
+review the diff yourself and then go on with step 6. Run it once per KB.
 
 The long path, if you would rather do it by hand:
 
@@ -68,7 +82,8 @@ knowledge base of yours on this machine:
 | macOS | `~/Library/Application Support/aor-kb` |
 | Linux | `~/.local/share/aor-kb` |
 
-`~` is the home folder that the system's list of accounts has for you, whatever `HOME` says.
+`~` is the home folder that the system's list of accounts has for you, whatever `HOME` says. The path on
+macOS has a blank in it: a shell there takes it as `~/"Library/Application Support/aor-kb"`.
 
 **3. Point an instance at your clone.** Edit `instances.yml` — `root`, `remote_owner` and `identity`
 for `work`, `personal`, or both. **Those two names are the only writable ones:** any other name is
@@ -94,6 +109,24 @@ Exit 0 is a pass — `served 0 of 0 claims` on a new KB means the whole destinat
 policy, and it will refuse from a folder that has not yet chosen a KB — which is every folder on a
 fresh install, including your clone. That refusal is the workspace binding working, not a broken
 setup.
+
+**6. Commit the three files,** in the folder that holds `.kb-lint.yml`, and push them as you push anything else:
+
+```
+git add ".kb-lint.yml" "kb/index.md" ".gitignore"
+git commit -m "kb: start"
+```
+
+A capture commits its topic file, the index and the files that it linked, and never the other two. A
+clone that has no `.kb-lint.yml` with its `instance:` fails closed.
+
+**7. Say which knowledge base a folder feeds.** A capture is bound to the folder that you call it from.
+The capture skill asks once for each folder, at the first capture there. To say it beforehand, call this
+from that folder, with `work`, `personal` or `both`:
+
+```
+python <plugin-root>/tools/kb_capture.py register-workspace --choice personal --operator-confirm
+```
 
 The config root lives outside this plugin directory, because a package manager owns and replaces
 the plugin directory on every version bump. There is no environment variable to relocate it: one
@@ -127,8 +160,7 @@ A claim in a file past its `evidence.review` date carries no flag and is still s
 
 ## Names of topic files
 
-`kb-lint` and `kb-query` stand here for the plugin's `kb_lint.py` and `kb_query.py`, as the next section writes
-them out.
+`kb-lint` and `kb-query` stand here for the plugin's `kb_lint.py` and `kb_query.py`, as "First run" writes them out.
 
 - **Names that differ only in capitals, or in how an accent is written, are one topic.** A capture typed
   `Topic/Claim` goes into `kb/topic/claim.md` if that is there, and `kb-query --topic` finds it under either
@@ -151,10 +183,14 @@ them out.
   Nothing is deleted or renamed for you, and the exit status does not change. A capture whose topic fits both
   and is exactly neither exits 2 and writes nothing.
 - **After you rename a folder in capitals only, let git have the new name too**, in two steps:
-  `git mv kb/topic kb/other`, then `git mv kb/other kb/Topic`, and commit. A capture prints the name git has
-  for a file it knows, so capturing into such a file works before that, for a folder in the claims folder and for
-  the claims folder itself. A new topic in a renamed folder does not: the commit of it ends in git's error
-  `did not match any file(s) known to git`.
+  `git mv kb/topic kb/other`, then `git mv kb/other kb/Topic`, and commit. Where the disk takes other capitals for the
+  same name, as a rule on Windows and commonly on a Mac, a capture prints the name git has for a file it knows, so
+  capturing into such a file works before that, for a folder in the claims folder and for the claims folder itself. A
+  new topic in a renamed folder does not: the commit of it ends in git's error `did not match any file(s) known to git`.
+  Elsewhere, as on Ubuntu, a folder that was renamed on the disk alone is a new one for git, which still has the old
+  one, and a commit of a capture there can hold each claim twice. `git mv` does not find the old name then. Before you
+  capture, call `git add "kb/Topic"` and `git rm -r --cached "kb/topic"`, and commit both together. Where it is the
+  claims folder itself, `kb_path` comes first: see "Known limits".
 - **A file name that is not UTF-8** comes from an old system and cannot be typed on Windows. `check` and `fix`
   under `--changed --hook` refuse a commit that holds such a topic file at exit 2, and print the line that takes
   what is staged of it out of the commit: a new file is then not in it, and of a file that the last commit holds,
@@ -243,8 +279,8 @@ Then review and commit every file the fix prints after `wrote:`. If the fix exit
 still made its other repairs: commit the files it printed, correct by hand each claim it names as gating
 (the refused shapes below say how), commit those edits, and run it again. Repeat until it exits 0.
 
-From here on, `kb-lint` and `kb-query` are short for `python -E -B <plugin-root>/tools/kb_lint.py` and
-`python -E -B <plugin-root>/tools/kb_query.py`.
+Below, as on the whole page, `kb-lint` and `kb-query` are short for
+`python -E -B <plugin-root>/tools/kb_lint.py` and `python -E -B <plugin-root>/tools/kb_query.py`.
 
 What changes:
 
@@ -351,9 +387,9 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   staged; with your own paths alone the commit is refused again. Such a commit takes your file as it is on the disk, not
   as it is staged, and puts that text in the place of the staged one. So look at
   `git --literal-pathspecs diff -- "<your file>"` first: it prints nothing where the two are the same. If the staged text
-  has something that the disk does not have, keep a copy of it: "One file under two names" has the line. That works for a
-  file behind a linked folder. Where something stands at the file's own place it does not, and the other work goes into
-  this commit.
+  has something that the disk does not have, keep a copy of it: "One file under two names" has the line. The commit by paths
+  works for a file behind a linked folder. Where something stands at the file's own place it does not, and the other work
+  goes into this commit.
   **A link to a single file of your own that was committed earlier** counts there as a text without claims, whatever the
   file holds. So where claims are reached through such a link only, because their file lies beside the claims folder,
   the same two things hold:
@@ -391,67 +427,112 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
 ## Known limits
 
 On macOS and Linux this version is checked by automated tests only: "Requirements" says which systems and tests. Beyond
-that, this is what it does not do right, or not everywhere. None of the points below takes a claim away: it is still on
-the disk or in git. The lines are called in the folder that holds `.kb-lint.yml`.
+that, this is what it does not do right, or not everywhere. Only the point on two sessions is about a claim that can be
+lost; in all others it is still on the disk or in git. The lines are called in the folder that holds `.kb-lint.yml`.
 
 - **After names were changed in capitals or accents only**, on every system, `kb-query --as-of` can leave claims out or
   stop with an error. It deletes nothing, and says on standard error what it did not read, or which two names stopped it.
 - **In rare states of a rebase** a refused commit gets no steps from the tool. It names the part "A commit refused in the
   middle of a merge" below, which has them.
-- **`kb_path` gives the claims folder by another name than the disk lists**, most easily by a short name of Windows such
-  as `KNOWLE~1` (other capitals do no harm). Then `kb-query --as-of` can end in a traceback (`FileNotFoundError`), the
-  commit check can say "nothing to lint" and pass though claims are staged, and `kb-lint fix .` can print a name that git
-  does not have: staged by it, git holds the file twice. So write the folder's name in `kb_path` as the disk lists it.
-  **If git has the short name** (`git -c core.quotePath=false ls-files` shows it), **give git the listed one in the same
-  commit:** with the config alone changed, the check says "nothing to lint" and passes whatever is staged under the short
-  one. First commit what is open in that folder. Then change `kb_path`, stage `.kb-lint.yml`, and call
-  `git add "<listed name>"` and `git rm -r --cached "<short name>"`. For a date before that commit `--as-of` exits 2,
-  since git had no folder of the new name then: the next point says how to read it.
-- **Where git holds the claims folder under two such names**, `kb-query --as-of` reads one of them and does not name the
-  other. `git rev-list -1 --before=<date> HEAD` prints the commit of a date,
-  `git -c core.quotePath=false ls-tree -r --name-only <commit>` its files, and `git show "<commit>:./<file>"` the text of
-  one.
+- **`kb_path` gives the claims folder in other capitals than the folder has.** Where the disk takes these for the same
+  name, as a rule on Windows and commonly on a Mac, they do no harm. Elsewhere, as on Ubuntu, `kb_path` has to be letter
+  for letter the name of the folder. Else a plain query and `kb-lint check` stop with `no such path`, but **a capture
+  makes a second folder by the name in `kb_path` and writes there**, at exit 0, and from then on the claims in the first
+  folder are not read any more. So look at `kb_path` before the first capture there. To mend it, bring the claims of the
+  second folder into the first, each with the id that it has, take the second folder out, and put `kb_path` right, all
+  in one commit.
+- **`kb_path` gives the claims folder by a short name of Windows**, such as `KNOWLE~1`. Then `kb-query --as-of` can end
+  in a traceback (`FileNotFoundError`), the commit check can say "nothing to lint" and pass though claims are staged,
+  and `kb-lint fix .` can print a name that git does not have: staged by it, git holds the file twice. So write the
+  folder's name in `kb_path` as the disk lists it. **If git has the short name** (`git -c core.quotePath=false ls-files`
+  shows it), **give git the listed one in the same commit:** with the config alone changed, the check says "nothing to
+  lint" and passes whatever is staged under the short one. If that list shows the listed name as well, each of the two
+  can have claims that the other lacks, and the last line below takes those of the short one out: first go by "One file
+  under two names". First commit what is open in that folder. Then change `kb_path`, stage `.kb-lint.yml`, and call
+  `git add "<listed name>"` and `git rm -r --cached "<short name>"`. Where git had the short name alone, `--as-of` exits
+  2 for a date before that commit, since git had no folder of the new name then: the next point says how to read it.
+- **Where git holds the claims folder under a short name and the listed one**, `kb-query --as-of` reads one of them and
+  does not name the other. `git rev-list -1 --before=<date> HEAD` prints the commit of a date,
+  `git -c core.quotePath=false ls-tree -r --name-only <commit>` its files, and `git show "<commit>:./<file>"` the text
+  of one.
 - **Where git holds a file under two names that differ in capitals or accents, and the disk lists a third**, a capture
   prints the disk's name, which git does not have. `git add` of it stages nothing, without a word, and the commit ends in
   `did not match any file(s) known to git`. The claim is on the disk. "One file under two names" says what to do before
   you bring the names together.
-- **With Python 3.9 on Windows, a linked folder in the claims folder that leads nowhere** ends `kb-lint check` and `fix`
-  and a query in a traceback (`FileNotFoundError`), `fix` before it has written anything. Mend the link or take it away,
-  and call them again. With 3.12 and 3.15 it does not happen; no other version was tried.
-- **In a sparse checkout** `git add` can refuse a file that the fix names, because it lies outside the sparse checkout.
-  Nothing is lost: `git --literal-pathspecs add --sparse -- "<file>"` stages it.
-- **A staged link that is called `log.md`, or `index.md` in a subfolder**, passes the commit check unnamed where the disk
-  holds it as an ordinary file. `git ls-files -s` shows it by the number `120000`, and
-  `git --literal-pathspecs rm --cached -- "<file>"` takes it out of git.
-- **`kb-lint check --changed` without `--hook`** says "nothing to lint" of a staged file that the disk does not have under
-  git's name, such as one whose name is not UTF-8. With `--hook` it looks at the file.
-- **A topic file whose text is not UTF-8** ends every plain `kb-lint check` and `fix` and every query in a traceback
-  (`UnicodeDecodeError`) that does not name the file, and where it is staged the check under `--changed --hook` too. This
-  names it, with your claims folder in the place of `kb`:
+- **With Python 3.9 on Windows, a linked folder in the claims folder that leads nowhere** ends `kb-lint check` and
+  `fix`, a query, a capture and a `reconfirm` in a traceback (`FileNotFoundError`), each before it has written anything:
+  no claim was saved. Mend the link or take it away, and call them again. With 3.12 and 3.15 it does not happen; no
+  other version was tried.
+- **In a sparse checkout** the tools see only what is checked out, and do not say that files are missing. A plain query
+  serves the claims of these files alone, a capture leaves the other topics out of `kb/index.md`, and a claim that
+  supersedes one outside is refused with `not found in corpus`, though the id exists: do not drop the link for that.
+  Have the claims folder checked out whole: `git sparse-checkout add "<claims folder>"`, or
+  `git sparse-checkout disable` where that does not bring all of it. If `git add` refuses a file that the fix names,
+  because it lies outside the sparse checkout, nothing is lost: `git --literal-pathspecs add --sparse -- "<file>"`
+  stages it.
+- **A staged link that is called `log.md`, or `index.md` in a subfolder**, passes the commit check unnamed where the
+  disk holds it as an ordinary file. `git ls-files -s` shows it by the number `120000`, and
+  `git --literal-pathspecs reset -- "<file>"` leaves it out of the commit. Only where the last commit holds the link
+  already, which `git ls-tree -r HEAD` shows by the same number, does it take
+  `git --literal-pathspecs rm --cached -- "<file>"` and a commit to have it out of git.
+- **`kb-lint check --changed` without `--hook`** says "nothing to lint" of a staged file that the disk does not have
+  under git's name, such as one whose name is not UTF-8. With `--hook` it looks at the file, or refuses the commit for
+  its name.
+- **A topic file whose text is not UTF-8** ends every plain `kb-lint check` and `fix`, every query, every capture and
+  every `reconfirm` in a traceback (`UnicodeDecodeError`) that does not name the file. A capture that ends so has
+  written nothing: no claim was saved. `check` and `fix` under `--changed --hook` end so as well once any topic file is
+  staged, also when the faulty one was committed earlier. This names it, with your claims folder in the place of `kb`:
 
   ```
-  python -c "import pathlib; [print(f) for f in pathlib.Path('kb').rglob('*.md') if f.read_bytes().decode('utf-8', 'ignore').encode('utf-8') != f.read_bytes()]"
+  python -c "import pathlib; [print(f) for f in pathlib.Path('kb').rglob('*') if f.name.lower().endswith('.md') and f.is_file() and f.read_bytes().decode('utf-8', 'ignore').encode('utf-8') != f.read_bytes()]"
   ```
 
-  Save that file as UTF-8. `--as-of` ends so for a date at which git held such a file: ask for another date, or read
-  single files as above.
+  First have a copy of that file outside the repository. Open it in the encoding that it was written in, save it as
+  UTF-8, and then look at its letters. An editor that opens it as UTF-8 puts a sign in the place of each letter that it
+  cannot read; once that is saved the letters are gone, and the line above names the file no more. `--as-of` ends in the
+  same traceback for a date at which git held such a file: ask for another date, or read single files with the lines
+  above that begin with `git show`.
 - **Names that differ only in how an accent is written** are printed with the accents written out, such as `caf\xe9.md`,
-  so that you can tell them apart. Git does not know a name by that. `git -c core.quotePath=false ls-files -s` lists each
-  with an id before it, and `git show <id>` prints the text that is staged; `git -c core.quotePath=false ls-tree -r HEAD`
-  does the same for the last commit.
+  in the two messages that send you to "One file under two names", so that you can tell them apart; other messages can
+  print the two alike. Git does not know a name by that. `git -c core.quotePath=false ls-files -s` lists each with an id
+  before it, and `git show <id>` prints the text that is staged; `git -c core.quotePath=false ls-tree -r HEAD` does the
+  same for the last commit.
+- **Two sessions that write into one topic file at the same time.** A `reconfirm` writes the whole file from the text
+  that it read at its start, and does not look again; a capture does the same within a much shorter time. A claim that
+  another session wrote in between is then gone from the disk and was never in git, though that session was told
+  `wrote`. So do not capture or reconfirm into one topic from two sessions at once.
+- **The list of work folders, `work-paths.txt`, does not tell you of a line that protects nothing.** A line that begins
+  with `#` is a comment, also where a folder stands in it. A folder that is not there, by a slip or a later renaming,
+  blocks nothing, and on Windows neither does a line with a tab or most other control characters in it. The folder that
+  you meant is then open to personal saves, as far as this list goes. So do not write the lines by hand:
+  `python <plugin-root>/tools/kb_capture.py register-work-path --path "<folder>" --operator-confirm` refuses a folder
+  that is not there. Call it for each folder, and again after you rename one; a folder may stand in the list twice.
+- **A claim that only a claim in a left-out file supersedes** is served as current. A link that takes a file out of the
+  knowledge base has the tools leave the file out; the check and a query say at most that it was `NOT READ`, and nothing
+  of the older claim. Have the newer claim in the claims folder itself: `kb-lint fix` then writes the link back, and the
+  older one is retired.
+- **Two claims that supersede the same older one, which has no `superseded-by`:** a plain query serves the older one as
+  current and leaves both newer ones out. `kb-lint check` names the two. Keep the link of one of them, let the other one
+  supersede that claim, and call `kb-lint fix`.
 
 ## How to take it out
 
-These lines are for Claude Code.
+These lines are for Claude Code, and were tried with 2.1.358. How Copilot CLI takes a plugin out was not tried here: see
+its own help. Point 3 is about what this plugin leaves, and holds there too.
 
 1. **First take out a commit hook of your own that calls these tools**, in each knowledge base, or point it elsewhere. A
    hook that names the plugin's folder still works right after the plugin is uninstalled, because Claude Code only marks
-   that folder then and clears it away later. Once the folder is gone, the hook stops every commit.
+   that folder then. It is said to clear it away later, which was not seen here. Once the folder is gone, the hook stops
+   every commit.
 2. `claude plugin disable aor-kb@aor` switches the plugin off and leaves it installed; `claude plugin enable aor-kb@aor`
    switches it on again. `claude plugin uninstall aor-kb@aor` takes it out.
-3. **What stays where it is:** your knowledge base, with its history, and the settings folder that `init` made ("First run",
-   step 2, says where it is). Nothing in this plugin deletes either. Delete the settings folder by hand if you do not
-   want it any more.
+3. **What stays where it is:** your knowledge base, with its history, and the settings folder that `init` made ("First
+   run", step 2, says where it is). Nothing in this plugin deletes either. The settings folder holds `instances.yml`,
+   which says where your knowledge bases are, `workspaces.jsonl`, the choice made for each folder, and `work-paths.txt`,
+   the list of work folders from which a personal save is refused. All copies of the plugin that you have share it, one
+   under Copilot CLI too. So delete it by hand only if no copy uses it any more, and keep a copy of `work-paths.txt`:
+   after a new install you are asked for the choice of each folder again, but that list is empty, and those folders are
+   not refused any more.
 
 `claude plugin marketplace remove aor` takes out every plugin that you have from this marketplace, not this one alone.
 
@@ -513,16 +594,17 @@ always say so.
    ```
 
    Git and the disk then hold there what git makes of it by itself, and everything else that you resolved or staged
-   stays. What any other command has brought to `<place>` is dropped. If it was `git merge --squash`, a `--no-commit` or
-   `git stash pop`, call it once more when the merge, the cherry-pick, the revert or the rebase has ended, and not before
-   (for `git stash pop`: `git stash apply` with the id that git printed when it dropped the stash). A conflict that you
-   had settled for it can come back then, and is to be settled again. Do not call `git checkout <branch> -- <file>`
-   again: it writes the whole file over what came into it since, and names no conflict.
+   stays. What any other command has brought to `<place>` is dropped. If it was `git merge --squash`, a `--no-commit`
+   or `git stash pop`, call it once more when the merge, the cherry-pick, the revert or the rebase has ended, and not
+   before (for `git stash pop`: `git stash apply` with the id that git printed when it dropped the stash, or with
+   `"stash@{0}"`, in quotes, where git kept it: `git stash list` shows the entries). A conflict that you had settled
+   for it can come back then, and is to be settled again. Do not call `git checkout <branch> -- <file>` again: it
+   writes the whole file over what came into it since, and names no conflict.
    `git restore --source=<branch> --staged --worktree -- <file>` writes it over in the same way. Once the merge, the
    cherry-pick, the revert or the rebase has ended, take what you want of it by hand, from
-   `git show "<branch>:./<file>"`. If the second line answers that a name did not match any file known to git, look at
-   the name in that answer. If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a shell
-   has changed it, and neither line has done its work: call both again, with the name in other quotes.
+   `git show "<branch>:./<file>"`. If the second line answers that a name did not match any file known to git, look
+   at the name in that answer. If it is the whole name of `<place>`, git has nothing there: go on. If it is not, a
+   shell has changed it, and neither line has done its work: call both again, with the name in other quotes.
 
    For a file that you moved back in step 2, call the first line alone, with its old name in the place of `<place>`.
    Git then holds what it makes of that file, and the disk keeps your text as it is. Stage that only if it has the
@@ -561,16 +643,17 @@ What else to know:
   that file out of the way. The newer kind of rebase takes the commit up again: take the link away and call the plain
   reset of the point above. `git rebase --apply` does not take it up again, and would leave it out or commit the part at
   `<place>` alone: there begin again as the last point says, with `git rebase --abort`, whatever the message prints.
-- **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line
-  of that message drops what they brought to `<place>`. This point is for a commit of its own, and not for the middle of a
+- **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line of
+  that message drops what they brought to `<place>`. This point is for a commit of its own, and not for the middle of a
   merge, a cherry-pick, a revert or a rebase whose conflict is still open, where these lines would take out what step 5
-  brought: there step 5 says how to have it again. For a commit of its own, call these before you commit, once the
-  link is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,
+  brought: there step 5 says how to have it again. For a commit of its own, call these before you commit, once the link
+  is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,
   `git merge-tree --write-tree --merge-base=<commit>~1 HEAD <commit>`. For a stash the same line, with the id that git
-  printed when it dropped the stash. Then the two lines of step 5. Steps 4 and 6 hold here too: keep a copy of what you
-  settled by hand and of a folder that you have put back in its place, since these lines write over both, and look at the
-  lines that begin with `CONFLICT` before you commit. Each brings in one of them; after more than one, settle the rest by
-  hand.
+  printed when it dropped the stash. A stash that git kept is `stash@{0}`, or the entry that `git stash list` shows, and
+  needs quotes: `git merge-tree --write-tree "--merge-base=stash@{0}~1" HEAD "stash@{0}"`. Then the two lines of step 5.
+  Steps 4 and 6 hold here too: keep a copy of what you settled by hand and of a folder that you have put back in its
+  place, since these lines write over both, and look at the lines that begin with `CONFLICT` before you commit. Each
+  brings in one of them; after more than one, settle the rest by hand.
 - **After more than one `git revert --no-commit`** git keeps the name of the last one only, and the lines of step 5 drop
   what the others did at `<place>`: call those once more when this is committed.
 - **The line needs git 2.38 or later** for a merge, and 2.40 or later for the other three. It makes the merge as git does

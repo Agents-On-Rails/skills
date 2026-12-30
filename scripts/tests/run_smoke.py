@@ -11,8 +11,7 @@ The smoke test is run as it stands in the tree that is checked, unchanged, with
 
 Exit 0 means that four things are equal to the set: which checks failed, which passed, which never
 ran, and how the smoke test ended (its exit status and its GREEN or RED line). It does not mean that
-the plugin works on this machine. Both smoke tests are expected to pass on every machine that has a set;
-aor-kb 0.2.0 went out before any person had used it on macOS or Linux.
+the plugin works on this machine. Both smoke tests are expected to pass on every machine that has a set.
 
 Standard library only, for Python 3.9 and later. It installs nothing and writes nothing.
 """

@@ -4,7 +4,7 @@ description: Search your evidence-graded knowledge base (personal or work) and g
 allowed-tools: Bash, AskUserQuestion
 argument-hint: "[personal|work] [what you're looking for] | help"
 license: MIT
-compatibility: "Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only: nobody has used this version by hand there. Other Linux: not tried. Needs Python 3.9 or later on PATH."
+compatibility: "Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only: nobody has used this version by hand there. Any other macOS and any other Linux: not tried. Needs Python 3.9 or later on PATH."
 ---
 
 # /aor-kb-query — search the evidence-graded KB

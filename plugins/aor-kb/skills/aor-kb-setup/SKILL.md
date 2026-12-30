@@ -4,7 +4,7 @@ description: Wire this machine up to a knowledge base you have already cloned - 
 allowed-tools: Bash, Read, Edit, Write, AskUserQuestion
 argument-hint: "<work|personal>  |  help"
 license: MIT
-compatibility: "Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only: nobody has used this version by hand there. Other Linux: not tried. Needs Python 3.9 or later on PATH."
+compatibility: "Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only: nobody has used this version by hand there. Any other macOS and any other Linux: not tried. Needs Python 3.9 or later on PATH."
 ---
 
 # /aor-kb-setup — wire this machine to a KB you have already cloned
