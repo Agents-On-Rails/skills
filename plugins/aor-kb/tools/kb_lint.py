@@ -105,14 +105,19 @@ def shown(name):
                    for ch in raw.decode("utf-8", "backslashreplace"))
 
 
-def told_apart(names):
-    """Names that differ in their spelling only, as one text in which a reader can tell them apart: two that
-    look the same on the screen have their accents written out."""
+def each_told_apart(names):
+    """Names that differ in their spelling only, each as a text by which a reader can tell it from the others: where two
+    look the same on the screen, all have their accents written out."""
     if len({unicodedata.normalize("NFC", name) for name in names}) < len(names):
-        return " and ".join(name.encode("ascii", "backslashreplace").decode("ascii") for name in names)
-    return " and ".join(shown(name) for name in names)
+        return [name.encode("ascii", "backslashreplace").decode("ascii") for name in names]
+    return [shown(name) for name in names]
 
 
+def told_apart(names):
+    return " and ".join(each_told_apart(names))
+
+
+TWO_NAMES_PART = '"One file under two names"'
 _ALIKE, _ALIKE_SAID = {}, set()     # names that differ in their spelling only: found in this run, and named
 
 
@@ -130,13 +135,17 @@ def note_alike(names):
 
 
 def say_alike():
-    """Name each of them once a run on stderr, also under --quiet, and ask for them to be merged. The exit
-    status does not change, and nothing is deleted or renamed."""
+    """Name each of them once a run on stderr, also under --quiet, and ask for them to be merged, after a copy of each
+    text is made: where the disk takes the two names as one, whoever reads this sees one file and one text, and taking
+    the other name out of git for a merge would lose the claims of the text that is not on the disk. The exit status does
+    not change, and nothing is deleted or renamed."""
     for names in sorted(set(_ALIKE) - _ALIKE_SAID):
         _ALIKE_SAID.add(names)
         print(f"kb-lint: {told_apart(names)} differ only in capitals or in how an accent is written, and some disks "
-              "take them as one name. A clone there cannot hold them side by side: merge them into one. Nothing "
-              "was deleted or renamed.", file=sys.stderr)
+              "take them as one name. Such a disk shows only one of the two texts. So have a copy of each outside "
+              "the repository before you stage or take out anything to bring the two together, and only then merge them "
+              "into one: "
+              f"{TWO_NAMES_PART} in the plugin's README says where the texts lie. Nothing was deleted or renamed.", file=sys.stderr)
 
 
 # What the disk has been asked in this run: {folder: the names in it, or None}, and {folder as typed: as written}.
@@ -883,23 +892,22 @@ DUP_ID_HOOK_HINT = ("ids must be corpus-unique, and a fix never changes an id th
 
 
 HOOK_FIX = "`kb-lint fix --changed --hook`"
-TWO_NAMES_PART = '"One file under two names"'
 
 
 def one_file_for_both(cfg, one, other):
-    """(the name that the disk lists, the other one) where git holds these two names, given from the config's folder, and
-    this disk has one file for both, or None. So it is for the two names of the claims folder (claims_folder), and for any
-    other pair of which the disk opens one file and lists one name, in each part of the path: two that differ in capitals,
-    `ss` and `ß` on a Mac's disk, or a short name of Windows."""
+    """The name by which the disk lists the file, where git holds these two names, given from the config's folder, and this
+    disk has one file for both; or None. So it is for the two names of the claims folder (claims_folder), and for any other
+    pair that the disk writes in one way: two that differ in capitals, `ss` and `ß` on a Mac's disk, or a short name of
+    Windows. That can be a third name: in a clone, a folder and a file in it can each go by the name of another one of the
+    two. Two hard links, or a linked folder beside its target, are two names that the disk lists, and so two files."""
+    written = folder_as_written(cfg["dir"], one)
     typed = cfg.get("kb_path_too")
     for listed, second in ((one, other), (other, one)):
         rest = below(typed, second) if typed else None
         if rest and rest == below(cfg["kb_path"], listed):
-            return listed, second
-        if (second != listed == folder_as_written(cfg["dir"], second) == folder_as_written(cfg["dir"], listed)
-                and os.path.lexists(cfg["dir"] / listed)):
-            return listed, second
-    return None
+            return written
+    alike = one != other and written == folder_as_written(cfg["dir"], other)
+    return written if alike and os.path.lexists(cfg["dir"] / written) else None
 
 
 def dup_id_hint(cfg, one, other):
@@ -907,11 +915,13 @@ def dup_id_hint(cfg, one, other):
     (one_file_for_both), none should get a new id: it is one claim, or git holds two texts that both have it. No command
     is named then. The claims can lie in the disk's file, in what is staged and in what was committed under either name,
     and on the other side of a merge, and a fixed order of steps that does not lose one of them was not found."""
-    names = one_file_for_both(cfg, one, other)
-    if not names:
+    listed = one_file_for_both(cfg, one, other)
+    if listed is None:
         return DUP_ID_HINT
-    return (f"give no claim a new id: this disk has one file for both names, {told_apart(names)}, and "
-            "lists only the first. Git may hold several texts of it, each with claims that the others lack. Do not stage "
+    held = list(dict.fromkeys((one, other, listed)))
+    said = dict(zip(held, each_told_apart(held)))
+    return (f"give no claim a new id: this disk has one file for both names, {said[one]} and {said[other]}, and lists it as "
+            f"{said[listed]}. Git may hold several texts of it, each with claims that the others lack. Do not stage "
             f"or commit before you have a copy of each of them outside the repository: see {TWO_NAMES_PART} in the plugin's "
             "README, which says where they lie")
 
@@ -1169,21 +1179,24 @@ def say_on_stderr(*lines):
 
 def whole_or_1(status, under_hook=False):
     """The exit status of a `check` that would end with `status`: 1 in place of 0 when it could not be
-    found out where a file leads. Such a file may be the knowledge base's own (its path may only be too
-    long), so a check that did not read it must not pass. A file that a link takes out does not count.
+    found out where a file leads. Such a file may be the knowledge base's own, so a check that did not read it must
+    not pass. As a rule a link is the cause, one that leads nowhere or in a circle. A check without --hook, which reads
+    the disk, can also meet a path that is too long for Windows. A file that a link takes out does not count.
 
     `under_hook` is for --changed --hook. A staged file of that sort was refused before (refuse_commit), so
     these were committed earlier, and the way out is printed. In a whole commit the index holds of them what the
     last commit holds, so `git rm --cached` loses no staged text. For `git commit -- <paths>` git gives the hook an
     index of its own, made from the last commit and these paths. A newer text that is staged of such a file is not
-    in it, so it was not refused, and `git rm --cached` would lose it: a copy comes first. And with paths the file
-    is in that index again after it was taken out of the other one, so the commit that follows goes without them."""
+    in it, so it was not refused, and `git rm --cached` would lose it: a copy comes first. And the file is in that index
+    again after it was taken out of the other one, unless it is among the paths and the disk has nothing under its name:
+    then git takes it out there too, and whatever else is staged stays out of the commit."""
     if not _PLACE_NOT_FOUND_OUT:
         return status
     say_on_stderr(f"{len(_PLACE_NOT_FOUND_OUT)} of the files named above could not be read, so this "
                   "check is not whole")
     if under_hook:
-        say_on_stderr(*said("Mend the link of each: a drive may not be connected, or a folder may have moved. If the "
+        say_on_stderr(*said("For each file of which it is said above that where it leads could not be found out, and for "
+                            "no other: mend the link. A drive may not be connected, or a folder may have moved. If the "
                             "claims in the file are yours, that is the way that keeps them."),
                       *said("The other way is to take the file out of git. That leaves this disk alone, but the file "
                             "goes from every other clone at its next pull. A newer text of it that is staged goes "
@@ -1191,9 +1204,14 @@ def whole_or_1(status, under_hook=False):
                       *KEEP_A_COPY, "Then:",
                       '    git --literal-pathspecs rm --cached -- "<file>"',
                       *said("If git refuses that because of the staged content, put -f behind --cached once the copy "
-                            "is out of the repository. Then commit without paths and without -a. That takes "
-                            "everything that is staged, so stage first (git add) what you had named by its path. "
-                            "With paths the commit would be refused again."))
+                            "is out of the repository. Call both lines for each such file. When all are out, commit "
+                            "without paths and without -a. That takes everything that is staged, so stage first (git "
+                            "add) what you had named by its path."),
+                      *said("If something is staged that belongs to another commit, commit by paths, and name each file "
+                            "that you took out beside your own, or the commit is refused again: `git "
+                            "--literal-pathspecs commit -- \"<your file>\" \"<file>\"`. The rest stays staged. That works "
+                            "for a file behind a linked folder. Where something stands at the file's own place, that does "
+                            "not work, and the other work goes into this commit."))
     return status or 1
 
 
@@ -1304,7 +1322,7 @@ ENDINGS = {
 
 UNTOLD_STOP = "a rebase has stopped, and it cannot be told whether the commit at which it stopped is made already"
 A_FILE_IN_THE_WAY = ("If the rebase stopped because a file that git does not know lies in the way, and not at a conflict, "
-                     "the lines from git merge-tree on do not fit. Then do not end or undo anything before the link is "
+                     "{} from git merge-tree on do not fit. Then do not end or undo anything before the link is "
                      "away, and go by the point of the plugin's README that begins \"A rebase that stopped because a "
                      "file that git does not know lies in the way\".")
 
@@ -1577,7 +1595,8 @@ def way_out_of_a_merge(cfg, head, places, gone):
                             "and go on only if it passes:"), *the_check()])
     steps.append([*said("End it, without -a:"), f"    {end}"])
     lines = said(f"Here {what} is being ended, do not reset, commit or call --abort yet: each of these can lose a "
-                 "text. " + (A_FILE_IN_THE_WAY + " Otherwise do this" if head == "REBASE_HEAD" and is_an_older_rebase(cfg)
+                 "text. " + (A_FILE_IN_THE_WAY.format("the lines") + " Otherwise do this"
+                             if head == "REBASE_HEAD" and is_an_older_rebase(cfg)
                              else "Do this") +
                  ", in this order, in the folder that holds .kb-lint.yml. Call every line in PowerShell, in Git Bash or "
                  "in a shell of macOS or Linux, not in cmd:")
@@ -1619,8 +1638,8 @@ def refuse_commit(cfg):
     if unknown:
         say_on_stderr(f"REFUSING -- it could not be found out where {unknown} staged file(s) lead.",
                       "They are named above and were not read, so the commit could not be",
-                      "judged. They may be the knowledge base's own: mend the path or the link",
-                      "of each, or go by what follows.")
+                      "judged. They may be the knowledge base's own: mend the link of each, or go",
+                      "by what follows.")
     head, why_not = being_ended(cfg)
     places = places_of_links(cfg, _NAMED_AS_NOT_READ)
     gone = taken_out_beside(cfg, places)
@@ -1629,7 +1648,7 @@ def refuse_commit(cfg):
                             f"see {MERGE_PART} in the plugin's README. What it calls <place> is here:"),
                       *(f"    {shown(one)}" for one in places))
         if why_not == UNTOLD_STOP and is_an_older_rebase(cfg):
-            say_on_stderr(*said(A_FILE_IN_THE_WAY))
+            say_on_stderr(*said(A_FILE_IN_THE_WAY.format("the README's lines")))
         if gone:
             say_on_stderr(*said("This commit also takes these topic files out of git. If you moved one to where the "
                                 "link leads, move it back to its old name before you take the link away:"),
