@@ -5862,11 +5862,13 @@ class TheLibrary(InAFolderOfItsOwn):
         self.assertRegex(output.splitlines()[-1], "^RED -- ", both)
 
     def test_a_folder_that_may_not_be_read_is_told_with_the_same_exit_status(self):
-        """In Python 3.9 and 3.12 the question whether a file is there raises where the folder may not be read. That is
-        played, for copies that cannot be loaded, with packages of the user's own and without them."""
+        """In Python 3.9 and 3.12 the question whether a file is there raises where the folder may not be read, and in 3.9 the
+        one for the folder's own place does too. That is played, for copies that cannot be loaded, with packages of the
+        user's own and without them."""
         copy = self.a_copy(without="six.py")
-        refuse = ("from pathlib import Path\ndef refuse(self, **named):\n"
-                  "    raise PermissionError(13, 'made up: refused', str(self))\nPath.is_file = refuse\n")
+        refuse = ("from pathlib import Path\nresolve = Path.resolve\ndef refuse(self):\n"
+                  "    raise PermissionError(13, 'made up: refused', str(self))\nPath.is_file = refuse\n"
+                  "Path.resolve = lambda self: refuse(self) if self.name == 'third_party' else resolve(self)\n")
         for python in (self.an_environment("own", OF_THE_USER)[0], self.an_environment("none")[0]):
             with self.subTest(python.parents[1].name):
                 status, output, errors = self.start(self.folder, python, "-E", "-B", "-c", refuse + IMPORT_LIBRARY,
