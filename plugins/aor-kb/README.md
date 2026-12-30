@@ -387,10 +387,13 @@ What else to know:
 - **The hook does not see every end of a rebase.** `git rebase --continue` commits without it, so what a link brought in
   is refused only when you call `git commit` or the check yourself.
 - **A rebase that stopped to edit a commit** has made that commit already: there the way out of any other commit is
-  right, and the message prints it. Where a rebase stopped at a conflict and git no longer keeps the message of the
-  commit to come, the check cannot tell which way fits, and prints no lines. You can: if you have committed all of it
-  yourself with `git commit`, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for any other
-  commit; if you called `git reset`, or committed a part, go by the steps above with the line for a rebase.
+  right, and the message prints it. Where a rebase stopped at a conflict and what git keeps does not show that it is
+  still open, the check cannot tell which way fits, and prints no lines. You can. If you have committed nothing of this
+  stop yet (a `git commit` that was refused has committed nothing), also after you edited git's message or called
+  `git reset`, or if you have committed a part, go by the steps above with the line for a rebase. If you have committed
+  all of it yourself with `git commit`, take the link away and call `git --literal-pathspecs reset -- "<place>"`, as for
+  any other commit. Either way drops what a `git cherry-pick --no-commit` has brought to `<place>` since the stop: the
+  next point says how to have it again.
 - **After `git merge --squash`, a `--no-commit` or `git stash pop`** a commit is refused like any other, and the line
   of that message drops what they brought to `<place>`. To have it again, call these before you commit, once the
   link is away and that line is called. For a squash, `git merge-tree --write-tree HEAD <branch>`. For a cherry-pick,

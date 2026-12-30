@@ -30,6 +30,7 @@ import errno
 import os
 import random
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -1348,11 +1349,11 @@ def stopped_rebase(cwd, merging, applying, message):
     """Whether a rebase has stopped at a conflict that is not ended yet: False where it stopped to edit a commit, which
     is made then, and None where that cannot be told. As git was seen to do it: at a conflict it keeps the message of
     the commit to come, and a plain `git reset` takes that away as a commit does. A `git cherry-pick --no-commit` in the
-    same stop keeps one anew, and that one is the picked commit's: only at the conflict does it begin with what the rebase
-    keeps in `rebase-merge/message`. Where that is empty it tells nothing, since every text begins so. A pick of a commit
-    with the same message that conflicts in the same files is not told from the conflict of the rebase. At a stop to edit
-    it keeps `amend` alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message,
-    but the id that HEAD had when it stopped."""
+    same stop keeps one anew, and that one is the picked commit's: at the conflict it begins with what the rebase keeps in
+    `rebase-merge/message`. Where that is empty it tells nothing, since every text begins so. A pick of a commit with the
+    same message that conflicts in the same files is told by the merge itself (the_stopped_merge). At a stop to edit git
+    keeps `amend` alone, at a squash in conflict `message-squash` beside it. The older kind of rebase keeps no message, but
+    the id that HEAD had when it stopped."""
     if not merging.is_dir():
         rc, head = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD")
         try:
@@ -1367,9 +1368,30 @@ def stopped_rebase(cwd, merging, applying, message):
         return None
     try:
         kept = (merging / "message").read_bytes().rstrip()
-        return True if kept and message.read_bytes().startswith(kept) else None
+        alike = kept and message.read_bytes().startswith(kept)
     except OSError:
         return None
+    return True if alike and the_stopped_merge(cwd, merging) else None
+
+
+def the_stopped_merge(cwd, merging):
+    """Whether the merge that git made last here is that of the stopped commit onto HEAD, which the lines for a rebase make
+    once more. Git keeps its tree as AUTO_MERGE, with the marks in the files in conflict, until a commit or a reset; a
+    later pick puts its own there. HEAD tells less: a line `exec` or the user can have made it before the conflict. The
+    lines that begin and end a conflict name the commits, and not alike in the two trees, so they do not count. False
+    where that cannot be told, as with a strategy that keeps no such tree."""
+    options = merging / "strategy_opts"     # what `-X` gave, each between double quotes
+    try:
+        given = shlex.split(options.read_text(encoding="utf-8")) if options.exists() else []
+    except (OSError, ValueError):
+        return False
+    rc, out = run_git(cwd, "merge-tree", "--write-tree", *("-X" + one.lstrip("-") for one in given),
+                      *ENDINGS["REBASE_HEAD"][1].split(), names=True)
+    if rc not in (0, 1):
+        return False
+    rc, others = run_git(cwd, "diff-tree", "-r", "-p", "--no-ext-diff", "--no-textconv", "-I", "^[<>|]{7,} ",
+                         out.partition("\n")[0], "AUTO_MERGE", "--", as_bytes=True)
+    return rc == 0 and not others
 
 
 def taken_out_beside(cfg, places):
