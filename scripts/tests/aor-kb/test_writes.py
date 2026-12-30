@@ -177,6 +177,9 @@ class TheSmokeTest(unittest.TestCase):
     def test_it_gets_to_its_summary_line(self):
         self.assertTrue(re.search(r"(?m)^(GREEN|RED) -- ", self.output), self.output)
 
+    def test_it_says_that_the_tools_use_the_copies_inside_the_plugin(self):
+        self.assertIn("PASS SMOKE-8", self.output)
+
     def test_the_lint_profile_it_writes(self):
         shipped = (ROOT / "plugins" / "aor-kb" / ".kb-lint.yml").read_bytes().decode("utf-8")
         self.assertEqual(shipped, self.written(".kb-lint.yml"))

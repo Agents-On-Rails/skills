@@ -132,7 +132,11 @@ the way out of a merge need git 2.38 or later, and those of a cherry-pick, a rev
 one they are red, and the tool is not at fault. That of a sparse checkout needs git 2.35.
 """
 import argparse
+import ast
+import base64
+import csv
 import functools
+import hashlib
 import io
 import json
 import os
@@ -5401,6 +5405,303 @@ class AWriteThatTheSystemRefuses(NamesInAKnowledgeBase):
                 self.assertNotIn("NOT PERMITTED", errors)
 
 
+# The wheels whose contents lie in the plugin's third_party: the package's name and version, the sha256 of the wheel, and
+# the sha256 of its RECORD, which lists every file with its hash.
+WHEELS = {
+    "strictyaml-1.7.3": ("fb5c8a4edb43bebb765959e420f9b3978d7f1af88c80606c03fb420888f5d1c7",
+                         "5e30e5d171744274629a019ca34ebaa6a7d0bd870729d4f02a3261d74889a7cd"),
+    "python_dateutil-3.0.0": ("3c79630202e4152c6add678446984236efe4f57e84d8e892aab0637bab82e9fd",
+                              "7349f5d111629e2aa8cbb4969b220558c9edd72f9873c56bd5b60804dae9fb47"),
+    "six-1.17.0": ("4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+                   "5067d83422e8d7118fdca18230fc735d9f9afabf72647606bacc7a70d5f6901d")}
+LICENCES = ("strictyaml-1.7.3.dist-info/LICENSE.txt", "python_dateutil-3.0.0.dist-info/licenses/LICENSE",
+            "six-1.17.0.dist-info/LICENSE", "LICENSE-ruamel.yaml.txt")
+
+
+class TheCopies(unittest.TestCase):
+    """The folder third_party holds what three wheels hold, byte for byte, and two files of the plugin's own."""
+
+    def setUp(self):
+        folder = ROOT / "plugins" / "aor-kb" / "third_party"
+        self.held = {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
+                     if path.is_file()}
+
+    def test_every_file_is_the_one_that_its_wheel_brought(self):
+        wrong, known = [], {"SOURCES.md", "LICENSE-ruamel.yaml.txt"}
+        for wheel, (_, digest) in WHEELS.items():
+            record = wheel + ".dist-info/RECORD"
+            raw = self.held.get(record, b"")
+            if hashlib.sha256(raw).hexdigest() != digest:
+                wrong.append("not the RECORD of the wheel: " + record)
+            known.add(record)
+            for name, listed, _size in csv.reader(io.StringIO(raw.decode("utf-8"))):
+                known.add(name)
+                found = base64.urlsafe_b64encode(hashlib.sha256(self.held.get(name, b"")).digest()).decode("ascii")
+                if name not in self.held:
+                    wrong.append("not there: " + name)
+                elif name != record and listed != "sha256=" + found.rstrip("="):
+                    wrong.append("changed: " + name)
+        self.assertEqual([], wrong + ["in no RECORD: " + name for name in sorted(set(self.held) - known)])
+
+    def test_the_page_beside_them_names_each_with_its_version_and_its_wheel(self):
+        page = self.held.get("SOURCES.md", b"").decode("utf-8")
+        for wheel, (digest, _) in WHEELS.items():
+            name, version = wheel.replace("_", "-").rsplit("-", 1)
+            line = next((line for line in page.splitlines() if digest in line), "")
+            self.assertIn("| `%s` | %s | `%s-" % (name, version, wheel), line, "no such line for " + wheel)
+        self.assertIn("ruamel.yaml", page)
+        self.assertIn("0.16.13", page)
+
+    def test_the_licence_of_each_is_there(self):
+        for name in LICENCES:
+            with self.subTest(name):
+                self.assertIn(b"opyright", self.held.get(name, b""))
+                self.assertIn(name, self.held.get("SOURCES.md", b"").decode("utf-8"))
+        # no RECORD holds the hash of this one: strictyaml's wheel leaves it out
+        self.assertEqual("c23c8e074b284ac664e9bbe42ee0eb10287fd0c562130f169696f452a0aa5485",
+                         hashlib.sha256(self.held.get("LICENSE-ruamel.yaml.txt", b"")).hexdigest())
+
+
+# Runs a tool as a script and says at the end, whatever ended it, from where each module came that the user may have of
+# their own.
+TELL = """
+import atexit, json, os, runpy, sys
+def tell():
+    came = {name: getattr(sys.modules.get(name), "__file__", None)
+            for name in ("strictyaml", "dateutil", "six", "_ruamel_yaml", "ruamel.ordereddict")}
+    print("TELL " + json.dumps(came), file=sys.__stderr__)
+atexit.register(tell)
+sys.argv = sys.argv[1:]
+sys.path[0] = os.path.dirname(sys.argv[0])
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+# Imports kb_library from the folder named first, with this version in the place of Python's own when one is given.
+IMPORT_LIBRARY = """
+import json, sys
+from pathlib import Path
+tools, version = sys.argv[1], json.loads(sys.argv[2])
+if version:
+    sys.version_info = tuple(version)
+sys.path.insert(0, tools)
+before = set(sys.modules)
+import kb_library
+"""
+
+# A user's own packages. Each would show: strictyaml fails when it is used, and the two that strictyaml looks for beside
+# itself say so. dateutil has the module that strictyaml imports.
+OF_THE_USER = {
+    "strictyaml.py": "def dirty_load(*args, **named):\n    raise RuntimeError('made up: the user\\'s own strictyaml')\n",
+    "dateutil/__init__.py": "", "dateutil/parser.py": "def parse(*args, **named):\n    raise RuntimeError('made up')\n",
+    "six.py": "", "_ruamel_yaml.py": "class CParser: pass\nclass CEmitter: pass\n", "ruamel/__init__.py": "",
+    "ruamel/ordereddict.py": "from collections import OrderedDict as ordereddict\n"}
+
+# Puts the user's own `six` in front of every search path, as a package that is installed to be edited can do.
+FINDER = """import importlib.util, sys
+from pathlib import Path
+class Finder:
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name == "six":
+            return importlib.util.spec_from_file_location(name, str(Path(__file__).with_name("six.py")))
+sys.meta_path.insert(0, Finder)
+"""
+
+
+class TheLibrary(InAFolderOfItsOwn):
+    """The tools read YAML with the copies inside the plugin, whatever else is installed, and say so when they cannot.
+    The user's own packages lie in an environment that is made in the test's folder, without a network."""
+
+    def an_environment(self, name, packages=(), **files):
+        """Python in an environment of its own that holds these packages, and files such as one that loads modules before
+        a tool's first line. Returns the program and the folder of the packages."""
+        home = self.folder / name
+        status, output, errors = self.start(self.folder, sys.executable, "-m", "venv", "--without-pip", home)
+        self.assertEqual(0, status, output + errors)
+        python = home / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        _, output, _ = self.start(self.folder, python, "-E", "-c",
+                                  "import json, sysconfig; print(json.dumps(sysconfig.get_path('purelib')))")
+        site = Path(json.loads(output))
+        self.assertTrue(site.resolve().is_relative_to(self.folder), site)
+        for file, text in dict(packages, **files).items():
+            self.write(site / file, text)
+        return python, site
+
+    def a_copy(self, name="plugin"):
+        """The plugin, copied whole. Its tools are the ones that the test starts from then on."""
+        copy = self.folder / name
+        shutil.copytree(str(ROOT / "plugins" / "aor-kb"), str(copy), ignore=shutil.ignore_patterns("__pycache__"))
+        self.tools = copy / "tools"
+        return copy
+
+    def three_calls(self, base):
+        return [("kb_query.py",), ("kb_lint.py", "check", base / "kb"), ("kb_capture.py", "--help")]
+
+    def assertTheCopies(self, python, *flags, **variables):
+        """Each of the three tools that can be started does its work, with the copies and nothing else."""
+        base = self.knowledge_base()
+        copies = (self.tools.parent / "third_party").resolve()
+        for name, *more in self.three_calls(base):
+            status, output, errors = self.start(base, python, *flags, "-c", TELL, self.tools / name, *more, **variables)
+            both = "%s: exit %s\n%s%s" % (name, status, output, errors)
+            self.assertEqual(0, status, both)
+            self.assertNotIn("Traceback", errors, both)
+            self.assertIn({"kb_query.py": "c-ownn", "kb_lint.py": "1 claims", "kb_capture.py": "usage:"}[name], output, both)
+            came = json.loads(re.findall("(?m)^TELL (.*)$", errors)[0])
+            for one in ("strictyaml", "dateutil", "six"):
+                self.assertTrue(came[one] and Path(came[one]).resolve().is_relative_to(copies), both)
+            self.assertEqual((None, None), (came["_ruamel_yaml"], came["ruamel.ordereddict"]), both)
+
+    def test_the_packages_of_the_user_are_not_used(self):
+        python, _ = self.an_environment("own", OF_THE_USER)
+        self.assertTheCopies(python, "-E", "-B")
+
+    def test_a_package_of_the_user_that_is_loaded_before_the_tool_is_not_used(self):
+        python, _ = self.an_environment("own", OF_THE_USER, **{"made-up.pth": "import six, strictyaml, _ruamel_yaml\n"})
+        self.assertTheCopies(python, "-E", "-B")
+
+    def test_a_package_of_the_user_on_pythonpath_is_not_used(self):
+        python, _ = self.an_environment("own")
+        for file, text in OF_THE_USER.items():
+            self.write(self.folder / "on-the-path" / file, text)
+        self.assertTheCopies(python, "-B", PYTHONPATH=str(self.folder / "on-the-path"))
+
+    def test_the_tools_leave_no_bytecode_in_the_plugin(self):
+        """Without `-B`, and with `-E`, since the test's environment holds the variable that forbids bytecode."""
+        copy, base = self.a_copy(), self.knowledge_base()
+        for name, *more in self.three_calls(base):
+            status, output, errors = self.start(base, sys.executable, "-E", self.tools / name, *more)
+            self.assertEqual(0, status, output + errors)
+        self.assertEqual([], [name for name in names(copy) if name.endswith((".pyc", "__pycache__"))])
+
+    def test_loading_the_library_brings_nothing_that_reaches_a_network_or_starts_a_program(self):
+        status, output, errors = self.python(self.folder, "-c", IMPORT_LIBRARY + "print(json.dumps(sorted("
+                                             "set(sys.modules) - before)))\n", self.tools, "null")
+        self.assertEqual(0, status, errors)
+        loaded = json.loads(output)
+        self.assertIn("strictyaml.parser", loaded)
+        self.assertEqual([], [name for name in ("socket", "ssl", "http.client", "urllib.request", "subprocess",
+                                                "dateutil.zoneinfo") if name in loaded])
+
+    def test_the_folder_of_the_copies_can_be_a_link(self):
+        copy, base = self.a_copy(), self.knowledge_base()
+        copies = copy / "third_party"
+        moved = copies.rename(self.folder / "moved")
+        self.link(copies, moved)
+        for name, *more in self.three_calls(base):
+            status, output, errors = self.tool(base, name, *more)
+            self.assertEqual(0, status, output + errors)
+        status, output, errors = self.python(self.folder, copy / "smoke-test.py")
+        self.assertIn("PASS SMOKE-8", output)
+        self.assertEqual(0, status, output + errors)
+
+    def cannot_be_loaded(self, python, *words):
+        """The tools say why, and exit with 3."""
+        said = []
+        for name in ("kb_query.py", "kb_lint.py", "kb_capture.py"):
+            status, output, errors = self.start(self.folder, python, "-E", "-B", self.tools / name, "--help")
+            self.assertEqual((3, ""), (status, output), errors)
+            self.assertNotIn("Traceback", errors)
+            said.append(errors)
+        self.assertEqual(1, len(set(said)), said)
+        self.assertRegex(errors.splitlines()[0], "^aor-kb: the plugin's own copy of its library cannot be loaded")
+        self.assertNotIn("pip install", errors)
+        said = " ".join(errors.split())
+        for wanted in ("nothing to install with pip", "Python %d.%d.%d" % sys.version_info[:3], str(python),
+                       str(self.tools.parent / "third_party"), *words):
+            self.assertIn(wanted, said)
+        return said
+
+    def test_a_folder_that_is_damaged_is_said_to_be_so(self):
+        """With packages of the user's own and without them: they fill no gap, and are not named as the cause."""
+        def cut(name, at):
+            def damage(copies):
+                file = copies / name
+                raw = file.read_bytes()
+                file.write_bytes(raw[:at(raw)])
+            return damage
+        damages = {
+            "no dateutil": (lambda copies: shutil.rmtree(str(copies / "dateutil")), "dateutil"),
+            "a file that ends early": (cut("strictyaml/parser.py", lambda raw: 4000), "ImportError"),
+            "no copies at all": (lambda copies: shutil.rmtree(str(copies), ignore_errors=True), "Error"),
+            "a file that ends in a bracket": (cut("strictyaml/parser.py",
+                                                  lambda raw: re.search(rb"\ndef \w+\(", raw).end()), "SyntaxError")}
+        with_them, without = self.an_environment("own", OF_THE_USER)[0], self.an_environment("none")[0]
+        for number, (damage, (act, word)) in enumerate(damages.items()):
+            copies = self.a_copy("plugin-%d" % number) / "third_party"
+            with self.subTest(damage):
+                act(copies)
+            for python in (with_them, without):
+                with self.subTest("%s, %s" % (damage, "packages of the user's own" if python == with_them else "none")):
+                    said = self.cannot_be_loaded(python, word, "incomplete or damaged", "reinstall the plugin")
+                    self.assertNotIn("another package", said)
+
+    def test_a_package_that_steps_in_front_of_the_copies_is_named(self):
+        """The copies are sound, so to reinstall the plugin would mend nothing."""
+        self.a_copy()
+        python, site = self.an_environment("own", OF_THE_USER, **{"finder.py": FINDER, "made-up.pth": "import finder\n"})
+        said = self.cannot_be_loaded(python, "another package of this Python", "`six`", str(site / "six.py"),
+                                     "an environment without that package")
+        self.assertNotIn("reinstall the plugin", said)
+
+    def with_the_version(self, version, tools):
+        return self.python(self.folder, "-c", IMPORT_LIBRARY + "print('loaded')\n", tools, json.dumps(version))
+
+    def test_a_python_that_is_too_old_is_said_to_be_so_before_anything_is_loaded(self):
+        copy = self.a_copy()
+        shutil.rmtree(str(copy / "third_party"), ignore_errors=True)    # so that a question that comes too late shows
+        for version in ([3, 8, 19], [3, 7, 0]):
+            with self.subTest(version):
+                status, output, errors = self.with_the_version(version, self.tools)
+                self.assertEqual((3, ""), (status, output), errors)
+                self.assertEqual("aor-kb: this is Python %d.%d.%d, and this plugin needs Python 3.9 or later"
+                                 % tuple(version), errors.splitlines()[0])
+                self.assertNotIn("Traceback", errors)
+                self.assertNotIn("copy", errors)
+                self.assertIn(sys.executable, errors)
+        status, output, errors = self.with_the_version([3, 9, 0], ROOT / "plugins" / "aor-kb" / "tools")
+        self.assertEqual((0, "loaded\n"), (status, output), errors)
+
+    def test_a_python_newer_than_those_that_were_tried_is_named_only_where_the_copies_fail(self):
+        sound = self.tools
+        broken = self.a_copy()
+        shutil.rmtree(str(broken / "third_party" / "six-1.17.0.dist-info"))     # nothing that is loaded
+        (broken / "third_party" / "six.py").unlink()
+        for version, named in (([3, 15, 9], False), ([3, 16, 0], True)):
+            with self.subTest(version):
+                self.assertEqual((0, "loaded\n"), self.with_the_version(version, sound)[:2])
+                status, output, errors = self.with_the_version(version, broken / "tools")
+                self.assertEqual((3, ""), (status, output), errors)
+                self.assertNotIn("Traceback", errors)
+                self.assertIn("reinstall the plugin", " ".join(errors.split()))
+                self.assertEqual(named, "newer than 3.15" in " ".join(errors.split()), errors)
+
+    def test_the_first_lines_of_the_library_can_be_read_by_an_older_python(self):
+        """The question for the version stands in this file, so a Python that is too old has to be able to read it, and
+        each tool that it is started with."""
+        for name in ("kb_library", "kb_lint", "kb_boundary", "kb_query", "kb_capture"):
+            with self.subTest(name):
+                ast.parse(text_of("plugins/aor-kb/tools/%s.py" % name), feature_version=(3, 7))
+
+    def test_what_a_user_with_an_own_strictyaml_sees_does_not_depend_on_it(self):
+        """A query, a check of the whole and one of what is staged, for a knowledge base with three claims."""
+        base = self.knowledge_base()
+        self.write(base / "kb" / "topic" / "second.md", SECOND)
+        self.git(base, "init", "-q", "-b", "main")
+        self.git(base, "add", "-A")
+        self.git(base, "commit", "-q", "-m", "made up")
+        self.write(base / "kb" / "topic" / "third.md", THIRD)
+        self.git(base, "add", "-A")
+        said = []
+        for python in (self.an_environment("own", OF_THE_USER)[0], self.an_environment("none")[0]):
+            said.append([self.start(base, python, "-E", "-B", self.tools / name, *more) for name, *more in (
+                ("kb_query.py",), ("kb_lint.py", "check"), ("kb_lint.py", "check", "--changed", "--hook"))])
+        self.assertEqual([0, 0, 0], [status for status, _, _ in said[0]], said[0])
+        self.assertEqual(["c-ownn", "c-secd", "c-thrd"], sorted(served(said[0][0][1])))
+        self.assertIn("1 claims", said[0][2][1])
+        self.assertEqual(said[1], said[0])
+
+
 PAGES = tuple("plugins/aor-kb/skills/aor-kb-%s/SKILL.md" % name for name in ("capture", "query", "setup"))
 
 
@@ -5442,6 +5743,20 @@ class WhatIsSaidOfTheSystems(unittest.TestCase):
         for name, text in texts_about_the_plugin().items():
             with self.subTest(name):
                 self.assertNotIn("on PATH as", " ".join(text.replace("`", "").split()))
+
+    def test_no_text_asks_for_a_package_to_be_installed(self):
+        for name, text in texts_about_the_plugin().items():
+            with self.subTest(name):
+                self.assertNotIn("requirements.txt", text)
+                self.assertNotRegex(text, r"(?i)\bpip3? +install\b")
+        wanted = "eeds Python 3.9 or later on PATH."
+        for name in (".claude-plugin/marketplace.json", "plugins/aor-kb/.claude-plugin/plugin.json"):
+            with self.subTest(name):
+                self.assertIn("; n" + wanted + '"', text_of(name))
+        for page in PAGES:
+            with self.subTest(page):
+                line, = [line for line in text_of(page).splitlines() if line.startswith("compatibility: ")]
+                self.assertTrue(line.endswith(" N" + wanted + '"'), line)
 
     def test_the_marketplace_and_the_plugin_end_in_the_same_sentence_about_the_systems(self):
         marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_bytes().decode("utf-8"))
