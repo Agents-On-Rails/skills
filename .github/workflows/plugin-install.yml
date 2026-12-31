@@ -1,0 +1,49 @@
+name: plugin-install
+
+# Installs aor-models from GitHub with Claude Code, on machines where nobody has signed in, and holds
+# what came against the commit it must come from: scripts/tests/install_check.py says what is asked, and in
+# which order. Red means that one of its lines is RED, that it could not begin or broke, or that a step
+# before it failed. GitHub also shows a run as failed when a job finds no machine, which happens often with
+# the Apple-chip machines macos-15 and macos-26. A green job says nothing about a session of Claude Code:
+# none is started.
+#
+# What it installs is the branch or tag REF, which must stand at COMMIT; both are named below. The branch whose push
+# starts a run is not what is installed: it brings this file and the script. When REF has moved on before a
+# job begins, step 4 is red and names both commits. Every start runs all five jobs.
+
+on:
+  push:
+    branches: ['trial/aor-models-install']
+
+permissions:
+  contents: read
+
+env:
+  REF: aor-models/first-version
+  COMMIT: 'e819ba528b3db7d134f8337f872a27ebb00663d1'
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-26-intel has an Intel processor, the other two Macs have Apple's.
+        os: [windows-2025-vs2026, ubuntu-26.04, macos-26-intel, macos-15, macos-26]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history of every branch, because the check asks git for COMMIT, which lies on the branch or tag REF.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Install the plugin and look at what came
+        run: python -B scripts/tests/install_check.py
