@@ -399,8 +399,10 @@ that passes `--no-log` now exits 2, and the `kb/_serve/` directory can be delete
   written without `./`, and git holds the claims folder under the name in `kb_path` or under the one that the disk
   lists. Otherwise, once it has found that config, it says "nothing to lint" and passes. So if you change `kb_path`,
   or want another name for the folder, rename it with `git mv`, in two steps where git refuses one. Where the folder
-  has its new name on the disk already, `git mv` finds the old one no more: stage the new name (`git add`) and take
-  the old one out of git (`git rm -r --cached`).
+  has its new name on the disk already, the way depends on the disk. Where the disk takes the old and the new name for
+  the same one, as a rule on Windows and commonly on a Mac for names that differ in capitals only, `git mv` still works,
+  in the two steps that "Names of topic files" gives. In every other case `git mv` finds the old one no more: stage the
+  new name (`git add`) and take the old one out of git (`git rm -r --cached`).
   As a backstop, `kb-lint check --changed --hook` refuses a commit that still carries any
   fixable finding. To clear it, run `kb-lint fix --changed --hook`, stage exactly the files it names, and
   commit again; a plain `kb-lint fix` has no working-tree rule and can write into a file that holds
