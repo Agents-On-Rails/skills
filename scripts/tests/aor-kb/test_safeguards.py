@@ -3404,14 +3404,17 @@ class NamesInAKnowledgeBase(InAFolderOfItsOwn):
         self.assertEqual(1, len(said), errors)
         self.assertIn("merge", said[0])
 
-    def assertAsksForCopies(self, errors):
+    def assertAsksForCopies(self, errors, pairs=1):
         """The line on two names that differ in their spelling only does not ask for a merge before there is a copy of each
-        text, since a disk that takes the two as one shows only one of the texts, and it says where they lie."""
-        said, = [line for line in errors.splitlines() if "differ only in capitals or in how an accent is written" in line]
-        for words in ("Such a disk shows only one of the two texts", '"One file under two names" in the plugin\'s README',
-                      "Nothing was deleted or renamed"):
-            self.assertIn(words, said)
-        self.assertIn("copy of each", said.split("merge them")[0], said)
+        text, since a disk that takes the two as one shows only one of the texts, and it says where they lie. There is one
+        such line for each pair of names, and no more."""
+        said = [line for line in errors.splitlines() if "differ only in capitals or in how an accent is written" in line]
+        self.assertEqual(pairs, len(said), errors)
+        for line in said:
+            for words in ("Such a disk shows only one of the two texts", '"One file under two names" in the plugin\'s README',
+                          "Nothing was deleted or renamed"):
+                self.assertIn(words, line)
+            self.assertIn("copy of each", line.split("merge them")[0], line)
 
     def instance(self, name="knowledge-base"):
         """A knowledge base that `add` takes as the instance `work`, all committed."""
@@ -4339,15 +4342,16 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
     another system may not be able to hold both, so the tools name them once and ask for them to be merged. The
     exit status is not changed by it, and nothing is deleted or renamed."""
 
-    def said_by_each_tool(self, base, one, other):
+    def said_by_each_tool(self, base, *pairs):
         before = names(base / "kb")
         for tool in (["kb_lint.py", "check"], ["kb_lint.py", "check", "kb/topic/claim.md"], ["kb_lint.py", "fix"],
                      ["kb_query.py"], ["kb_query.py", "--quiet"]):
             with self.subTest(" ".join(tool)):
                 status, output, errors = self.tool(base, *tool)
                 self.assertEqual(0, status, output + errors)
-                self.assertNamesThePair(errors, one, other)
-                self.assertAsksForCopies(errors)
+                for one, other in pairs:
+                    self.assertNamesThePair(errors, one, other)
+                self.assertAsksForCopies(errors, len(pairs))
         self.assertEqual(before, names(base / "kb"))
 
     @only_on(("win32", "linux"), TELLS_ACCENTS_APART)
@@ -4355,16 +4359,16 @@ class NamesThatDifferInTheirSpellingOnly(NamesInAKnowledgeBase):
         base = self.knowledge_base()
         self.write(base / "kb" / (COMPOSED + ".md"), SECOND)
         self.write(base / "kb" / (DECOMPOSED + ".md"), THIRD)
-        self.said_by_each_tool(base, "kb/caf\\xe9.md", "kb/cafe\\u0301.md")
+        self.said_by_each_tool(base, ("kb/caf\\xe9.md", "kb/cafe\\u0301.md"))
 
     @only_on("linux", TELLS_CAPITALS_APART)
     def test_two_files_and_two_folders_that_differ_in_capitals_are_named(self):
         base = self.knowledge_base()
         self.write(base / "kb" / "topic" / "notes.md", SECOND)
         self.write(base / "kb" / "topic" / "Notes.md", THIRD)
-        self.said_by_each_tool(base, "kb/topic/Notes.md", "kb/topic/notes.md")
+        self.said_by_each_tool(base, ("kb/topic/Notes.md", "kb/topic/notes.md"))
         self.write(base / "kb" / "Topic" / "near.md", NEAR)
-        self.said_by_each_tool(base, "kb/Topic", "kb/topic")
+        self.said_by_each_tool(base, ("kb/topic/Notes.md", "kb/topic/notes.md"), ("kb/Topic", "kb/topic"))
 
     def test_a_commit_hook_says_nothing_of_two_files_that_differ_in_ss_and_a_sharp_s(self):
         """A Mac's disk commonly takes them as one, and the line that asks for two files to be merged names no such pair. Only
