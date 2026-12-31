@@ -10,24 +10,27 @@ Maintained by Troels Vognsen (<agentsonrails@trvo.dk>) as a personal open-source
 support commitment. To report a security problem, see [`.github/SECURITY.md`](.github/SECURITY.md);
 for anything else, open an issue.
 
-The marketplace is named `aor`. Two plugins ship today, each as a `0.x` preview:
+The marketplace is named `aor`. Three plugins ship today, each as a `0.x` preview:
 
 | Plugin | Version | Skills | Needs |
 |---|---|---|---|
 | `aor-comm` | 0.1.5 | `aor-format-teams-message`: drafts a rich Microsoft Teams message and puts it on the clipboard. On Windows it is ready to paste; on macOS it copies too, and a paste is confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand | Python 3.9 or later. Windows, or macOS (paste confirmed in the Teams app on macOS 26); on Linux it leaves an HTML file |
 | `aor-kb` | 0.2.0 | `aor-kb-query`: searches a knowledge base and prints the matching claims, each stamped with a trust label that says how the claim is known; quarantined and retired claims are held back unless you ask for them. `aor-kb-capture`: records what a session learned as a graded claim and routes it to a personal or a work base. Routing is fail-closed but **not a boundary guarantee** — it never reads the claim's content and cannot tell work knowledge from personal, it takes its signal from the working directory the command runs in, and its signal lists are empty until you fill them. `aor-kb-setup`: wires this machine to a knowledge base you have already cloned — a check that the tools start, config root, manifest entry, repo scaffold — and never creates a repository, commits, pushes, or registers a workspace | Windows; macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 checked by automated tests only; any other macOS and any other Linux not tried. Python 3.9 or later and `git`, both on PATH |
+| `aor-models` | 0.1.0 | `aor-model-choice`: has a Claude Code session name the model and the effort of the sub-agents it starts, from a table of seven kinds of work that says what each choice rests on. It can cost more than you spend now: every row names Opus or Fable, most at high effort or above. It is instructions: nothing enforces it, and it does not measure or limit your use | Claude Code; untried on GitHub Copilot CLI. The table was used on Windows and the skill tried there once; nobody has used it on macOS or Linux. Python 3.9 or later only for the check you can run yourself |
 
 ## Before you install
 
-**What these skills do on your machine.** Both plugins are Python that runs locally when you invoke
-the skill. Neither makes a network call. `aor-kb` starts one other program, `git`, run against a local
+**What these skills do on your machine.** `aor-comm` and `aor-kb` are Python that runs locally when
+you invoke the skill. `aor-models` is instructions for your agent, and its only program is a small
+Python check that you can run yourself. None of the three makes a network call.
+`aor-kb` starts one other program, `git`, run against a local
 repository you named — the subcommands it uses are all local ones. `aor-comm` starts one on macOS
 only: `osascript`, which macOS brings, to put the message on the clipboard.
 `aor-kb` reads YAML with unchanged copies of three packages, `strictyaml`, `python-dateutil` and
 `six`. Their code is in this repository, in `plugins/aor-kb/third_party`, where `SOURCES.md` says where
 it comes from. No file of the copies starts a program or opens a connection. One of them imports
-`urllib.parse`, which takes web addresses apart and opens none; apart from that, no module in either
-plugin imports anything network-capable. On Windows `python-dateutil` opens one key of the registry
+`urllib.parse`, which takes web addresses apart and opens none; apart from that, no module in any of
+the three plugins imports anything network-capable. On Windows `python-dateutil` opens one key of the registry
 for reading when it is loaded, the one with the names of the time zones.
 
 - **`aor-comm`** reads the files you name on the command line, plus the files it ships with, read
@@ -48,6 +51,11 @@ for reading when it is loaded, the one with the names of the time zones.
   only if you ask for it: `--as-of` reconstructs the knowledge base as it stood at a past date, and
   materialises that snapshot into a temporary directory outside both the knowledge base and that
   configuration directory.
+- **`aor-models`** tells your agent to name a model and an effort when it starts a sub-agent for one
+  of seven kinds of work, which can cost more than you spend now, and to leave alone what is already
+  set. To see what is set, the agent reads your own table if there is one, a few environment
+  variables, and the file of the agent type if it has one. The check reads only the plugin's own files and writes
+  nothing.
 
 **The clipboard is emptied before it is written.** On Windows and macOS `aor-comm` clears the clipboard
 and then writes the new contents. If the write fails part-way, the clipboard is already empty —
@@ -86,15 +94,20 @@ instance, stop with exit status 4. (A query that names no instance never asks fo
 does not stop there; that is an accident of where the check sits, not a supported configuration.)
 `aor-comm` copies on Windows, where a paste into Teams is confirmed, and on macOS, where a paste is
 confirmed in the Teams app on macOS 26; on Linux it leaves an HTML file to copy from by hand, and that
-way into Teams has not been tried. The publish-safety gate and its helpers in `scripts/` run on Windows
+way into Teams has not been tried.
+`aor-models` is made for Claude Code: its table was used on
+Windows and its skill tried there once, and nobody has used it on macOS or Linux.
+The publish-safety gate and its helpers in `scripts/` run on Windows
 and Linux and throw on anything else; the plugin checks in `scripts/tests/` also start on macOS. They
-expect both plugins' smoke tests to pass on Windows, Ubuntu and macOS.
+cover `aor-comm` and `aor-kb`, not `aor-models`, and expect both smoke tests to pass on Windows, Ubuntu
+and macOS.
 
 ## Install
 
 ### What you need first
 
-**Python 3.9 or later.** The skills of both plugins look for `python3` and then `python` on macOS and
+**Python 3.9 or later.** `aor-models` needs it only for the check that you can run yourself.
+The skills of `aor-comm` and `aor-kb` look for `python3` and then `python` on macOS and
 Linux, and for `python` and then `py -3` on Windows, and take the first that is Python 3.9 or
 later. Check a name with `--version`, for example `python --version`. On Windows a fresh machine
 often resolves `python` to the Microsoft Store stub, which opens the Store instead of running
@@ -106,7 +119,7 @@ precedes the stub on PATH.
 **On a new Mac** Apple's command line tools have to be there for `git` and for the Mac's own `python3`.
 macOS offers to install them when `git` is first called in a terminal.
 
-Neither plugin needs a Python package installed.
+None of the three plugins needs a Python package installed.
 
 **Per channel**, in addition:
 
@@ -152,13 +165,18 @@ Pick one channel per machine unless you have a reason not to.
 claude plugin marketplace add Agents-On-Rails/skills
 claude plugin install aor-comm@aor
 claude plugin install aor-kb@aor
+claude plugin install aor-models@aor
 ```
 
 Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/skills` and
-`/plugin install aor-comm@aor` or `/plugin install aor-kb@aor`.
+`/plugin install aor-comm@aor`, `/plugin install aor-kb@aor` or `/plugin install aor-models@aor`.
 
 - **Name after install** — plugin skills are namespaced: `/aor-comm:aor-format-teams-message`,
-  `/aor-kb:aor-kb-query`, `/aor-kb:aor-kb-capture` and `/aor-kb:aor-kb-setup`.
+  `/aor-kb:aor-kb-query`, `/aor-kb:aor-kb-capture`, `/aor-kb:aor-kb-setup` and
+  `/aor-models:aor-model-choice`.
+- **One more step for `aor-models`** — its README gives
+  [a line for your `CLAUDE.md`](plugins/aor-models/README.md#install) that tells your agent to use the
+  skill before it starts a sub-agent. The plugin does not add it for you.
 - **Transport** — the first command clones over SSH, so it needs an SSH key registered with GitHub.
   Without one, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` first and it clones over HTTPS.
 - **Updates** — Claude Code installs the version named in the plugin's manifest and updates only
@@ -169,10 +187,11 @@ Inside a session the same steps are `/plugin marketplace add Agents-On-Rails/ski
   `claude plugin marketplace add Agents-On-Rails/skills@aor-comm--v0.1.5`, then
   `claude plugin install aor-comm@aor`. A marketplace pins to a branch or a tag, never to a commit.
   On macOS pin `aor-comm` to 0.1.5 or later: earlier versions do not work there. On macOS and Linux pin
-  `aor-kb` to 0.2.0 or later: earlier versions are for Windows alone. **One tag serves both plugins**,
-  because both come from the one marketplace `aor`, and a marketplace stands at one tag only. So for
+  `aor-kb` to 0.2.0 or later: earlier versions are for Windows alone. **One tag serves all the plugins**,
+  because all of them come from the one marketplace `aor`, and a marketplace stands at one tag only. So for
   `aor-kb` on macOS or Linux add it at `aor-kb--v0.2.0`, which has `aor-comm` 0.1.5 as well; at the tag
-  in the example above, `aor-kb` is 0.1.9.
+  in the example above, `aor-kb` is 0.1.9. `aor-models` is in neither of these two tags: the first that
+  has it is `aor-models--v0.1.0`, which has the other two plugins as well.
 - **Confirm it worked** — restart, then `claude plugin list`. You should see `aor-comm@aor` with
   status `✔ enabled` and the version you expect. A running session keeps resolving the copy it
   started with, so the restart is not optional and `plugin list` in a new terminal says nothing
@@ -189,6 +208,8 @@ copilot plugin marketplace add Agents-On-Rails/skills
 copilot plugin install aor-comm@aor
 copilot plugin install aor-kb@aor
 ```
+
+`aor-models` is not in this list: it is made for Claude Code and untried on GitHub Copilot CLI.
 
 - **Name after install** — the bare skill name, `aor-format-teams-message`. If another plugin ever
   ships the same skill name, both appear plugin-qualified as `aor-comm:aor-format-teams-message`.
@@ -241,6 +262,9 @@ share their `tools/`, `third_party/` and `instances.yml.example` at the **plugin
 skill-level install places a `SKILL.md` whose tool is not there. **It looks like it worked**: the
 command exits 0, prints no warning, and writes exactly one file. `aor-format-teams-message` keeps
 its tool beside its own `SKILL.md`, which is why it installs cleanly this way.
+`aor-model-choice` has no tool; its folder holds two files, `SKILL.md` and `evidence.md`. Nobody has
+tried installing it this way. If you do, add the line for your `CLAUDE.md` that
+[its README](plugins/aor-models/README.md#install) gives, with the bare name `aor-model-choice` in it.
 
 - **Name after install** — the bare skill name, in a flat per-scope directory. Names must therefore
   be unique across every repository you install from, not just within this one.
@@ -258,7 +282,7 @@ its tool beside its own `SKILL.md`, which is why it installs cleanly this way.
   here, "tagged release" means a **GitHub Release**, not a git tag: plain tags are ignored and
   prereleases do not count. This repository tags every plugin release but has exactly one Release,
   `v0.1.0-preview`, which is marked prerelease — so today an unpinned install resolves to the tip of
-  `main`, not to any of those tags. **The first non-prerelease Release, for either plugin, would
+  `main`, not to any of those tags. **The first non-prerelease Release, for any plugin, would
   become the resolution target for every unpinned install of every skill here**, because the search
   is repository-wide rather than per-skill. Pin if that matters to you.
 - **Confirm it worked** — `gh skill` has no `list` command. Look in the directory the install
@@ -295,7 +319,9 @@ three skills here too. Install `aor-kb` as a plugin.
   JSON to. That is the installer's behaviour, not this repository's, and it is worth knowing before
   you run it in a place where that matters.
 - **Confirm it worked** — `npx skills list`, and check the skill's folder holds its tool files and
-  not a lone `SKILL.md`.
+  not a lone `SKILL.md`. For `aor-model-choice` look for `SKILL.md` and `evidence.md`: it has no tool.
+  Nobody has tried installing it this way either, and it wants the same line in your `CLAUDE.md`, with
+  the bare name.
 
 ### When these notes were taken
 
@@ -331,7 +357,8 @@ its channel. None of these plugins is close to 1.0.
   until they are ported into a family. They are not installable through a plugin. The tag
   `v0.1.0-preview` keeps the original layout and the documents that described it.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
-  and in `scripts/tests/` the plugin checks: a program that compares each plugin's smoke test with a
+  and in `scripts/tests/` the plugin checks: a program that compares the smoke tests of `aor-comm`
+  and `aor-kb`, but not that of `aor-models`, with a
   committed set of expected results, that program's own tests, the sets, the tests of what
   `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
   of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and
@@ -347,7 +374,8 @@ its channel. None of these plugins is close to 1.0.
   `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26, and
   `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
   the Python that comes with macOS. All three run only on a push to a branch named
-  `cross-platform/**`, so never on `main`. The first two expect both plugins' smoke tests to pass on
+  `cross-platform/**`, so never on `main`. The first two expect the smoke tests of `aor-comm`
+  and `aor-kb` to pass on
   every machine they name. A green job on any system, Windows included, says that nothing moved, not
   that a plugin works. It checks the two smoke tests, what `aor-comm`'s tool does on each system, and
   for `aor-kb` the files that it writes and its safeguards.

@@ -31,7 +31,7 @@ than email.
 
 **In scope**
 
-- The two shipped plugins under `plugins/`, and the Python they run on your machine.
+- The shipped plugins under `plugins/`, and the Python they run on your machine.
 - The copies of other projects' packages in `plugins/aor-kb/third_party`. You may tell a fault in one of
   them to its own project too; `SOURCES.md` there names each. A weekly run on GitHub asks a public
   database for known faults in their exact versions; GitHub stops it when the repository has been quiet for

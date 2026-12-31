@@ -62,7 +62,8 @@ Read step 4 before you run it.
   Any change to a plugin must raise that plugin's `version` in its `plugin.json`; the gate enforces
   this on push, for every plugin the push touches.
 - **`scripts/`** — the publish-safety gate and its fixture suite, and in `scripts/tests/` the plugin
-  checks, which compare each plugin's smoke test with a committed set of expected results, test what
+  checks, which compare the smoke tests of `aor-comm` and `aor-kb`, but not that of `aor-models`, with
+  a committed set of expected results, test what
   `aor-comm`'s tool does on each system, test the files that `init`, `--as-of` and the smoke test of
   `aor-kb` write, and test how `aor-kb` takes `--config`, reads its list of work folders and its
   registry of workspaces, treats a link inside a knowledge base, judges a commit and says the way out of
@@ -82,11 +83,13 @@ Read step 4 before you run it.
 `aor-kb` is for Windows; on macOS 15 and 26 (Apple's chip) and Ubuntu 24.04 and 26.04 it is checked
 by automated tests only, and any other macOS and any other Linux is not tried.
 
-`aor-comm` copies on Windows and macOS, and on Linux it leaves an HTML file. The gate and its
+`aor-comm` copies on Windows and macOS, and on Linux it leaves an HTML file.
+`aor-models` is instructions for Claude Code, and nobody has used it on macOS or Linux. The gate and its
 helpers run on Windows and Linux x64 and throw elsewhere, so a macOS contributor can edit and read
 but cannot run the gate locally. CI runs the gate's fixture suite on Windows and Linux. On a push to
 a branch named `cross-platform/**`, and not on `main` or for a pull request, CI also runs the plugin
-checks on Windows, Ubuntu and macOS. On all three they expect both plugins' smoke tests to pass. A
+checks on Windows, Ubuntu and macOS. On all three they expect the smoke tests of `aor-comm` and `aor-kb` to
+pass. A
 green job on any system, Windows included, is no proof that a plugin works: it checks the two smoke
 tests, what `aor-comm`'s tool does on each system, and for `aor-kb` the files that it writes and its
 safeguards. Once a week, from `main`, CI runs `known_faults.py` and its tests.

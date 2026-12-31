@@ -1,0 +1,13 @@
+{
+  "name": "aor-models",
+  "version": "0.1.0",
+  "description": "Preview 0.x: choosing models for agents. Today one skill, aor-model-choice, which has a Claude Code session name the model and the effort of each sub-agent it starts, from a table of seven kinds of work that says what each choice rests on. It can cost more than you spend now: every row names Opus or Fable, most at high effort or above. It is instructions and a small check program: nothing enforces it, and it does not measure or limit your use.",
+  "author": {
+    "name": "Agents On Rails",
+    "url": "https://github.com/Agents-On-Rails"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Agents-On-Rails/skills",
+  "repository": "https://github.com/Agents-On-Rails/skills",
+  "keywords": ["models", "effort", "sub-agents", "cost"]
+}
