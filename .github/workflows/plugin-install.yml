@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  REF: aor-models/first-version
+  REF: aor-models--v0.1.0
   COMMIT: 'e819ba528b3db7d134f8337f872a27ebb00663d1'
 
 jobs:

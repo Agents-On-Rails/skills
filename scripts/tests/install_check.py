@@ -35,7 +35,7 @@ error that nobody foresaw ends it with 1 too, and then no line RESULT is printed
 
 --checkout takes the repository this file is in as the marketplace, in place of GitHub. It
 needs a checkout that has plugins/aor-models, which the branch that brings this file has not: that one is
-main, this file and its workflow. IT SHOWS LESS: with a local folder Claude Code reads the plugin from that folder and not from its copy, and nothing is said about what
+main as it was before aor-models came, this file and its workflow. IT SHOWS LESS: with a local folder Claude Code reads the plugin from that folder and not from its copy, and nothing is said about what
 GitHub delivers. Step 4 then asks whether the checkout stands at COMMIT with no change under plugins/.
 
 COMMIT must be in the repository this file is in, so a checkout needs its whole history, that of the branch
