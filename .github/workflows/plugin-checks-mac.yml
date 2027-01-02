@@ -17,7 +17,8 @@ name: plugin-checks-mac
 # waiting when a person cancelled the run would probably look to both like one that GitHub ended; nobody has
 # tried it.
 #
-# A release waits for both to be green. "Re-run failed jobs" asks for the missing machines again.
+# A release of aor-comm or aor-kb waits for both to be green, in a run of the same commit on a branch named
+# cross-platform/**, before its tag is made. "Re-run failed jobs" asks for the missing machines again.
 #
 # macos-15 and macos-26 are the images on Apple's chip, so that a difference between the two is about macOS
 # and not about the processor. macos-15-intel and macos-26-intel have an Intel processor, and do not count
@@ -25,13 +26,16 @@ name: plugin-checks-mac
 # begins with macos.
 #
 # Which jobs there are stands in scripts/tests/jobs.json. The job "plan" leaves out each one that is
-# already green for this commit in another run of this file, and names that run; scripts/tests/ci_jobs.py
-# says how it decides. So a second run of one commit asks only for what is missing.
+# already green for this commit in a run of this file, and names that run; scripts/tests/ci_jobs.py says how
+# it decides. So a second run of one commit asks only for what is missing. Earlier attempts of the same run
+# count too: "Re-run all jobs" on a run whose test jobs are all green starts no test. The weekly run and one
+# for a pull request leave nothing out.
 
 on:
   push:
     branches: [main, 'cross-platform/**']
     # A release of a plugin, for example aor-comm--v0.1.5.
+    # A tag of aor-models starts this file too, which says nothing about that plugin.
     tags: ['aor-*--v*']
   # This tests the merge of the branch into main, which is a commit of its own, so nothing is left out.
   pull_request:

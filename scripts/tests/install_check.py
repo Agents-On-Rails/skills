@@ -10,8 +10,9 @@ folder>: everything then runs with that folder as an empty home, which has been 
 calls no model and copies nothing to a clipboard. The marketplace has a third plugin, aor-models, which this
 program does not install and says nothing about.
 
-What it asks, in this order. Each line begins with "ok" or "RED"; one RED makes the exit status 1. When it
-cannot begin, because an argument, a variable or a program is missing, it is 2.
+What it asks, in this order. Each line begins with "ok" or "RED", or with "--" where something is not asked;
+one RED makes the exit status 1. When it cannot begin, because an argument, a variable or a program is
+missing, it is 2.
 
   1. Which system and which Claude Code this is, and which variables that begin with CLAUDE or ANTHROPIC
      are set (their names, never their values). The programs it starts do not get them, but for one it sets
@@ -36,7 +37,8 @@ cannot begin, because an argument, a variable or a program is missing, it is 2.
 --checkout takes the repository this file is in as the marketplace, in place of GitHub. It is for a pull
 request, whose commit may lie in a fork and which no branch or tag here names. IT SHOWS LESS: with a local
 folder Claude Code reads the plugin from that folder and not from its copy, and nothing is said about what
-GitHub delivers. Step 4 then asks whether the checkout stands at COMMIT with no change under plugins/.
+GitHub delivers. Step 4 then asks whether the checkout stands at COMMIT with no change under
+plugins/ or .claude-plugin/.
 
 COMMIT and the tags of the older releases must be in the repository this file is in, so a checkout needs its
 whole history. Standard library only, for Python 3.9 and later; neither plugin needs a package installed.

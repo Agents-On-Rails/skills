@@ -378,19 +378,22 @@ its channel. None of these plugins is close to 1.0.
   week. In a public repository GitHub switches a workflow file's weekly start off after 60 days without
   activity, and its pages do not say whether the file's other starts then go on; so when a push starts no
   checks, look at the Actions page first and switch the file on again there. A run leaves out what is
-  already green for the same commit, but the weekly one leaves out nothing, and one for a pull request
-  tests the merge, which is a commit of its own. They expect the smoke tests of `aor-comm` and `aor-kb`
-  to pass on every machine and Python of the list. A green job on any system, Windows included, says that nothing
-  moved, not that a plugin works. It checks the two smoke tests, `aor-comm`'s tool, and for `aor-kb` the
-  files that it writes and its safeguards.
+  already green for the same commit, in an earlier attempt of the same run too, so "Re-run all jobs" on a run
+  whose test jobs are all green starts no test. The weekly run leaves out nothing, and neither does one for a
+  pull request, which tests the merge, a commit of its own. They expect the smoke tests of `aor-comm` and
+  `aor-kb` to pass on every machine and Python of the list, which also has Macs with an Intel processor and
+  macOS 27, two kinds that the pages of `aor-kb` do not name yet. A green job on any system, Windows
+  included, says that nothing moved, not that a plugin works. It checks the two smoke tests, `aor-comm`'s
+  tool, and for `aor-kb` the files that it writes and its safeguards.
 - GitHub often has no free Mac, and then counts the run as failed. Two last jobs of the Mac file say
   what a red run means: **no test is red** is red when a job had a machine and did not end green (a red
   test, or a step that broke before the tests, or time that ran out), when a job got no machine now and
   was not green when it last had one for the same commit, and when the run's plan broke or was not carried
   out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on an Apple
   chip for that commit, and in the weekly run, in that run alone. Either is also red when GitHub's answer
-  could not be read. A release waits for both. Both green does not mean that every Mac and Python of the
-  list was tested: the log of **no test is red** names each job that got no machine.
+  could not be read. A release of `aor-comm` or `aor-kb` waits for both, in a run of the same commit on a
+  branch named `cross-platform/**`, before its tag is made. Both green does not mean that every Mac and
+  Python of the list was tested: the log of **no test is red** names each job that got no machine.
 - `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
   the Python that comes with macOS. It runs only on a push to a branch named `cross-platform/**`, so never
   on `main`, for a pull request or by the clock.
@@ -398,7 +401,9 @@ its channel. None of these plugins is close to 1.0.
   `aor-comm` and `aor-kb`, but not `aor-models`, with Claude Code on Windows, Ubuntu and macOS, where nobody
   has signed in; `scripts/tests/install_check.py` then compares the installed files with the commit they
   must come from and runs the two installed smoke tests. For a pull request it installs from the checkout
-  and not from GitHub, which shows less.
+  and not from GitHub, which shows less. A job is red, through no fault of the commit, when its branch has
+  moved on or was deleted while the job waited for a machine; when it has moved on, the log line names both
+  commits.
 - `.github/workflows/known-faults.yml` runs `scripts/known_faults.py` once a week from `main`. It is red
   when a fault is known in one of the copies in `aor-kb`, and also when the database could not be asked.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution

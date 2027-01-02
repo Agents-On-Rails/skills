@@ -16,13 +16,16 @@ name: plugin-checks
 # red here means a red test, a step that broke before it, or time that ran out.
 #
 # Which jobs there are stands in scripts/tests/jobs.json. The job "plan" leaves out each one that is
-# already green for this commit in another run of this file, and names that run; scripts/tests/ci_jobs.py
-# says how it decides. So a second run of one commit asks only for what is missing.
+# already green for this commit in a run of this file, and names that run; scripts/tests/ci_jobs.py says how
+# it decides. So a second run of one commit asks only for what is missing. Earlier attempts of the same run
+# count too: "Re-run all jobs" on a run whose test jobs are all green starts no test. The weekly run and one
+# for a pull request leave nothing out.
 
 on:
   push:
     branches: [main, 'cross-platform/**']
     # A release of a plugin, for example aor-comm--v0.1.5.
+    # A tag of aor-models starts this file too, which says nothing about that plugin.
     tags: ['aor-*--v*']
   # This tests the merge of the branch into main, which is a commit of its own, so nothing is left out.
   pull_request:

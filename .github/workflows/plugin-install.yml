@@ -3,13 +3,18 @@ name: plugin-install
 # Installs aor-comm and aor-kb from GitHub with Claude Code, on machines where nobody has signed in, and
 # holds what came against the commit it must come from: scripts/tests/install_check.py says what is asked,
 # and in which order. aor-models is not installed here. Red means that one of its lines is RED, that it
-# could not begin or broke, or that a step before it failed. GitHub also shows a run as failed when a job
-# finds no machine, which happens often with the Apple-chip machines macos-15 and macos-26. A green job says
-# nothing about a session of Claude Code: none is started.
+# could not begin or broke, that a step before it failed, or that time ran out. GitHub also shows a run as
+# failed when a job finds no machine, which happens often with the Apple-chip machines macos-15 and macos-26.
+# A green job says nothing about a session of Claude Code: none is started.
 #
-# What it installs is the branch or tag that was pushed, at the commit that was pushed. When the branch has
-# moved on before a job begins, step 4 is red and names both commits. Every start runs all five jobs, also
-# for a commit that was green before, because main and a release tag are two sources and not one.
+# What it installs is the branch or tag that was pushed, at the commit that was pushed. Two things can happen
+# to a branch while a job waits for its machine, and make that job red through no fault of the commit: when
+# the branch has moved on, step 4 is red and names both commits, and when it was deleted, step 3 is red, where
+# the marketplace is added. Every start runs all five jobs, also for a commit that was green before, because
+# main and a release tag are two sources and not one.
+#
+# The source is always Agents-On-Rails/skills, so the job runs in that repository alone: in a fork it is
+# skipped. A pull request from a fork runs in Agents-On-Rails/skills, and so it is not skipped.
 #
 # For a pull request the source is the checkout and not GitHub, because the commit may lie in a fork. That
 # shows less, and the script says so.
@@ -18,6 +23,7 @@ on:
   push:
     branches: [main, 'cross-platform/**']
     # A release of a plugin, for example aor-comm--v0.1.5.
+    # A tag of aor-models starts this file too, which says nothing about that plugin.
     tags: ['aor-*--v*']
   pull_request:
     branches: [main]
@@ -34,6 +40,7 @@ env:
 
 jobs:
   install:
+    if: github.repository == 'Agents-On-Rails/skills'
     strategy:
       fail-fast: false
       matrix:

@@ -88,8 +88,10 @@ Read step 4 before you run it.
   Claude Code, compares the files and runs the two installed smoke tests. One more Python on a machine that
   the plugin checks know is one line in `jobs.json` and a set in the `expected.ini` of `aor-comm` and in that
   of `aor-kb`; a new machine also needs its entry in `MACHINES` in `test_run_smoke.py`, and one in `SYSTEMS`
-  in `run_smoke.py` when its name begins with a new word. A change to gate behaviour needs a fixture case that goes red without it, including a positive control: a check that
-  cannot fail is worse than no check.
+  in `run_smoke.py` when its name begins with a new word. A new check in one of the two smoke tests goes into
+  `checks` and into every set of that plugin's `expected.ini`, and the number of its checks in `PLUGINS` in
+  `install_check.py` goes up. A change to gate behaviour needs a fixture case that goes red without it,
+  including a positive control: a check that cannot fail is worse than no check.
 - **`legacy/`** — parked first-generation material, not installable and not maintained. Please do
   not send changes here; it is scheduled to be ported, and edits will be lost.
 
@@ -103,10 +105,11 @@ by automated tests only, and any other macOS and any other Linux is not tried.
 helpers run on Windows and Linux x64 and throw elsewhere, so a macOS contributor can edit and read
 but cannot run the gate locally. CI runs the gate's fixture suite on Windows and Linux. On a push to
 `main` or to a branch named `cross-platform/**`, on a plugin's release tag, for a pull request to `main` and
-once a week, CI also runs the plugin checks and the install check on Windows, Ubuntu and macOS. On all three
-they expect the smoke tests of `aor-comm` and `aor-kb` to pass. A green job on any system, Windows included,
-is no proof that a plugin works: the plugin checks look at the two smoke tests, at `aor-comm`'s tool, and for
-`aor-kb` at the files that it writes and its safeguards, and the install check at what Claude Code installed.
+once a week, CI also runs the plugin checks and the install check on Windows, Ubuntu and macOS, also on Macs
+with an Intel processor and, for the plugin checks, on macOS 27, which the pages of `aor-kb` do not name yet.
+On all three they expect the smoke tests of `aor-comm` and `aor-kb` to pass. A green job on any system,
+Windows included, is no proof that a plugin works: the plugin checks look at the two smoke tests, at
+`aor-comm`'s tool, and for `aor-kb` at the files that it writes and its safeguards, and the install check at what Claude Code installed.
 The tests of the files that `aor-kb` writes run with the Python that comes with macOS too, on a push to a
 branch named `cross-platform/**` only. Once a week, from `main`, CI runs `known_faults.py` and its tests.
 
