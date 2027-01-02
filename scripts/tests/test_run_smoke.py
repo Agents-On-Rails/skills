@@ -4,11 +4,13 @@
     python scripts/tests/test_run_smoke.py
 
 Standard library only, no network. The tests of TheCommittedSets read the two committed expected.ini
-files with the runner's own reader. Every other test builds a made-up repository in a temporary folder:
-a made-up plugin with a made-up smoke test, and a made-up expected.ini. It then starts the runner beside
-this file as a CI job does and reads its exit status and its output. No shipped plugin is run here.
+files with the runner's own reader, and the committed jobs.json. Every other test builds a made-up
+repository in a temporary folder: a made-up plugin with a made-up smoke test, and a made-up expected.ini.
+It then starts the runner beside this file as a CI job does and reads its exit status and its output. No
+shipped plugin is run here.
 """
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -423,6 +425,10 @@ class TheCommittedSets(unittest.TestCase):
 
     ROOT = RUNNER.parents[2]
     PLUGINS = ("aor-kb", "aor-comm")
+    # The system of each machine of jobs.json, written down here a second time on purpose.
+    MACHINES = {"windows-2025-vs2026": "win32", "ubuntu-24.04": "linux", "ubuntu-26.04": "linux",
+                "macos-15": "darwin", "macos-26": "darwin", "macos-15-intel": "darwin",
+                "macos-26-intel": "darwin", "xcode-27": "darwin"}
 
     def setUp(self):
         # Loaded here and not at the top, so that a runner that ends the process fails a test. No bytecode
@@ -450,6 +456,21 @@ class TheCommittedSets(unittest.TestCase):
                 self.assertTrue(programs, "no program at all")
                 folder = self.ROOT / "plugins" / plugin
                 self.assertEqual([], [path for path in programs if not (folder / path).is_file()])
+
+    def jobs(self):
+        return json.loads((RUNNER.parent / "jobs.json").read_text(encoding="utf-8"))
+
+    def test_each_job_has_a_set_for_each_plugin_and_each_set_has_a_job(self):
+        jobs = sorted("%s %s" % (job["os"], job["python"]) for job in self.jobs())
+        self.assertTrue(jobs, "no job at all")
+        for plugin in self.PLUGINS:
+            with self.subTest(plugin):
+                self.assertEqual(jobs, sorted(self.runner.read_sets(self.ROOT, plugin)[1]))
+
+    def test_the_runner_knows_the_system_of_each_machine(self):
+        # Asked of the table and not of a run: an unknown machine and one of another system end alike.
+        known = {job["os"]: self.runner.SYSTEMS.get(job["os"].split("-")[0]) for job in self.jobs()}
+        self.assertEqual(self.MACHINES, known)
 
 
 if __name__ == "__main__":
