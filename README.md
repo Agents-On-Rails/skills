@@ -359,26 +359,46 @@ its channel. None of these plugins is close to 1.0.
 - `scripts/` holds the publish-safety gate, its installer, the scanner fetcher and the fixture suite,
   and in `scripts/tests/` the plugin checks: a program that compares the smoke tests of `aor-comm`
   and `aor-kb`, but not that of `aor-models`, with a
-  committed set of expected results, that program's own tests, the sets, the tests of what
-  `aor-comm`'s tool does on each system, tests of the files that `init`, `--as-of` and the smoke test
+  committed set of expected results, that program's own tests, the sets, the tests of `aor-comm`'s
+  tool, tests of the files that `init`, `--as-of` and the smoke test
   of `aor-kb` write, and tests of how `aor-kb` takes `--config`, reads its list of work folders and
   its registry of workspaces, treats a link inside a knowledge base, judges a commit and says the way
   out of one that it refuses, also in the middle of a merge, knows a file whose name is written in
   another way, says so when the system refuses it a write, finds its settings folder and loads the
   copies of the library that it brings along. One of the last that cannot run on every system names
-  its systems and is skipped, by name, on the others. `scripts/known_faults.py` asks a public database
+  its systems and is skipped, by name, on the others. `jobs.json` there lists the machines and Pythons
+  that the plugin checks run on, and `ci_jobs.py` says which of them a run still has to start;
+  `install_check.py` is described below. `scripts/known_faults.py` asks a public database
   whether a fault is known in one of these copies, and has tests of its own beside the plugin checks.
 - `.github/workflows/gate.yml` runs the same gate as detection in CI, the fixture suite on Windows
   and Linux, and the two root validators.
-- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows, Ubuntu and macOS 15,
-  `.github/workflows/plugin-checks-macos26.yml` runs them on macOS 26, and
-  `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
-  the Python that comes with macOS. All three run only on a push to a branch named
-  `cross-platform/**`, so never on `main`. The first two expect the smoke tests of `aor-comm`
-  and `aor-kb` to pass on
-  every machine they name. A green job on any system, Windows included, says that nothing moved, not
-  that a plugin works. It checks the two smoke tests, what `aor-comm`'s tool does on each system, and
-  for `aor-kb` the files that it writes and its safeguards.
+- `.github/workflows/plugin-checks.yml` runs the plugin checks on Windows and Ubuntu, and
+  `.github/workflows/plugin-checks-mac.yml` runs them on macOS. Both start on a push to `main` or to a
+  branch named `cross-platform/**`, on a plugin's release tag, for a pull request to `main`, and once a
+  week. In a public repository GitHub switches a workflow file's weekly start off after 60 days without
+  activity, and its pages do not say whether the file's other starts then go on; so when a push starts no
+  checks, look at the Actions page first and switch the file on again there. A run leaves out what is
+  already green for the same commit, but the weekly one leaves out nothing, and one for a pull request
+  tests the merge, which is a commit of its own. They expect the smoke tests of `aor-comm` and `aor-kb`
+  to pass on every machine and Python of the list. A green job on any system, Windows included, says that nothing
+  moved, not that a plugin works. It checks the two smoke tests, `aor-comm`'s tool, and for `aor-kb` the
+  files that it writes and its safeguards.
+- GitHub often has no free Mac, and then counts the run as failed. Two last jobs of the Mac file say
+  what a red run means: **no test is red** is red when a job had a machine and did not end green (a red
+  test, or a step that broke before the tests, or time that ran out), when a job got no machine now and
+  was not green when it last had one for the same commit, and when the run's plan broke or was not carried
+  out; **macOS 15 and 26 each green once** is red as long as one of the two has not been green on an Apple
+  chip for that commit, and in the weekly run, in that run alone. Either is also red when GitHub's answer
+  could not be read. A release waits for both. Both green does not mean that every Mac and Python of the
+  list was tested: the log of **no test is red** names each job that got no machine.
+- `.github/workflows/plugin-checks-apple-python.yml` runs the tests of the files `aor-kb` writes with
+  the Python that comes with macOS. It runs only on a push to a branch named `cross-platform/**`, so never
+  on `main`, for a pull request or by the clock.
+- `.github/workflows/plugin-install.yml` starts on the same occasions as the plugin checks and installs
+  `aor-comm` and `aor-kb`, but not `aor-models`, with Claude Code on Windows, Ubuntu and macOS, where nobody
+  has signed in; `scripts/tests/install_check.py` then compares the installed files with the commit they
+  must come from and runs the two installed smoke tests. For a pull request it installs from the checkout
+  and not from GitHub, which shows less.
 - `.github/workflows/known-faults.yml` runs `scripts/known_faults.py` once a week from `main`. It is red
   when a fault is known in one of the copies in `aor-kb`, and also when the database could not be asked.
 - `.github/SECURITY.md` and `.github/CONTRIBUTING.md` carry the disclosure path and the contribution
@@ -450,7 +470,7 @@ contains a listed identifier is reported only as a count, and the name is withhe
 **Maintaining requires Windows or Linux.** The scanner fetcher and the gate both resolve a pinned
 binary for Windows x64 or Linux x64 and throw on anything else, so the gate cannot run on macOS, and
 CI runs it on neither macOS nor any arm64 host. (The plugin checks, which do not use the gate, do run
-on arm64 macOS machines, on `cross-platform/**` branches.) The platform test looks at the operating
+on arm64 macOS machines.) The platform test looks at the operating
 system only and never at the architecture, so on an arm64 machine the fetch takes the x64 branch,
 downloads the x64 binary and **passes both hash checks** — the pins are on the x64 artefact. Whether it
 then runs is up to your emulation layer. Untested here; treat arm64 as unsupported rather than as
