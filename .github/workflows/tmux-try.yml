@@ -1,0 +1,55 @@
+name: tmux-try
+
+# A trial on this branch alone, and not meant for main: it prints what tmux answers on Linux and macOS to
+# the calls that open a second window, find it again and close it (scripts/tmux-try.sh). It checks no
+# plugin. Green says that the script came to its end, not that an answer is the one somebody wants.
+#
+# Claude Code is installed too, and started once in such a window where nobody has signed in. No account
+# and no key is used.
+#
+# The three files plugin-checks*.yml are taken out on this branch, because each push to it would start
+# all their machines for a tree in which no plugin differs from main.
+
+on:
+  push:
+    branches: ['cross-platform/tmux-try']
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-26-intel has an Intel processor, the other two Macs have Apple's.
+        os: [ubuntu-24.04, ubuntu-26.04, macos-26-intel, macos-15, macos-26]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Is tmux there already, and if not, install it
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if command -v tmux; then
+            echo "tmux came with the machine"
+          else
+            echo "tmux did not come with the machine"
+            case "$RUNNER_OS" in
+              macOS) brew install tmux ;;
+              *)     sudo apt-get update -q && sudo apt-get install -q -y tmux ;;
+            esac
+          fi
+      - name: Install Claude Code
+        continue-on-error: true
+        run: npm install -g @anthropic-ai/claude-code
+      - name: The plays
+        run: bash scripts/tmux-try.sh
